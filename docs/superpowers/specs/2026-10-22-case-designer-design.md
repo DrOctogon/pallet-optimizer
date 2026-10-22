@@ -1,6 +1,6 @@
 # Pallet Optimizer — Phase 2 Design Spec: Case Designer (boxes)
 
-Status: approved design (Tyler, 2026-10-22, in chat); this document awaits written-spec review.
+Status: approved design (Tyler, 2026-10-22, in chat); revised after three spec reviews (`reviews/p2-*-review.md`); awaits Tyler's written-spec review.
 Builds on: `2026-10-21-pallet-optimizer-design.md` (the "slice 1 spec"). Everything there still holds unless this spec says otherwise, including the clean-room rule (§3 there), units and quantization (§4.1 there), the execution model (§12 there) and the lint gate.
 Branch: `feat/phase-2-case-design` (worktree `../pallet-optimizer-phase2`), cut from `feat/slice-1` at `da0fe2b`. Slice 1 is not yet merged to `main`; this branch carries it.
 Research (internal): `docs/research/phase2/1-feature-surface.md` … `5-competitors.md`.
@@ -27,6 +27,7 @@ Research (internal): `docs/research/phase2/1-feature-surface.md` … `5-competit
 | C1 | Arrangements inside a case are **grids only**: `nx × ny × nz` identical products, all in the same orientation. | Literature and practitioner sources treat grid factorization as the norm for identical products in one case (research 3, Q1). Mixed orientations inside a case: not in Phase 2. |
 | C2 | The pallet stage reuses slice 1's `solve()` unchanged. | The spike measured it fast enough (research 4). No new pallet algorithm work. |
 | C3 | Case-to-pallet results show the **best** pallet solution per candidate. The full pallet solution list for a selected candidate comes from the existing `/api/solve`. | Keeps the case-design result small and reuses the slice 1 pallet UI. |
+| C5 | Spec review fixes (architect, product, solver reviews in `specs/reviews/p2-*.md`, 2026-10-22) are folded in: static solve set (determinism), lazy per-candidate limits via `model_construct`, case axes fixed on inside dims (wrap), union types for projects and share links, pool in FastAPI lifespan, empty states, imperial board units. | Reviews found 8 Critical findings; all addressed in this text. |
 | C4 | Defaults for board calipers, grammage, blank formulas and inside→outside allowances come from cited public sources where found and are **derived, labelled and editable** where not. | Sources disagree, and box plants calibrate their own (research 2 §3). |
 
 ---
@@ -46,8 +47,12 @@ Research (internal): `docs/research/phase2/1-feature-surface.md` … `5-competit
 2. **Case to pallet.** For every candidate, the pallet figures (cases per layer, layers, cases per pallet, proven-optimal flag) equal slice 1 `solve()` called directly on the candidate's derived case, outside dims and gross weight, with the request's pallet and constraints.
    - Worked example: the criterion-1 case on GMA 48×40 (152.4 mm, 21.8 kg; max load height 1524 mm; max gross 997.9032 kg) is 17 per layer × 6 layers = 102 cases = **1,224 units**, pinwheel, proven optimal. Measured with solver 0.1.0 on 2026-10-22.
 3. **Search completeness.**
-   - **Example:** for count 12, product upright `H` only and the case upright `H` only, the search lists every distinct case from the 18 ordered `nx × ny × nz` factorizations × 2 in-plane product rotations. That is 36 raw candidates, which become **14 distinct** cases after canonicalization (§5.3). No candidate is lost or duplicated.
-   - **Oracle test:** a brute-force enumerator in the tests checks this on random products and counts.
+   - **Example:** count 12, product upright `H` only, case upright `H` only, RSC on board C, rounding 1 mm. There are 18 ordered `nx × ny × nz` factorizations × 2 in-plane product rotations = 36 raw candidates.
+     - A generic product, 97.3 × 53.7 × 211.1 mm, gives **18 distinct** cases after canonicalization (§5.3). Each (nx, ny) arrangement with the product along x is the same case as (ny, nx) with the product rotated.
+     - The criterion-1 product, 100 × 50 × 200 mm, gives **14**, because L = 2W makes further arrangements coincide.
+
+     No candidate is lost or duplicated. Both figures were computed 2026-10-22 and confirmed by the solver reviewer.
+   - **Oracle test:** a brute-force enumerator in the tests checks this on random products and counts, plus products chosen to cause coincidences (L = 2W, L = 3W, and rounding ties).
 4. **Fixed case.** Given a case inside size, the result is the maximum grid count over the allowed product orientations, cross-checked against a brute-force test oracle. Ties list every orientation that reaches the maximum.
 5. **Ranking.**
    - **Sort order:** units per pallet descending, then case fill descending, then board area per unit ascending, then the canonical case key.
@@ -150,7 +155,11 @@ The UI labels these "typical; edit to match your board".
 | FOL | 2 | 2 | 6 | Walls as RSC. Top and bottom each carry three layers (inner flaps plus two fully overlapping outer flaps). **Derived.** |
 | Wrap | 4 | 2 | 2 | Wrap-around modelled as an RSC on its side: the wrap runs round W and H, and the closing end flaps sit at the L ends (two layers each). **Derived.** |
 
-Length and width are case axes. The case's length is the larger horizontal outside dimension: after the arrangement is computed, the solver swaps x and y if needed so length ≥ width, and the product orientation is permuted to match.
+**Case axes are fixed on inside dims, before any allowance is applied.** After an arrangement's inside dims are computed (formula below), the solver swaps x and y when `W_in > L_in`, swapping `nx ↔ ny` and the product axes to match. The case's **length** is therefore its longer inside horizontal dimension. Allowances are then applied to these physical roles and never re-attached after a swap:
+- **RSC and FOL:** length_t = width_t, so the outside keeps length ≥ width.
+- **Wrap:** the length axis is the end-flap (closing) axis, by definition the longer inside horizontal dimension. This is a controller choice, labelled derived. Because length_t ≥ width_t, the outside again keeps length ≥ width.
+
+A unit test pins this for wrap: a case whose inside width exceeds its inside length before the swap must produce the same outside dims as the pre-swapped arrangement.
 
 **Blank (flat sheet) size** uses inside dims L, W, H, caliper t, joint g and flap gap s:
 
@@ -163,7 +172,7 @@ Length and width are case axes. The case's length is the larger horizontal outsi
 `board_area_m2 = blank_length × blank_height / 1e6`. The UI shows that blank area is a first-order estimate; plants add trim. Dividers add `(nx − 1) × (W_in × H_in) + (ny − 1) × (L_in × H_in)` mm² of divider board, weighted by the divider grammage. `board_weight_kg` = case board area × board grammage + divider area × divider grammage.
 
 **Inside dims of an arrangement** (product orientation (px, py, pz), counts (nx, ny, nz), clearance (cx, cy, cz), divider thickness d):
-`L_in = nx·px + (nx−1)·d + cx`, `W_in = ny·py + (ny−1)·d + cy`, `H_in = nz·pz + cz`. With dividers off, d = 0.
+`L_in = nx·px + (nx−1)·d + cx`, `W_in = ny·py + (ny−1)·d + cy`, `H_in = nz·pz + cz`. Dividers are vertical cell walls, so they never apply to the height axis. With dividers off, d = 0.
 
 **Case gross weight** = units × product weight + board weight.
 
@@ -176,9 +185,13 @@ Length and width are case axes. The case's length is the larger horizontal outsi
 - `allowed_upright` lists: non-empty, no duplicates.
 - **Candidate cap.**
   - **Before enumeration:** for a search, the raw candidate count `Σ_counts (ordered factorizations of count into 3) × (allowed product orientations)` is computed up front, as a sum of divisor counts. If it exceeds `MAX_RAW_CANDIDATES = 20,000`, the request gets 422 with loc `["sizing"]`, and the message says how many candidates the request would produce. For scale: counts up to 500 have at most 189 ordered 3-factorizations each (at 480; 360 has 180). So 60 of the most composite counts × 6 orientations would be 30,678 raw candidates, and the cap rejects that (computed 2026-10-22).
-  - **After canonicalization:** if distinct cases exceed `MAX_DISTINCT_CASES = 1,500`, the result keeps all upper bounds. Only the top `MAX_PALLET_SOLVES = 400` by upper bound get the pallet solve (§5.4), and `meta.search_complete = false`.
+  - **After canonicalization:** only the top `MAX_PALLET_SOLVES = 200` candidates by upper bound are pallet-solved (§5.1 step 7). `meta.search_complete` reports whether the unsolved ones could have mattered (§5.1 step 9).
   - These constants are provisional, like slice 1's limits: the plan measures them against criterion 6 and records the final values here.
-- **Per-candidate pallet limits.** Each candidate's derived case must pass slice 1's `check_problem_size` on the request's pallet. Candidates that fail are kept in the result as **excluded**, with reason `PALLET_PROBLEM_TOO_LARGE`. They are never solved and never crash.
+- **Per-candidate pallet limits.** These are checked lazily, only for candidates about to be pallet-solved (§5.1 step 7), in this order, without constructing a validated slice 1 `Inputs`:
+  1. The derived case must be within slice 1's `Case` field bounds: each outside dim ≤ 20,000 mm, and gross weight > 0 and ≤ 10,000 kg (`models.py` `Case`).
+  2. Slice 1's `check_problem_size` is called on `Inputs.model_construct(schema_version=1, mode="single_sku_case", case=Case.model_construct(...), pallet=request.pallet, constraints=request.constraints)`. `model_construct` skips validators, so `check_problem_size` returns its violations instead of raising through `Inputs`' validator.
+
+  A candidate that fails either check goes into `excluded` with reason `PALLET_PROBLEM_TOO_LARGE`. It is never solved and never crashes. Only candidates that pass are built as real, validated `Inputs` and passed to `solve()`.
 - **Other per-candidate checks.** Cases over `max_inside_mm`, `max_aspect_ratio` or `max_case_gross_kg` are dropped from the ranking. They're counted in `meta.filtered` by reason, not listed.
 - Violations of request-level rules → 422 with field paths, as in slice 1.
 
@@ -186,7 +199,7 @@ Length and width are case axes. The case's length is the larger horizontal outsi
 
 ## 5. Solver design (`palletopt_solver.casedesign`)
 
-New package `solver/src/palletopt_solver/casedesign/`. The slice 1 modules are imported, not changed. If a slice 1 function must become public, re-export it; don't edit its behaviour.
+New package `solver/src/palletopt_solver/casedesign/`. The slice 1 modules are imported, not changed. `raster.upper_bound`, `limits.check_problem_size`, `limits.container_dims` and `limits.upright_footprint` are imported from their modules, or re-exported from `palletopt_solver/__init__.py`. None of their behaviour changes. Every slice 1 test and the slice 1 contract example must stay green and byte-identical.
 
 ```
 casedesign/
@@ -198,35 +211,56 @@ casedesign/
   limits.py      §4.4 checks (closed-form, no enumeration)
 ```
 
-### 5.1 Pipeline (`design_cases(inputs) -> CaseDesignResult`)
+### 5.1 Pipeline (`design_cases(inputs, *, executor=None) -> CaseDesignResult`)
 
 1. **Validate** (pydantic plus `limits.py`).
 2. **Enumerate** raw candidates:
    - **Search:** for each count, every ordered factorization `nx·ny·nz = count` × every allowed product orientation.
-   - **Fixed:** for each allowed product orientation, `n_axis = max n with n·p + (n−1)·d + c ≤ inside_axis` on each axis. Keep every orientation reaching the maximum product `nx·ny·nz` (≥ 1). If none fits, return `reason: "PRODUCT_DOES_NOT_FIT"`.
+   - **Fixed:** for each allowed product orientation:
+     - per axis, `n = max(0, ⌊(inside − c + d) / (p + d)⌋)` for length and width, and `⌊(inside − c) / p⌋` for height (dividers never apply to height, §4.3);
+     - keep every orientation reaching the maximum product `nx·ny·nz`, as long as it's ≥ 1;
+     - if none reaches 1, return no candidates with `meta.reason = "PRODUCT_DOES_NOT_FIT"`.
    - **Library:** fixed-case enumeration for each library case, with that case's own style, board, allowances and dividers.
-3. **Derive** each candidate's case: inside, outside (rounded), blank, board area and weight, gross weight, allowed case uprights (§4.2).
-4. **Canonicalize and dedup.**
-   - **Key:** the canonical case key is `(style, board key, caliper, allowances, dividers, outside L, outside W, outside H in µm, units, allowed case uprights)` with L ≥ W. This is the controller's interpretation of "how case packs collapse" (research 4: 73% duplicates).
-   - **Duplicates:** candidates with equal keys merge, keeping the first arrangement in deterministic enumeration order (count ↑, nx ↑, ny ↑, nz ↑, orientation index ↑). The rest are counted in `meta.duplicates`.
-5. **Filter** by the §4.4 per-candidate limits.
-6. **Bound.** `upper_bound_units = units × Σ_best-upright (raster.upper_bound(container, footprint) × layers_by_height)`. Here `layers_by_height = ⌊(max_load_height − pallet.height) / h⌋`, maximized over the allowed uprights. Cheap and closed-form: 0.03 ms measured.
-7. **Pallet solve, no exact phase.**
-   - **Which candidates:** for distinct candidates in descending `upper_bound_units` order, call `solve(case_inputs, exact_phase=False)`. Skip any candidate whose upper bound is below the best units already achieved by at least `MAX_RESULTS = 200` candidates. Skipped candidates show as "not solved" with their bound.
-   - **Workers:** run on a worker pool of `min(4, os.cpu_count())` processes when there are more than 8 jobs; otherwise serial. Results are keyed by canonical key, so order never depends on the pool.
-8. **Exact phase for the top 10.** Rank (§5.5), then re-solve the top 10 with `exact_phase=True` (serial) and re-rank. Candidates outside the top 10 show `proven_optimal = false` with "not proven (outside top 10)".
-9. **Assemble** the result (§6.2) with meta timings, counts and `search_complete`.
+3. **Derive** each candidate's case (§4.3): fix the axes on inside dims, then compute outside (rounded), blank, board area and weight, gross weight, and allowed case uprights (§4.2).
+4. **Canonicalize and dedup** (§5.3). Candidates with equal canonical keys merge. The first arrangement in deterministic enumeration order is kept (count ↑, nx ↑, ny ↑, nz ↑, orientation index ↑) and the rest are counted in `meta.duplicates`.
+5. **Request-level filters.** Drop cases over `max_inside_mm`, `max_aspect_ratio` (outside length ÷ outside width) or `max_case_gross_kg`, and those with no allowed case upright (§4.2). They're counted in `meta.filtered` by reason.
+6. **Bound.** For each remaining candidate:
+   - `upper_bound_units = units × max over u in allowed case uprights of (raster.upper_bound(Lc, Wc, p_u, q_u) × layers_u)`;
+   - `(Lc, Wc)` is the slice 1 container (`limits.container_dims`), `(p_u, q_u, h_u)` is the footprint and height for upright u (`limits.upright_footprint`);
+   - `layers_u = min(⌊(max_load_height − pallet.height) / h_u⌋, ⌊(max_gross − pallet.weight) / case_gross⌋, max_layers or ∞)`. The middle term is a weight bound on layers when every layer holds at least one case, so it's valid and closed-form.
+
+   Arithmetic is on the slice 1 integer µm/mg values. Cost is O(1) per candidate (0.03 ms measured).
+7. **Pallet solve, no exact phase, on a static set.**
+   - **Which set:** sort candidates by `upper_bound_units` ↓, then canonical key ↑. Walk that order, applying the lazy per-candidate pallet limits (§4.4), until `MAX_PALLET_SOLVES = 200` candidates have passed. Those 200 make the solve set.
+   - **Determinism:** the set depends only on bounds and keys, never on any solve result. Pool and serial runs therefore solve the same set.
+   - **The call:** `solve(case_inputs, exact_phase=False)` for every candidate in the set.
+   - **Workers:** a worker pool when the set has more than 8 candidates (§5.2), otherwise serial. Results are keyed by canonical key.
+8. **Exact phase for the top 10.**
+   - Rank the solved candidates (§5.5) and re-solve the top 10 with `exact_phase=True` (serial).
+   - Re-rank, then repeat until the top 10 are all exact-solved, at most 3 rounds, so the exact phase can't push an unproven candidate into the top 10.
+   - For a candidate outside the top 10, `proven_optimal` keeps the no-exact solve's own value. It's true when the heuristic already met the layer upper bound. `PALLET_NOT_PROVEN` is added only when that value is false.
+9. **Completeness.** `meta.search_complete` is true iff either:
+   - every distinct candidate that passed the filters was solved; or
+   - every unsolved candidate's `upper_bound_units` is below the `units_per_pallet` of the last ranked candidate, so no unsolved candidate could enter the list.
+
+   This is computed after all solves, so it's deterministic.
+10. **Assemble** the result (§6.2) with meta timings and counts.
 
 ### 5.2 Worker pool
 
-- **Lifetime:** a module-level `concurrent.futures.ProcessPoolExecutor` using the `spawn` context, created lazily and shut down at exit. The API owns one per process.
-- **Off switch:** tests run with the pool off (`PALLETOPT_CASEDESIGN_WORKERS=0`).
+- **Interface:** `design_cases(inputs, *, executor: Executor | None = None)`. With `None` it runs serial. The solver package never creates a pool itself.
+- **Ownership:** the API owns the pool. It's a `concurrent.futures.ProcessPoolExecutor` (`spawn` context, `max_workers = min(4, os.cpu_count())`), created in a FastAPI `lifespan` handler inside `create_app()` and shut down with `wait=True` on app shutdown. It is warmed at start with one trivial solve.
+- **Off switch:** `PALLETOPT_CASEDESIGN_WORKERS=0` disables the pool. It's read once in `create_app()`. Tests run with the pool off, except the determinism test.
+- **Crashed worker:** if a `BrokenProcessPool` occurs mid-request, the remaining solves fall back to serial, `meta.pool_degraded = true` is set, the error is logged, and the lifespan state replaces the pool for later requests.
 - **Determinism:** pool and serial runs must give identical output (criterion 7), enforced by a test that runs both.
 
 ### 5.3 Canonicalization details
 
-- **Outside dims** are rounded before keying, so two arrangements that round to the same outside case are one candidate.
-- **Swapping x and y** to make length ≥ width also swaps nx and ny, and the arrangement record's product orientation.
+- **Key:** the canonical case key is `(style, board key, caliper µm, allowances, dividers (enabled, thickness µm), outside L, outside W, outside H in µm after rounding, units, sorted allowed case uprights)`.
+- **Axes:** the axes are fixed on inside dims first (§4.3), so equal physical cases always produce equal keys, wrap included.
+- **Rounding:** outside dims are rounded before keying, so two arrangements that round to the same outside case are one candidate.
+- **Swapping x and y** swaps nx and ny, and the arrangement record's product orientation.
+- **String form:** `candidate_key` is the key's stable string form: `"<style>|<board>|<caliper_um>|<lt>,<wt>,<ht>|<div>|<L>x<W>x<H>|<units>|<uprights>"`.
 - **Arrangement record:** `{nx, ny, nz, product_axes: [p_x, p_y, p_z]}`, where each entry is "L", "W" or "H": the product dimension along each case axis.
 
 ### 5.4 Pallet stage inputs
@@ -246,10 +280,11 @@ These inputs are what the web sends to `/api/solve` to show the full pallet solu
 - `board_area_per_unit_m2`, `board_weight_per_unit_g`.
 - **Sort key:** units per pallet ↓, case fill ↓, board area per unit ↑, then canonical key ↑ (lexicographic on the µm tuple and strings).
 - `best_tradeoff = true` iff no other ranked candidate is ≥ on units per pallet and case fill and ≤ on board area per unit, with at least one strict.
+- **Scope:** `candidates` (§6.2) holds only pallet-solved candidates, so `units_per_pallet` is never null there and the sort and Pareto badge are always defined. Unsolved and excluded candidates are reported separately.
 - **Warnings per candidate:**
   - `HEAVY_CASE` when gross weight > `warn_case_gross_kg` (default 23 kg, the NIOSH lifting-equation load constant; research 2 §5);
   - `DERIVED_BLANK` for wrap style;
-  - `PALLET_NOT_PROVEN` outside the top 10.
+  - `PALLET_NOT_PROVEN` when the pallet result isn't proven optimal (§5.1 step 8).
 
 ---
 
@@ -270,18 +305,20 @@ These inputs are what the web sends to `/api/solve` to show the full pallet solu
 
 ```
 CaseDesignResult  schema_version 2, solver_version,
-                  candidates: list[Candidate] (ranked; ≤ MAX_RESULTS),
-                  excluded:   list[{case_key, arrangement, reason}] (≤ 50, PALLET_PROBLEM_TOO_LARGE / NO_ALLOWED_CASE_UPRIGHT),
-                  meta {search_complete, raw_candidates, distinct_candidates, duplicates, solved, not_solved,
-                        filtered: {reason: count}, reason (e.g. PRODUCT_DOES_NOT_FIT | null), timings_ms}
+                  candidates: list[Candidate] (pallet-solved only, ranked; ≤ MAX_PALLET_SOLVES),
+                  excluded:   list[{candidate_key, arrangement, outside_mm, reason}] (first 50 in bound order; reason PALLET_PROBLEM_TOO_LARGE),
+                  meta {search_complete, raw_candidates, distinct_candidates, duplicates, solved, excluded_total,
+                        not_solved, best_unsolved_bound (int | null), pool_degraded,
+                        filtered: {reason: count}  (reasons: OVER_MAX_INSIDE, OVER_ASPECT_RATIO, OVER_MAX_GROSS, NO_ALLOWED_CASE_UPRIGHT),
+                        reason (PRODUCT_DOES_NOT_FIT | null), timings_ms}
 Candidate         candidate_key (canonical, stable string), rank, source ("search"|"fixed"|"library"), library_case_id?,
                   arrangement {nx, ny, nz, product_axes}, units_per_case,
                   inside_mm, outside_mm, blank_mm {length, height}, board_area_m2, board_weight_kg,
                   gross_weight_kg, case_fill,
                   pallet_case (slice-1 Case used for the pallet stage),
                   pallet: {solution_key, family, cases_per_layer, layers, cases_per_pallet, upright,
-                           proven_optimal, cube_efficiency, load_height_mm, gross_weight_kg, limiting_factor} | null,
-                  units_per_pallet | null, upper_bound_units,
+                           proven_optimal, cube_efficiency, load_height_mm, gross_weight_kg, limiting_factor},
+                  units_per_pallet, upper_bound_units,
                   board_area_per_unit_m2, board_weight_per_unit_g,
                   best_tradeoff, warnings: list[str]
 ```
@@ -290,8 +327,14 @@ Candidate         candidate_key (canonical, stable string), rank, source ("searc
 
 ## 7. Persistence
 
-- **Database:** `db.py` schema version 1 → 2 through a forward-only migration on start. It adds `custom_cases (id, name, inside_l, inside_w, inside_h, spec_json, version, created_at, updated_at)`. The existing `projects` rows are untouched.
-- **Projects:** `inputs_json` may now hold v1 or v2 inputs. The loader dispatches on `(schema_version, mode)`. Unknown pairs give 500 `unsupported_project_schema`, as in slice 1. `selected_solution_key` stores the `candidate_key` for v2 projects.
+- **Database:** `db.py` gains one more `CREATE TABLE IF NOT EXISTS custom_cases (id TEXT PRIMARY KEY, name, inside_l, inside_w, inside_h, spec_json, version INTEGER NOT NULL DEFAULT 1, created_at, updated_at)` in the existing schema script. There's no migration framework (none exists), and existing `projects` rows are untouched. A test opens a copy of a real slice 1 database and checks that both the old rows and the new table work.
+- **Projects (API):**
+  - In `api/src/palletopt_api/models.py`, `ProjectIn.inputs`, `ProjectUpdate.inputs` and `Project.inputs` become a discriminated union `Inputs | CaseDesignInputs` on `mode`.
+  - `routes_projects.py::_row_to_project` parses `inputs_json` once, peeks `(schema_version, mode)`, and validates with the matching model. This replaces the single hard-coded `Inputs.model_validate_json` call.
+  - Unknown pairs give 500 `unsupported_project_schema`, as in slice 1.
+  - `selected_solution_key` stores the `candidate_key` for v2 projects.
+  - The v1 `/api/report.pdf` route is unchanged.
+- **Projects and share (web):** `web/src/lib/share.ts` `SharePayload` and `sharePayloadSchema` become a zod discriminated union on `schema_version`, so v1 links keep decoding. The store and the projects dialog dispatch on mode.
 - **Library in projects:** a v2 project stores **resolved** library cases inside its inputs. Editing a library case later doesn't silently change a saved project; the UI offers "refresh from library".
 
 ## 8. Web app
@@ -308,10 +351,23 @@ Candidate         candidate_key (canonical, stable string), rank, source ("searc
   - **Bottom:** candidate table. Columns: rank, units/pallet, units/case, arrangement (e.g. "4 × 3 × 1, L along length"), outside size, case fill, pallet fill, board/unit, board weight/unit, gross, badges (best trade-off, proven, heavy). Sortable; keyboard roving focus and compare checkboxes as in slice 1.
 - **My cases dialog:** list, add, edit and delete; "Save this case" from any candidate.
 - **Behaviour:**
+  - **Empty and no-fit states:**
+    - **Fixed, `PRODUCT_DOES_NOT_FIT`:** the table is replaced by "This product doesn't fit inside the case you entered", with the product's dims next to the case's inside dims and a button that switches to Search with the same product.
+    - **Search or My cases, nothing ranked:** the panel says how many candidates were found and the top one or two reasons they were all filtered or excluded, in plain words (e.g. "too large for the selected pallet", "no allowed case orientation matches your upright rules"). A button opens the relevant inputs.
+    - **Search too large (422 on `sizing`):** shown inline on the count field ("This search would check over 20,000 case shapes; narrow the counts"), not as a raw API error.
+    - **My cases, empty library:** "You haven't saved any cases yet", with links to Search and Fixed, where any candidate row has "Save this case".
   - **Auto-solve:** debounced, with the slice 1 `isCurrent` gating rules: settled, data, not a placeholder, key match.
   - **Validation:** zod schemas mirror §4.4.
-  - **Units:** imperial display for board area is ft² and board weight is oz.
-- **Share link:** the URL fragment carries the v2 inputs, the selected `candidate_key` and the view. Library cases are already resolved inside the inputs. If the encoded fragment exceeds 8,000 characters, the share button explains that the link is too long and offers "Save project" instead.
+  - **Units:** in imperial mode, board area shows in ft², board weight in oz, caliper in inches (3 dp), and grammage as basis weight in lb/MSF (lb per 1,000 ft²; 1 lb/MSF = 4.8824 g/m²). All are stored as `caliper_mm` / `grammage_gsm` on the wire.
+  - **Labels:** the field is labelled "Grammage (basis weight)".
+  - **Advanced disclosures:** allowances and blank params (joint, flap gap) sit together behind "Advanced", hidden by default. Limits sit behind "Limits", also collapsed, pre-filled with the §4.1 defaults.
+  - **Sort:** the default sort is the §5.5 sort key. Re-sorting by a column header is view-only and not persisted. When rank 1 doesn't carry the best-trade-off badge, a one-line note above the table says "Sorted by units per pallet; the best trade-offs are marked". The badge tooltip names the three metrics it balances.
+  - **Not proven:** the "not proven" badge tooltip reads "The pallet count shown may not be the maximum. Open on pallet to run the full search for this case." Opening any candidate on the pallet runs the full `/api/solve` (exact phase on).
+  - **Strength note:** next to case gross weight, a quiet note reads "Box compression strength: planned for a later phase".
+- **Share link:**
+  - **Payload:** the v2 payload is exactly `{schema_version: 2, unit_system, inputs: CaseDesignInputs, candidate_key: string | null, view: "case" | "pallet", pallet_solution_key: string | null}`. Library cases are already resolved inside `inputs`.
+  - **On open:** the client re-runs `/api/case-design` and selects `candidate_key`. If `view == "pallet"`, it runs `/api/solve` on that candidate's `pallet_case` and selects `pallet_solution_key` when present, otherwise that candidate's best pallet solution.
+  - **Size:** if the encoded fragment exceeds 8,000 characters, the share button says the link is too long and offers "Save project" instead. The plan measures the fragment for a 20-case My cases request; if that exceeds the budget, the spec is amended before the web tasks start.
 - **Design:** the Task 25 tokens and type scale; no new visual language.
 
 ## 9. Report (PDF)
@@ -325,6 +381,8 @@ Candidate         candidate_key (canonical, stable string), rank, source ("searc
   - board per unit;
   - a "derived" note when the style is wrap.
 - **Page 2, pallet:** the slice 1 pallet page for the selected pallet solution.
+- **Notes on page 1:** the line "Box compression strength: not assessed (planned for a later phase)".
+- **Code layout:** the case-design PDF builder lives in a new `api/src/palletopt_api/report_case.py`, which imports shared drawing helpers from `report.py`. `report.py` (553 lines) does not grow.
 - **Units:** imperial/metric labels throughout, with max(0, overhang) as in slice 1.
 
 ## 10. Testing strategy
@@ -343,7 +401,7 @@ Candidate         candidate_key (canonical, stable string), rank, source ("searc
 - **API:**
   - contract example round trip;
   - CRUD with optimistic version;
-  - migration v1→v2 on a copy of a real slice 1 database;
+  - opening a copy of a real slice 1 database (old rows load, `custom_cases` is created);
   - project load of v1 and v2 rows.
 - **Web:** zod parse of the contract example; component tests for the inputs, count parser, table sorting and badges, the library dialog, mode switch and share round trip; e2e for criterion 8.
 - **Lint gate** as in slice 1: `make lint-py` and `npm run lint` exit 0 at every commit.
@@ -363,5 +421,6 @@ Nothing touches a remote host. Git stays local.
 1. **Board and allowance defaults are first-order.** Mitigation: everything is editable and the derived values are labelled. Calibrating against a real box maker is listed for later.
 2. **Candidate blow-up for highly composite counts.** Mitigation: the closed-form cap before enumeration, plus measured constants.
 3. **Process-pool startup on macOS (spawn) adds latency to the first request.** Mitigation: warm the pool at API start; serial below 8 jobs.
-4. **Share-link length** with library cases inside. Mitigation: the 8,000-character guard and the save-project fallback.
+4. **Share-link length** with library cases inside. Mitigation: the 8,000-character guard and the save-project fallback, plus the 20-case measurement in the plan (§8).
 5. **Top-10 exact only:** a candidate ranked 11th could gain from the exact phase. Mitigation: it's flagged "not proven" and the bound column shows the headroom. The user can open any candidate on the pallet, which runs the full `/api/solve` with the exact phase.
+6. **Upper bound looseness** (overhang/underhang and mixed uprights aren't modelled beyond the container): it only affects which 200 candidates are solved and the `search_complete` flag, never correctness of solved results.
