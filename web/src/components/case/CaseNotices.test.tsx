@@ -47,6 +47,35 @@ describe('CaseNotices — Fixed, PRODUCT_DOES_NOT_FIT', () => {
     await user.click(screen.getByRole('button', { name: 'Switch to Search' }))
     expect(onSwitchToSearch).toHaveBeenCalledTimes(1)
   })
+
+  it('shows the case inside dims unchanged when the entered basis is inside', () => {
+    useCaseStore.setState({
+      inputs: {
+        ...useCaseStore.getState().inputs,
+        sizing: { kind: 'fixed', basis: 'inside', dims_mm: { length: 150, width: 80, height: 90 } },
+      },
+    })
+    const result = makeCaseResult([], { meta: { ...makeCaseResult().meta, reason: 'PRODUCT_DOES_NOT_FIT' } })
+    renderNotices({ result, error: null, mode: 'fixed' })
+
+    expect(screen.getByText(/Case inside dims: 150 × 80 × 90 mm/)).toBeInTheDocument()
+  })
+
+  it('computes the case inside dims from outside dims minus allowance × caliper', () => {
+    // Default case spec: style rsc (default allowances length_t=2, width_t=2, height_t=4),
+    // board C (caliper 4.0 mm), allowances null → style default. Outside 208×108×216 →
+    // inside 208-2*4=200, 108-2*4=100, 216-4*4=200.
+    useCaseStore.setState({
+      inputs: {
+        ...useCaseStore.getState().inputs,
+        sizing: { kind: 'fixed', basis: 'outside', dims_mm: { length: 208, width: 108, height: 216 } },
+      },
+    })
+    const result = makeCaseResult([], { meta: { ...makeCaseResult().meta, reason: 'PRODUCT_DOES_NOT_FIT' } })
+    renderNotices({ result, error: null, mode: 'fixed' })
+
+    expect(screen.getByText(/Case inside dims: 200 × 100 × 200 mm/)).toBeInTheDocument()
+  })
 })
 
 describe('CaseNotices — nothing ranked', () => {

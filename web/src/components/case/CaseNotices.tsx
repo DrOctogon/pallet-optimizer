@@ -1,7 +1,8 @@
 import { useCaseStore } from '../../state/caseStore.ts'
 import { useSavedCases } from '../../lib/useSavedCases.ts'
 import type { ApiError } from '../../lib/api.ts'
-import type { CaseDesignResult } from '../../lib/caseSchema.ts'
+import type { CaseDesignResult, CaseDesignInputs } from '../../lib/caseSchema.ts'
+import { defaultAllowances } from '../../lib/caseDefaults.ts'
 
 /**
  * `CaseDesignResult`, with `excluded[].reason` widened to `string`. §11a adds the excluded
@@ -26,6 +27,23 @@ const EXCLUDED_REASON_TEXT: Record<string, string> = {
   // §11a: a pallet-solved candidate with no pallet solution. Translated here ahead of the
   // schema enum landing (see `NoticesResult`'s note).
   NO_PALLET_FIT: "doesn't fit on the selected pallet",
+}
+
+type Dims3 = { length: number; width: number; height: number }
+
+/** Case inside dims from a fixed size entered in either basis (§8: the `PRODUCT_DOES_NOT_FIT`
+ * notice must compare the product against the case's *inside* dims). `basis === 'inside'`
+ * dims are already inside; `basis === 'outside'` subtracts each axis's allowance × caliper
+ * (allowances null → the style's default, `caseDefaults.defaultAllowances`). */
+function insideDimsFor(dims: Dims3, basis: 'inside' | 'outside', caseSpec: CaseDesignInputs['case']): Dims3 {
+  if (basis === 'inside') return dims
+  const allowances = caseSpec.allowances ?? defaultAllowances(caseSpec.style)
+  const caliper = caseSpec.board.caliper_mm
+  return {
+    length: dims.length - allowances.length_t * caliper,
+    width: dims.width - allowances.width_t * caliper,
+    height: dims.height - allowances.height_t * caliper,
+  }
 }
 
 function reasonText(key: string): string {
@@ -84,6 +102,7 @@ export function CaseNotices({ result, error, mode, onSwitchToSearch, onSwitchToF
   const { data: savedCases } = useSavedCases()
   const product = useCaseStore((s) => s.inputs.product)
   const sizing = useCaseStore((s) => s.inputs.sizing)
+  const caseSpec = useCaseStore((s) => s.inputs.case)
 
   if (isSizingTooLargeError(error)) {
     return (
@@ -95,15 +114,16 @@ export function CaseNotices({ result, error, mode, onSwitchToSearch, onSwitchToF
 
   if (mode === 'fixed' && result?.meta.reason === 'PRODUCT_DOES_NOT_FIT') {
     const caseDims = sizing.kind === 'fixed' ? sizing.dims_mm : null
+    const insideDims = sizing.kind === 'fixed' && caseDims ? insideDimsFor(caseDims, sizing.basis, caseSpec) : null
     return (
       <div data-testid="notice-product-does-not-fit">
         <p>This product doesn&apos;t fit inside the case you entered.</p>
         <p>
           Product: {product.length_mm} × {product.width_mm} × {product.height_mm} mm
         </p>
-        {caseDims && (
+        {insideDims && (
           <p>
-            Case as entered ({sizing.kind === 'fixed' ? sizing.basis : ''}): {caseDims.length} × {caseDims.width} × {caseDims.height} mm
+            Case inside dims: {insideDims.length} × {insideDims.width} × {insideDims.height} mm
           </p>
         )}
         <button type="button" onClick={() => switchToSearch(onSwitchToSearch)}>
