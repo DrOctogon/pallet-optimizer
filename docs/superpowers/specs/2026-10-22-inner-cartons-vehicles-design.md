@@ -51,7 +51,7 @@ Research (internal): `docs/research/inner-vehicles/0-decisions.md` … `5-compet
 **Users:** the same as Phase 2 (packaging engineers, co-packers, brand owners, logistics planners), plus shippers who plan container and trailer fills.
 
 **Success criteria (acceptance):**
-1. **Fixed inner, worked example.** Product 100 × 50 × 200 mm, 0.5 kg, upright H only; Fixed inner with inside basis 301 × 101 × 201 mm, 6 units, SBS 18 pt (0.4572 mm, 396 g/m²), reverse tuck end, glue flap 15 mm, tuck flap 15 mm. The derived inner outside is **301.9144 × 101.9144 × 201.9144 mm**, blank **820.8288 × 434.3716 mm**, blank area **0.356545 m²**, paperboard **141.192 g** (23.532 g per unit), inner gross **3.141192 kg** (computed 2026-10-22, §4.4). Seal end on the same inner: blank 820.8288 × 404.3716 mm, 0.331920 m², 131.440 g (21.907 g per unit). Auto-bottom: 820.8288 × 419.3716 mm, 0.344232 m², 136.316 g (22.719 g per unit). A Case search on top of it (inners per case 4, RSC C flute, GMA pallet) ranks candidates whose `units_per_case = 24`.
+1. **Fixed inner, worked example.** Product 100 × 50 × 200 mm, 0.5 kg, upright H only; Fixed inner with inside basis 301 × 101 × 201 mm, 6 units, SBS 18 pt (caliper 0.457 mm after µm quantization, 396 g/m²), reverse tuck end, glue flap 15 mm, tuck flap 15 mm. The derived inner outside is **301.914 × 101.914 × 201.914 mm**, blank **820.828 × 434.371 mm**, blank area **0.356544 m²**, paperboard **141.191 g** (23.532 g per unit), inner gross **3.141191 kg** (computed 2026-10-22 in integer µm/mg with Phase 2's rounding, §4.4). Seal end on the same inner: blank 820.828 × 404.371 mm, 0.331919 m², 131.440 g (21.907 g per unit). Auto-bottom: 820.828 × 419.371 mm, 0.344231 m², 136.316 g (22.719 g per unit). A Case search on top of it (inners per case 4, RSC C flute, GMA pallet) ranks candidates whose `units_per_case = 24`.
 2. **Designed inner.** For every ranked candidate, `units_per_pallet = units_per_inner × inners_per_case × cases_per_pallet`, and `cases_per_pallet` equals a direct slice 1 `solve()` of that candidate's `pallet_case` (exact phase on for the top 10, as Phase 2). Checked by an independent test over several sweeps.
 3. **Inner arrangement correctness.** Each inner's products fit its inside dims exactly as arranged (grid identity, as Phase 2 §4.3), and each case's inners fit its inside dims. Checked by an oracle that rebuilds both levels from the result alone.
 4. **Vehicle counts.** With the §6.3 presets, gap 0 and both pallet orientations allowed, the pallets-per-vehicle counts equal the §6.6 table (computed 2026-10-22), all `proven_optimal`.
@@ -109,15 +109,15 @@ With `inner = null` a v3 request behaves exactly as v2 (same candidates, same ra
 
 ### 4.2 Paperboard table (defaults; every value editable)
 
-Caliper: 1 pt = 0.0254 mm (research 2 §1.1, three sources). Grammage: packwire.com's SBS rule `gsm ≈ 22 × pt`. A second source (tealpackaging.com) gives about 12% more; both say it's mill-dependent (research 2 §1.2.1). The UI labels grammage "typical; edit to match your board".
+Caliper: 1 pt = 0.0254 mm (research 2 §1.1, three sources), stored rounded to whole µm because the solver works in µm (§0 parent rule); the UI shows pt. Grammage: packwire.com's SBS rule `gsm ≈ 22 × pt`. A second source (tealpackaging.com) gives about 12% more; both say it's mill-dependent (research 2 §1.2.1). The UI labels grammage "typical; edit to match your board".
 
 | key | name | caliper mm | grammage g/m² | derived |
 |---|---|---|---|---|
-| `sbs-16` | SBS 16 pt | 0.4064 | 352 | no |
-| `sbs-18` | SBS 18 pt (default) | 0.4572 | 396 | no |
-| `sbs-24` | SBS 24 pt | 0.6096 | 528 | no |
-| `fbb-18` | Folding boxboard 18 pt | 0.4572 | 396 | **yes** (SBS rule applied; FBB is bulkier, so real grammage is usually lower) |
-| `ccnb-20` | Recycled CCNB 20 pt | 0.5080 | 440 | **yes** (SBS rule applied) |
+| `sbs-16` | SBS 16 pt | 0.406 | 352 | no |
+| `sbs-18` | SBS 18 pt (default) | 0.457 | 396 | no |
+| `sbs-24` | SBS 24 pt | 0.610 | 528 | no |
+| `fbb-18` | Folding boxboard 18 pt | 0.457 | 396 | **yes** (SBS rule applied; FBB is bulkier, so real grammage is usually lower) |
+| `ccnb-20` | Recycled CCNB 20 pt | 0.508 | 440 | **yes** (SBS rule applied) |
 
 `derived: true` rows show a "derived — check with your mill" note in the UI and the PDF.
 
@@ -144,7 +144,7 @@ The inner's axes are fixed on inside dims like Phase 2 (§4.3 there: swap x/y so
 
 Dust flaps sit inside the blank's bounding rectangle and add nothing. `inner_board_area_m2 = blank_length × blank_height / 1e6` (a bounding-rectangle estimate, like Phase 2). `inner_board_weight = area × grammage`. **Inner gross** = units × product weight + inner board weight. Derived styles add warning `DERIVED_INNER_BLANK`.
 
-**Worked check (criterion 1):** 3 × 2 × 1 of 100 × 50 × 200 mm, clearance 1 mm → inside 301 × 101 × 201; t = 0.4572 → outside 301.9144 × 101.9144 × 201.9144; RTE, G = T = 15 → blank 820.8288 × 434.3716 mm, area 0.356545 m², × 396 g/m² = 141.192 g, gross 3.141192 kg.
+**Worked check (criterion 1):** 3 × 2 × 1 of 100 × 50 × 200 mm, clearance 1 mm → inside 301 × 101 × 201; t = 457 µm → outside 301.914 × 101.914 × 201.914; RTE, G = T = 15 → blank 820.828 × 434.371 mm, area 0.356544 m², weight `round(area × 396 × 1000)` = 141,191 mg, gross 3,141,191 mg. Board weight uses Phase 2's `board_weight_mg` rounding.
 
 ### 4.5 Fixed inner
 
@@ -351,7 +351,7 @@ Per distinct footprint, in integer µm/mg:
 | 13.6 m curtainsider | 26 | 34 | 26 |
 | 13.6 m mega | 26 | 34 | 26 |
 
-Published practice: 26 GMA in a 53' van loaded straight and 30 turned; 33 EUR in 13.6 m (research 2 §2.4). The solver's 34 EUR needs zero gaps (17 × 800 = 13,600 mm exactly); with `gap_mm = 25` it drops. The UI explains turned pallets with the result's `turned_count` (§9), and the gap field is next to the vehicle picker. The plan's contract task records the counts with `gap_mm = 25` too.
+Published practice: 26 GMA in a 53' van loaded straight and 30 turned; 33 EUR in 13.6 m (research 2 §2.4). The solver's 34 EUR needs zero gaps (17 × 800 = 13,600 mm exactly); with `gap_mm = 25` it drops. The UI explains turned pallets with the result's `turned_count` (§9), and the gap field is next to the vehicle picker. Measured with `gap_mm = 25` (controller, 2026-10-22): 33 EUR in the 13.6 m curtainsider (all lengthwise), 30 GMA in the 53' van, 21 GMA in the 40', 11 EUR in the 20'. The 53' van's 30 GMA are all turned (15 rows of 2, the 1,219.2 mm side across).
 
 ---
 
@@ -468,3 +468,4 @@ As before: the Opus controller owns this spec, the plan, reviews and rulings; So
 | Product I7 | Imperial gap and door | Accepted (§9). |
 | Product I8 | Level stepper | Accepted (§9), extended to the optional Vehicle step. |
 | Product M1–M3 | Dialog validation, preset edits scoped, "edited" note | Accepted (§9). |
+| Controller (plan writing) | Worked numbers assumed an unquantized 0.4572 mm caliper; the solver stores µm | Corrected: calipers in §4.2 are whole µm and criterion 1 / §4.4 use 457 µm (outside 301.914, 141.191 g). Recomputed with the real `q()` and `board_weight_mg`. |
