@@ -1,0 +1,56 @@
+import { useEffect, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useAppStore } from '../state/store.ts'
+import { inputsSchema } from './schema.ts'
+import type { Inputs, SolveResult } from './schema.ts'
+import { solveRequest } from './api.ts'
+import type { ApiError } from './api.ts'
+import { stableKey } from './stableKey.ts'
+
+const DEBOUNCE_MS = 300
+
+export type UseSolveResult = {
+  data?: SolveResult
+  isFetching: boolean
+  error: ApiError | null
+  enabled: boolean
+}
+
+/**
+ * Debounces the store's `inputs` by 300ms, then auto-solves via TanStack Query (§8).
+ * The query key is a stable hash of the debounced inputs, so a stale (slow) response
+ * for an earlier set of inputs can never overwrite the result for newer inputs: the
+ * active query key always matches the latest settled inputs.
+ */
+export function useSolve(): UseSolveResult {
+  const inputs = useAppStore((s) => s.inputs)
+  const fieldErrors = useAppStore((s) => s.fieldErrors)
+  const [debouncedInputs, setDebouncedInputs] = useState<Inputs>(inputs)
+  const [settled, setSettled] = useState(false)
+
+  useEffect(() => {
+    setSettled(false)
+    const id = setTimeout(() => {
+      setDebouncedInputs(inputs)
+      setSettled(true)
+    }, DEBOUNCE_MS)
+    return () => clearTimeout(id)
+  }, [inputs])
+
+  const enabled = inputsSchema.safeParse(inputs).success && Object.keys(fieldErrors).length === 0
+
+  const query = useQuery({
+    queryKey: ['solve', stableKey(debouncedInputs)],
+    queryFn: ({ signal }) => solveRequest(debouncedInputs, signal),
+    enabled: enabled && settled,
+    placeholderData: keepPreviousData,
+    staleTime: Infinity,
+  })
+
+  return {
+    data: query.data,
+    isFetching: query.isFetching,
+    error: (query.error as ApiError | null) ?? null,
+    enabled,
+  }
+}

@@ -1,0 +1,41 @@
+.app-layout {
+  display: grid;
+  grid-template-areas:
+    'topbar topbar'
+    'left centre'
+    'left bottom';
+  grid-template-columns: 320px 1fr;
+  grid-template-rows: auto 1fr auto;
+  height: 100vh;
+}
+
+.app-topbar {
+  grid-area: topbar;
+}
+
+.app-left-panel {
+  grid-area: left;
+  overflow-y: auto;
+  border-right: 1px solid light-dark(#ddd, #333);
+}
+
+.app-centre {
+  grid-area: centre;
+}
+
+.app-bottom {
+  grid-area: bottom;
+  border-top: 1px solid light-dark(#ddd, #333);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0.5rem;
+}
+
+.field p[role='alert'] {
+  color: light-dark(#b00020, #ff6b6b);
+  margin: 0.2rem 0 0;
+  font-size: 0.85em;
+}
