@@ -8,7 +8,7 @@ describe('Notices — hidden by underhang', () => {
   it('shows the count and a button that focuses the underhang input', () => {
     document.body.innerHTML = '<input id="limit-underhang-length" />'
     render(<Notices result={makeResult(undefined, { hidden_by_underhang: 3 })} error={null} />)
-    expect(screen.getByText(/3 solutions hidden by the underhang limit/)).toBeInTheDocument()
+    expect(screen.getByText('3 solutions hidden by the underhang limit')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Adjust underhang' }))
     expect(document.activeElement?.id).toBe('limit-underhang-length')

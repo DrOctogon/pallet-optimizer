@@ -61,6 +61,69 @@ describe('SolutionTable — keyboard selection', () => {
   })
 })
 
+describe('SolutionTable — roving tabindex and keyboard focus', () => {
+  it('moves DOM focus to the newly selected row on ArrowDown', () => {
+    const a = makeSolution({ solution_key: 'a' })
+    const b = makeSolution({ solution_key: 'b' })
+    render(<SolutionTable result={makeResult([a, b])} />)
+
+    const rowA = screen.getByTestId('solution-row-a')
+    rowA.focus()
+    fireEvent.keyDown(rowA, { key: 'ArrowDown' })
+
+    const rowB = screen.getByTestId('solution-row-b')
+    expect(document.activeElement).toBe(rowB)
+  })
+
+  it('exactly one row has tabIndex 0, and it is the selected row', () => {
+    const a = makeSolution({ solution_key: 'a' })
+    const b = makeSolution({ solution_key: 'b' })
+    const c = makeSolution({ solution_key: 'c' })
+    render(<SolutionTable result={makeResult([a, b, c])} />)
+
+    const rows = screen.getAllByRole('row').slice(1)
+    const rovingRows = rows.filter((r) => r.getAttribute('tabindex') === '0')
+    expect(rovingRows).toHaveLength(1)
+    expect(rovingRows[0]).toBe(screen.getByTestId('solution-row-a'))
+    expect(screen.getByTestId('solution-row-b')).toHaveAttribute('tabindex', '-1')
+    expect(screen.getByTestId('solution-row-c')).toHaveAttribute('tabindex', '-1')
+  })
+
+  it('Home/End move focus and selection to the first/last visible row', () => {
+    const a = makeSolution({ solution_key: 'a' })
+    const b = makeSolution({ solution_key: 'b' })
+    const c = makeSolution({ solution_key: 'c' })
+    render(<SolutionTable result={makeResult([a, b, c])} />)
+
+    const rowB = screen.getByTestId('solution-row-b')
+    rowB.focus()
+    fireEvent.keyDown(rowB, { key: 'End' })
+
+    const rowC = screen.getByTestId('solution-row-c')
+    expect(document.activeElement).toBe(rowC)
+    expect(rowC).toHaveAttribute('aria-selected', 'true')
+    expect(rowC).toHaveAttribute('tabindex', '0')
+
+    fireEvent.keyDown(rowC, { key: 'Home' })
+
+    const rowA = screen.getByTestId('solution-row-a')
+    expect(document.activeElement).toBe(rowA)
+    expect(rowA).toHaveAttribute('aria-selected', 'true')
+    expect(rowA).toHaveAttribute('tabindex', '0')
+  })
+
+  it('keeps roving tabindex on the reselected row after the selected row is filtered out', () => {
+    const pin = makeSolution({ solution_key: 'pin', family: 'pinwheel' })
+    const col = makeSolution({ solution_key: 'col', family: 'column' })
+    render(<SolutionTable result={makeResult([pin, col])} />)
+    expect(screen.getByTestId('solution-row-pin')).toHaveAttribute('tabindex', '0')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Column' }))
+
+    expect(screen.getByTestId('solution-row-col')).toHaveAttribute('tabindex', '0')
+  })
+})
+
 describe('SolutionTable — pattern filter', () => {
   it('hides pinwheel rows when the column chip is selected, and reselects the first visible row', () => {
     const pin = makeSolution({ solution_key: 'pin', family: 'pinwheel' })
@@ -90,6 +153,16 @@ describe('SolutionTable — compare checkboxes', () => {
     expect(fourth).toBeDisabled()
     expect(fourth).toHaveAttribute('title', 'Compare up to 3 solutions')
     expect(useAppStore.getState().compareKeys).toEqual(['a', 'b', 'c'])
+  })
+
+  it('gives two rows that share family+upright but differ only in stack_mode distinct accessible names', () => {
+    const column = makeSolution({ solution_key: 'H|column|column', family: 'column', upright: 'H', stack_mode: 'column', cases_per_pallet: 2 })
+    const interlock = makeSolution({ solution_key: 'H|column|interlock', family: 'column', upright: 'H', stack_mode: 'interlock', cases_per_pallet: 2 })
+    render(<SolutionTable result={makeResult([column, interlock])} />)
+
+    const columnCheckbox = screen.getByRole('checkbox', { name: 'Compare Column, Column, Upright, 2 cases' })
+    const interlockCheckbox = screen.getByRole('checkbox', { name: 'Compare Column, Interlock, Upright, 2 cases' })
+    expect(columnCheckbox).not.toBe(interlockCheckbox)
   })
 })
 

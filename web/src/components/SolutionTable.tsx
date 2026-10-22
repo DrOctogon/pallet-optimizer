@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useAppStore } from '../state/store.ts'
 import { formatLength, formatPercent, formatWeight } from '../lib/units.ts'
@@ -83,6 +83,7 @@ export function SolutionTable({ result }: { result: SolveResult }) {
   const familyFilter = useAppStore((s) => s.familyFilter)
   const setFamilyFilter = useAppStore((s) => s.setFamilyFilter)
   const [sort, setSort] = useState<SortState>(null)
+  const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
 
   const visible = useMemo(() => {
     const base = familyFilter.length === 0 ? result.solutions : result.solutions.filter((s) => familyFilter.includes(s.family))
@@ -107,6 +108,8 @@ export function SolutionTable({ result }: { result: SolveResult }) {
 
   if (result.solutions.length === 0) return null
 
+  const rovingKey = visible.some((s) => s.solution_key === selectedKey) ? selectedKey : visible[0]?.solution_key ?? null
+
   function handleSort(key: SortKey) {
     setSort((prev) => {
       if (!prev || prev.key !== key) return { key, direction: 'desc' }
@@ -122,7 +125,18 @@ export function SolutionTable({ result }: { result: SolveResult }) {
     const idx = visible.findIndex((s) => s.solution_key === selectedKey)
     const nextIdx = Math.min(Math.max((idx === -1 ? 0 : idx) + delta, 0), visible.length - 1)
     const next = visible[nextIdx]
-    if (next) select(next.solution_key)
+    if (next) {
+      select(next.solution_key)
+      rowRefs.current.get(next.solution_key)?.focus()
+    }
+  }
+
+  function moveToEdge(edge: 'start' | 'end') {
+    const next = edge === 'start' ? visible[0] : visible[visible.length - 1]
+    if (next) {
+      select(next.solution_key)
+      rowRefs.current.get(next.solution_key)?.focus()
+    }
   }
 
   function onRowKeyDown(e: KeyboardEvent<HTMLTableRowElement>, key: string) {
@@ -132,7 +146,14 @@ export function SolutionTable({ result }: { result: SolveResult }) {
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
       moveSelection(-1)
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      moveToEdge('start')
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      moveToEdge('end')
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
       select(key)
     }
   }
@@ -166,12 +187,17 @@ export function SolutionTable({ result }: { result: SolveResult }) {
             const badges = badgesFor(s, result.meta.search_complete)
             const checked = compareKeys.includes(s.solution_key)
             const compareDisabled = !checked && compareKeys.length >= MAX_COMPARE
+            const isRoving = s.solution_key === rovingKey
             return (
               <tr
                 key={s.solution_key}
+                ref={(el) => {
+                  if (el) rowRefs.current.set(s.solution_key, el)
+                  else rowRefs.current.delete(s.solution_key)
+                }}
                 data-testid={`solution-row-${s.solution_key}`}
                 aria-selected={isSelected}
-                tabIndex={0}
+                tabIndex={isRoving ? 0 : -1}
                 onClick={() => select(s.solution_key)}
                 onKeyDown={(e) => onRowKeyDown(e, s.solution_key)}
               >
@@ -179,7 +205,7 @@ export function SolutionTable({ result }: { result: SolveResult }) {
                   <input
                     type="checkbox"
                     data-testid={`compare-${s.solution_key}`}
-                    aria-label={`Compare ${FAMILY_LABELS[s.family]} ${UPRIGHT_LABELS[s.upright]}`}
+                    aria-label={`Compare ${FAMILY_LABELS[s.family]}, ${STACK_LABELS[s.stack_mode]}, ${UPRIGHT_LABELS[s.upright]}, ${s.cases_per_pallet} cases`}
                     checked={checked}
                     disabled={compareDisabled}
                     title={compareDisabled ? 'Compare up to 3 solutions' : undefined}

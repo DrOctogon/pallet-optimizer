@@ -37,7 +37,7 @@ export function Notices({ result, error }: { result: SolveResult | undefined; er
   if (result.meta.hidden_by_underhang > 0) {
     notices.push(
       <p key="hidden-by-underhang" role="status">
-        {result.meta.hidden_by_underhang} solutions hidden by the underhang limit.{' '}
+        {result.meta.hidden_by_underhang} solutions hidden by the underhang limit{' '}
         <button type="button" onClick={focusUnderhangInput}>
           Adjust underhang
         </button>
