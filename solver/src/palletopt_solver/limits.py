@@ -110,7 +110,7 @@ the first entry, matching the existing `max_load_height_mm`/
 import math
 from typing import TYPE_CHECKING
 
-from palletopt_solver.units import q
+from palletopt_solver.units import q, q_floor
 
 if TYPE_CHECKING:
     from palletopt_solver.models import Inputs
@@ -139,8 +139,8 @@ def container_dims(
     pallet plus overhang on both sides of each axis. Shared by
     `pipeline.solve` and this module so the two definitions can never
     drift apart."""
-    Lc = q(pallet_length_mm) + 2 * q(overhang_length_mm)
-    Wc = q(pallet_width_mm) + 2 * q(overhang_width_mm)
+    Lc = q(pallet_length_mm) + 2 * q_floor(overhang_length_mm)
+    Wc = q(pallet_width_mm) + 2 * q_floor(overhang_width_mm)
     return Lc, Wc
 
 
@@ -202,7 +202,7 @@ def check_problem_size(inputs: "Inputs") -> list[tuple[str, str]]:
         constraints.max_overhang_mm.length,
         constraints.max_overhang_mm.width,
     )
-    avail_h = q(constraints.max_load_height_mm) - q(pallet.height_mm)
+    avail_h = q_floor(constraints.max_load_height_mm) - q(pallet.height_mm)
 
     violations: list[tuple[str, str]] = []
     for upright in _UPRIGHT_ORDER:
