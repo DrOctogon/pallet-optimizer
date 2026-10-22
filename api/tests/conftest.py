@@ -39,6 +39,16 @@ def _wire_format_inputs() -> dict:
     }
 
 
+@pytest.fixture(autouse=True)
+def _casedesign_workers_env(monkeypatch, request):
+    """Task P9 / spec §5.2 off switch: every test runs with the
+    case-design worker pool off, except `test_pool_enabled_smoke`, which
+    sets `PALLETOPT_CASEDESIGN_WORKERS` itself.
+    """
+    if request.node.name != "test_pool_enabled_smoke":
+        monkeypatch.setenv("PALLETOPT_CASEDESIGN_WORKERS", "0")
+
+
 @pytest.fixture
 def db_path(tmp_path):
     """The on-disk sqlite path backing the `client` fixture's app, exposed
