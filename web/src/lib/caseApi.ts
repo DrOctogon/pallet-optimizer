@@ -1,0 +1,78 @@
+import { z } from 'zod'
+import { boardSchema, caseDesignResultSchema, casePresetSchema } from './caseSchema.ts'
+import type { Board, CaseDesignInputs, CaseDesignResult, CasePreset } from './caseSchema.ts'
+import type { UnitSystem } from './schema.ts'
+import { ApiError } from './api.ts'
+
+const API_BASE = '/api'
+
+/** FastAPI's pydantic validation-error shape: `{detail: [{loc, msg, type}, ...]}` (mirrors api.ts). */
+function firstDetailMessage(body: unknown): string | null {
+  if (body === null || typeof body !== 'object' || !('detail' in body)) return null
+  const detail = (body as Record<string, unknown>).detail
+  if (!Array.isArray(detail) || detail.length === 0) return null
+  const first = detail[0]
+  if (first === null || typeof first !== 'object' || typeof (first as Record<string, unknown>).msg !== 'string') return null
+  const msg = (first as Record<string, unknown>).msg as string
+  return msg.replace(/^Value error,\s*/, '')
+}
+
+async function throwIfNotOk(res: Response): Promise<void> {
+  if (res.ok) return
+  let body: unknown = null
+  try {
+    body = await res.json()
+  } catch {
+    body = null
+  }
+  let message = res.statusText
+  if (body !== null && typeof body === 'object' && 'error' in body && typeof (body as Record<string, unknown>).error === 'string') {
+    message = (body as Record<string, unknown>).error as string
+  } else {
+    const detailMessage = firstDetailMessage(body)
+    if (detailMessage !== null) message = detailMessage
+  }
+  throw new ApiError(res.status, body, message)
+}
+
+async function request(path: string, init?: RequestInit): Promise<unknown> {
+  const res = await fetch(`${API_BASE}${path}`, init)
+  await throwIfNotOk(res)
+  if (res.status === 204) return undefined
+  return res.json()
+}
+
+function jsonInit(method: string, body: unknown, signal?: AbortSignal): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }
+}
+
+export type CaseReportRequest = {
+  inputs: CaseDesignInputs
+  candidate_key: string
+  pallet_solution_key?: string
+  unit_system: UnitSystem
+}
+
+// NOTE: case CRUD (listCases, createCase, updateCase, deleteCase) lives in casesApi.ts, owned by
+// W3 (global-constraints.md Wave B ruling); this file is limited to design/catalog/report calls.
+
+export async function designCases(inputs: CaseDesignInputs, signal?: AbortSignal): Promise<CaseDesignResult> {
+  const json = await request('/case-design', jsonInit('POST', inputs, signal))
+  return caseDesignResultSchema.parse(json)
+}
+
+export async function getBoards(): Promise<Board[]> {
+  const json = await request('/boards')
+  return z.array(boardSchema).parse(json)
+}
+
+export async function getCasePresets(): Promise<CasePreset[]> {
+  const json = await request('/case-presets')
+  return z.array(casePresetSchema).parse(json)
+}
+
+export async function caseReportPdf(req: CaseReportRequest): Promise<Blob> {
+  const res = await fetch(`${API_BASE}/case-design/report.pdf`, jsonInit('POST', req))
+  await throwIfNotOk(res)
+  return await res.blob()
+}

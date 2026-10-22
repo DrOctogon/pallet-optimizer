@@ -160,6 +160,17 @@ describe('loadProject', () => {
   })
 })
 
+describe('mode / setMode', () => {
+  it('defaults to pallet', () => {
+    expect(useAppStore.getState().mode).toBe('pallet')
+  })
+
+  it('setMode updates the mode', () => {
+    useAppStore.getState().setMode('case')
+    expect(useAppStore.getState().mode).toBe('case')
+  })
+})
+
 describe('enterShared / exitShared', () => {
   it('enterShared sets readOnly true and inputs from the payload', () => {
     const payload: SharePayload = {

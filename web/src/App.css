@@ -471,18 +471,6 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   font-size: var(--text-xs);
 }
 
-/* Upright checkboxes (Case section): own line each, checkbox never separated
-   from its label text by a wrap. */
-.input-panel fieldset label[for^='case-upright-'] {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-2) 0 0;
-  font-size: var(--text-sm);
-  color: var(--color-text);
-  cursor: pointer;
-}
-
 .input-panel fieldset > button[type='button'] {
   margin-top: var(--space-2);
 }
@@ -847,6 +835,523 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   background: var(--color-warning-soft);
   border: 1px solid var(--color-warning-border);
   color: var(--color-warning);
+}
+
+/* ============================== Case Designer ============================== */
+
+/* Shared "checkbox + its own label text" layout (Product/Case upright options,
+   Dividers, My cases library list): `label` is `inline` by default and the checkbox
+   has `margin: 0` (global rule above), so without this the text sits flush against
+   the box with no gap, or — case "Dividers" and the Product upright trio — reads as
+   one run-on word ("HeightLengthWidth", finding V1-c/d). One rule, every checkbox
+   label in the Case Designer opts in via this class instead of an id-prefix selector
+   that silently missed the Product section's own upright ids. */
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.input-panel fieldset .checkbox-label:first-of-type {
+  margin-top: var(--space-2);
+}
+
+[data-testid='sizing-library'] .checkbox-label {
+  margin: 0 0 var(--space-2);
+}
+
+/* A checkbox inside `.field` must not inherit `.field input { width: 100% }` —
+   that stretches the box across the row and pushes its text to the far edge. */
+.checkbox-label input {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+/* Slice-1 Pallet-mode Upright checkboxes (frozen InputPanel, no className): kept
+   on their original id-prefix selector so slice-1 renders exactly as before. */
+.input-panel fieldset label[for^='case-upright-'] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+/* Case 3D view wrap (W6): mirrors `.viewer3d-wrap` so the canvas (In case) and the
+   pallet-pattern panel (On pallet) both get a real flex-column floor to grow into —
+   without this, `.viewer3d-canvas-wrap`'s `flex: 1 1 auto; min-height: 0` (which
+   already carries the slice-1 D1 fix) has no flex parent to size against here, so the
+   model is drawn far smaller than the available frame (finding V1-a). The row height
+   floor itself lives on `.app-layout`'s `grid-template-rows`, same as slice 1. */
+.case-viewer3d-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Pallet pattern panel (task W8): the "On pallet" sub-view — pattern select, summary
+   line, then slice 1's `Viewer3D` (its own `.viewer3d-wrap`) filling the rest. */
+.pallet-pattern-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.pallet-pattern-panel > label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  margin-bottom: -4px;
+}
+
+.pallet-pattern-panel > select {
+  width: fit-content;
+  min-width: 260px;
+}
+
+.pallet-pattern-panel > .viewer3d-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+[data-testid='pallet-summary'] {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+/* Candidate table (task W5): deliberately mirrors `.solution-table`'s chrome (sticky
+   header, drawn sort indicator instead of a boxed <button>, compact tabular font,
+   hover/selected rows) so the two result tables read as one design language. Without
+   a selector of its own this table fell back to raw browser `<button>`/`<table>`
+   chrome (boxed sort "buttons", finding V1-e) and had no `overflow-x`, so its extra
+   columns (vs. slice 1's) pushed the Actions column past the viewport at 1440px
+   (finding V1-b) instead of scrolling inside this panel. */
+.candidate-table {
+  overflow-x: auto;
+}
+
+/* Column widths sum to just over 1000px, comfortably under the ~1144px available at
+   1440×900 with the sticky left panel open; `width: 100%` distributes the remaining
+   space across columns proportionally rather than leaving it as dead space on the
+   right. Compare(1), Units/pallet(3), Units/case(4), Arrangement(5) and Badges(12) are
+   widened past their original value so their header text / the "Best trade-off" badge
+   pill fit without a mid-word break or bleeding into the next column (V1 fix round 1
+   findings 2/3) — see the per-column comments below. */
+.candidate-table table {
+  width: 100%;
+  min-width: 1090px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+}
+
+.candidate-table th,
+.candidate-table td {
+  padding: var(--space-2) 4px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Headers wrap only at real word/slash boundaries (never mid-word): `overflow-wrap:
+   break-word` on the base rule above is right for numeric/short cell values, but on a
+   header like "Units/pallet" or "Arrangement" at these column widths it was free to
+   split anywhere that fit — "COMPAR E", "UNITS/PALLE T", "ARRANGEMEN T" (V1 fix round 1
+   finding 2). `overflow-wrap: normal` restores normal line-breaking (only at spaces and
+   — per the Unicode line-breaking rules browsers implement — after "/"), and the widened
+   nth-child widths below give the slash-free single-word headers ("Compare",
+   "Arrangement") enough room to sit on one line instead of overflowing unbroken. */
+.candidate-table th,
+.candidate-table th button[type='button'] {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.candidate-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface-sunken);
+  border-bottom: 1px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  z-index: 1;
+}
+
+/* Compare(1) Rank(2) Units/pallet(3) Units/case(4) Arrangement(5) Outside size(6)
+   Case fill(7) Pallet fill(8) Board/unit(9) Board weight/unit(10) Gross(11)
+   Badges(12) Actions(13) — fixed column order from `CandidateTable.tsx`'s `COLUMNS`. */
+.candidate-table th:nth-child(1),
+.candidate-table td:nth-child(1) {
+  width: 84px;
+  text-align: center;
+  padding-right: 4px;
+}
+
+.candidate-table th:nth-child(2),
+.candidate-table td:nth-child(2) {
+  width: 50px;
+}
+
+.candidate-table th:nth-child(3),
+.candidate-table td:nth-child(3) {
+  width: 100px;
+}
+
+.candidate-table th:nth-child(4),
+.candidate-table td:nth-child(4) {
+  width: 88px;
+}
+
+.candidate-table th:nth-child(5),
+.candidate-table td:nth-child(5) {
+  width: 124px;
+}
+
+.candidate-table th:nth-child(6),
+.candidate-table td:nth-child(6) {
+  width: 92px;
+}
+
+.candidate-table th:nth-child(7),
+.candidate-table td:nth-child(7) {
+  width: 60px;
+}
+
+.candidate-table th:nth-child(8),
+.candidate-table td:nth-child(8) {
+  width: 64px;
+}
+
+.candidate-table th:nth-child(9),
+.candidate-table td:nth-child(9) {
+  width: 80px;
+}
+
+.candidate-table th:nth-child(10),
+.candidate-table td:nth-child(10) {
+  width: 92px;
+}
+
+.candidate-table th:nth-child(11),
+.candidate-table td:nth-child(11) {
+  width: 56px;
+}
+
+/* Widened from 100px: the "★ Best trade-off" pill alone needs ~125px at this
+   font-size/padding (DOM-measured), so at the un-widened 100px it bled ~20px into the
+   Actions column at 1440 (V1 fix round 1 finding 3). `.badges-cell-inner`'s existing
+   `flex-wrap` still stacks a second badge onto its own line within this column when
+   both don't fit side by side — this only had to grow enough for the single widest
+   pill, not for every badge combination at once. */
+.candidate-table th:nth-child(12),
+.candidate-table td:nth-child(12) {
+  width: 150px;
+}
+
+.candidate-table th:nth-child(13),
+.candidate-table td:nth-child(13) {
+  width: 100px;
+}
+
+.candidate-table th button[type='button'] {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  white-space: inherit;
+  overflow-wrap: inherit;
+}
+
+.candidate-table th button[type='button']:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+.candidate-table th[aria-sort='ascending'] button[type='button'],
+.candidate-table th[aria-sort='descending'] button[type='button'] {
+  color: var(--color-text);
+}
+
+.candidate-table th[aria-sort] button[type='button']::after {
+  content: '';
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-left: 4px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  opacity: 0;
+}
+
+.candidate-table th[aria-sort='ascending'] button[type='button']::after {
+  opacity: 0.7;
+  border-bottom: 5px solid currentcolor;
+}
+
+.candidate-table th[aria-sort='descending'] button[type='button']::after {
+  opacity: 0.7;
+  border-top: 5px solid currentcolor;
+}
+
+.candidate-table tbody tr {
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.candidate-table tbody tr:hover {
+  background: var(--color-surface-sunken);
+}
+
+.candidate-table tbody tr[aria-selected='true'] {
+  background: var(--color-accent-soft);
+}
+
+.candidate-table tbody tr[aria-selected='true']:hover {
+  background: var(--color-accent-soft);
+}
+
+.candidate-table tbody tr:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.candidate-table td button[type='button'] {
+  height: 24px;
+  padding: 0 var(--space-1);
+  font-size: var(--text-xs);
+}
+
+[data-testid='candidate-sort-note'] {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+/* Candidate compare strip (W5): same wrapping-card-row pattern as slice 1's
+   `.compare-strip`; `.compare-card` itself is already shared/styled above. */
+.candidate-compare {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* Case empty/no-fit states (W5, §8 four states): a quiet info card rather than a
+   bare unstyled paragraph, consistent with `.notices p[role='status']`. */
+.case-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  background: var(--color-info-soft);
+  border: 1px solid var(--color-info-border);
+  color: var(--color-text);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+
+.case-notice p {
+  margin: 0;
+}
+
+.case-notice-warning {
+  background: var(--color-warning-soft);
+  border-color: var(--color-warning-border);
+  color: var(--color-warning);
+}
+
+/* Mode switch (§8): same segmented-control classes as the unit toggle
+   (`.unit-toggle`), but it sits directly in `.app-topbar` rather than inside a
+   `.top-bar-row`, so it needs the same horizontal rhythm as the title/top bar next
+   to it instead of inheriting it from a flex row (finding V1-f). */
+.app-topbar .mode-switch {
+  margin: 0 var(--space-5) var(--space-2);
+}
+
+/* "This case changed elsewhere" / share-too-long banners in `CaseActions` — same
+   shape as slice 1's `.top-bar-conflict`, warning-toned since both ask for a
+   follow-up action rather than reporting a hard error. */
+.top-bar-share-too-long {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  flex-wrap: wrap;
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning);
+}
+
+.top-bar-share-too-long p {
+  margin: 0;
+  font-weight: 500;
+}
+
+/* "My cases" dialog (W7): reuses `.dialog-backdrop`; header/list/form mirror slice
+   1's `.projects-dialog` so the two dialogs read as the same component family. */
+.my-cases-dialog {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  min-width: 340px;
+  max-width: 480px;
+  max-height: 70vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-lg);
+}
+
+.my-cases-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.my-cases-dialog-header h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.my-cases-dialog-header button[aria-label='Close'] {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  font-size: var(--text-lg);
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+
+.my-cases-dialog-header button[aria-label='Close']:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+
+.my-cases-dialog > p {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.my-cases-dialog p[role='alert'] {
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+
+.my-cases-list {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.my-cases-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.my-cases-row span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+}
+
+.my-cases-dialog > button[type='button'] {
+  margin-top: var(--space-2);
+}
+
+.my-cases-dialog .field-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.my-cases-dialog .field-group > button[type='button'] {
+  width: fit-content;
+}
+
+.my-cases-dialog .field-group > button[type='button'] + button[type='button'] {
+  margin-left: var(--space-2);
+}
+
+/* Advanced/Limits disclosure (§8: collapsed by default). */
+.disclosure {
+  margin-bottom: var(--space-3);
+}
+
+.disclosure > button[type='button'] {
+  width: 100%;
+  justify-content: space-between;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  padding: 0;
+  height: auto;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-secondary);
+}
+
+.disclosure > button[type='button']:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+.disclosure > button[type='button']::after {
+  content: '▾';
+  font-size: 10px;
+  transition: transform var(--transition-fast);
+}
+
+.disclosure > button[aria-expanded='true']::after {
+  transform: rotate(180deg);
+}
+
+.disclosure > div {
+  margin-top: var(--space-2);
 }
 
 /* Respect reduced-motion preferences: the only motion here is short colour /

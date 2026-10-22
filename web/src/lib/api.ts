@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { inputsSchema, solveResultSchema } from './schema.ts'
 import type { Inputs, SolveResult, UnitSystem } from './schema.ts'
+import { caseDesignInputsSchema } from './caseSchema.ts'
+import type { CaseDesignInputs } from './caseSchema.ts'
 
 const API_BASE = '/api'
 
@@ -87,12 +89,19 @@ export type NewPallet = {
 
 // --- Projects (§6, §7) ------------------------------------------------------
 
+// A project's `inputs` is either a v1 `Inputs` (slice 1) or a v2 `CaseDesignInputs` (Case
+// Designer), discriminated on the shared `mode` field (design spec §7, mirrors the API's
+// `ProjectInputs` in `models.py`). Plain `z.union`, not `z.discriminatedUnion`, because both
+// member schemas are wrapped in `.superRefine` (`ZodEffects`, not bare `ZodObject`), which
+// `discriminatedUnion` doesn't accept.
+const projectInputsSchema = z.union([inputsSchema, caseDesignInputsSchema])
+
 export const projectSchema = z
   .object({
     id: z.string(),
     name: z.string(),
     unit_system: z.enum(['imperial', 'metric']),
-    inputs: inputsSchema,
+    inputs: projectInputsSchema,
     selected_solution_key: z.string().nullable(),
     version: z.number().int(),
     created_at: z.string(),
@@ -107,7 +116,7 @@ export type ProjectSummary = z.infer<typeof projectSummarySchema>
 export type ProjectIn = {
   name: string
   unit_system: UnitSystem
-  inputs: Inputs
+  inputs: Inputs | CaseDesignInputs
   selected_solution_key: string | null
 }
 

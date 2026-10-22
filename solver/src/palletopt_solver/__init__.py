@@ -1,4 +1,11 @@
-from .limits import MAX_CASES_PER_LAYER, MAX_CASES_PER_PALLET, MAX_RASTER_POINTS_PER_AXIS
+from .limits import (
+    MAX_CASES_PER_LAYER,
+    MAX_CASES_PER_PALLET,
+    MAX_RASTER_POINTS_PER_AXIS,
+    check_problem_size,
+    container_dims,
+    upright_footprint,
+)
 from .models import (
     AxisPair,
     Case,
@@ -49,9 +56,12 @@ __all__ = [
     "StackMode",
     "Transform",
     "Upright",
+    "check_problem_size",
+    "container_dims",
     "kg",
     "mm",
     "q",
     "qw",
     "solve",
+    "upright_footprint",
 ]

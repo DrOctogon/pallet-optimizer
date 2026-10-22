@@ -3,19 +3,30 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event'
 import App from '../App.tsx'
 import { useAppStore } from '../state/store.ts'
+import { useCaseStore } from '../state/caseStore.ts'
 import { encodeShare } from '../lib/share.ts'
-import { makeResult, makeSolution } from '../test/factories.ts'
+import { makeCaseDesignResult, makeResult, makeSolution } from '../test/factories.ts'
+import { makeCandidate } from '../test/caseFactories.ts'
+import { newCaseDesignInputs } from '../lib/caseDefaults.ts'
 import * as api from '../lib/api.ts'
+import * as caseApi from '../lib/caseApi.ts'
 
 vi.mock('../lib/api.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api.ts')>()
   return { ...actual, solveRequest: vi.fn(), createProject: vi.fn() }
 })
 
+vi.mock('../lib/caseApi.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/caseApi.ts')>()
+  return { ...actual, designCases: vi.fn() }
+})
+
 beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState(), true)
+  useCaseStore.setState(useCaseStore.getInitialState(), true)
   vi.mocked(api.solveRequest).mockReset()
   vi.mocked(api.createProject).mockReset()
+  vi.mocked(caseApi.designCases).mockReset()
   vi.useFakeTimers()
 })
 
@@ -222,4 +233,114 @@ describe('enterShared mid-session — isCurrent gating (regression: isCurrent tr
     )
     expect(useAppStore.getState().selectedKey).toBe('top-after-share')
   })
+})
+
+/**
+ * Share link — v2 (case design) payload (task W7, controller addition §2): App load must
+ * recognize a v2 share hash, switch to Case mode and call `caseStore.loadFromShare` — the
+ * W2 review's ⚠️ ("App.tsx enterShared ignores v2 → a v2 hash was a silent no-op") was that
+ * App only ever called `useAppStore.enterShared`, which defensively no-ops for v2.
+ */
+describe('Share link — v2 (§8)', () => {
+  it('a v2 hash switches to Case mode and loads useCaseStore from the payload', () => {
+    const inputs = newCaseDesignInputs('metric')
+    window.location.hash = encodeShare({
+      schema_version: 2,
+      unit_system: 'metric',
+      inputs,
+      candidate_key: 'cand-1',
+      view: 'case',
+      pallet_solution_key: null,
+    })
+
+    render(<App />)
+
+    expect(useAppStore.getState().mode).toBe('case')
+    const s = useCaseStore.getState()
+    expect(s.inputs).toEqual(inputs)
+    expect(s.selectedKey).toBe('cand-1')
+    expect(s.view).toBe('case')
+  })
+
+  /**
+   * Fix round 1, gap #3 (task brief point 3; spec §8's v2 payload includes `unit_system`):
+   * opening a v2 share link must apply the payload's display units, exactly as v1's
+   * `enterShared` already does (share-flow.test.tsx's "a valid hash enters read-only
+   * shared mode" relies on the same mechanism for v1). `unitSystem` lives on
+   * `useAppStore` for both modes — a freshly opened v2 link must not silently stay at
+   * this tab's own default (imperial) regardless of the originating tab's units.
+   */
+  it('a v2 hash applies the payload\'s unit_system to useAppStore, same as a v1 share link', () => {
+    expect(useAppStore.getState().unitSystem).toBe('imperial') // this tab's own default
+    const inputs = newCaseDesignInputs('metric')
+    window.location.hash = encodeShare({
+      schema_version: 2,
+      unit_system: 'metric',
+      inputs,
+      candidate_key: null,
+      view: 'case',
+      pallet_solution_key: null,
+    })
+
+    render(<App />)
+
+    expect(useAppStore.getState().mode).toBe('case')
+    expect(useAppStore.getState().unitSystem).toBe('metric')
+  })
+
+  it('a v1 hash while already in Case mode switches back to Pallet mode (enterShared)', () => {
+    useAppStore.getState().setMode('case')
+    const inputs = useAppStore.getState().inputs
+    window.location.hash = encodeShare({
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs,
+      sel: null,
+    })
+
+    render(<App />)
+
+    expect(useAppStore.getState().mode).toBe('pallet')
+    expect(useAppStore.getState().readOnly).toBe(true)
+  })
+
+  it(
+    'a share load with view "pallet" and a pallet_solution_key re-runs /api/case-design, ' +
+      'selects the candidate, then re-runs /api/solve and selects that pallet solution',
+    async () => {
+      const candidate = makeCandidate({ candidate_key: 'cand-1' })
+      vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult({ candidates: [candidate] }))
+      const solution = makeSolution({ solution_key: 'sol-1' })
+      vi.mocked(api.solveRequest).mockResolvedValue(makeResult([solution]))
+
+      const inputs = newCaseDesignInputs('imperial')
+      window.location.hash = encodeShare({
+        schema_version: 2,
+        unit_system: 'imperial',
+        inputs,
+        candidate_key: 'cand-1',
+        view: 'pallet',
+        pallet_solution_key: 'sol-1',
+      })
+
+      render(<App />)
+
+      expect(useAppStore.getState().mode).toBe('case')
+      expect(useCaseStore.getState().selectedKey).toBe('cand-1')
+      expect(useCaseStore.getState().view).toBe('pallet')
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+      await vi.waitFor(() => expect(caseApi.designCases).toHaveBeenCalledTimes(1))
+
+      await vi.waitFor(() => expect(api.solveRequest).toHaveBeenCalledTimes(1))
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      await vi.waitFor(() => expect(useCaseStore.getState().palletSolutionKey).toBe('sol-1'))
+    },
+  )
 })

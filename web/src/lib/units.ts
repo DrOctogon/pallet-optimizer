@@ -121,3 +121,35 @@ export function formatWeight(kg: number, u: UnitSystem): string {
 export function formatPercent(x: number): string {
   return `${(x * 100).toFixed(1)}%`
 }
+
+// --- Case Designer units (caliper in, basis weight lb/MSF, ft², oz; spec §8) ----
+
+/** Converts a caliper mm value to inches, rounded to 3 dp for display. */
+export function mmToIn3dp(mm: number): number {
+  return roundTo(mm / MM_PER_IN, 3)
+}
+
+/** Converts a caliper inches value back to mm (exact; no display rounding applied). */
+export function inToMm(inches: number): number {
+  return inches * MM_PER_IN
+}
+
+/** Converts board grammage (g/m²) to basis weight (lb per 1,000 ft², i.e. lb/MSF). */
+export function gsmToLbPerMsf(gsm: number): number {
+  return gsm / 4.882428
+}
+
+/** Converts basis weight (lb/MSF) back to grammage (g/m²). */
+export function lbPerMsfToGsm(lbPerMsf: number): number {
+  return lbPerMsf * 4.882428
+}
+
+/** Converts board area (m²) to ft². */
+export function m2ToFt2(m2: number): number {
+  return m2 * 10.7639104
+}
+
+/** Converts board weight (g) to oz. */
+export function gToOz(g: number): number {
+  return g / 28.349523125
+}

@@ -1,0 +1,125 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, renderHook } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useCaseDesign } from './useCaseDesign.ts'
+import { useCaseStore } from '../state/caseStore.ts'
+import { makeCaseDesignResult } from '../test/factories.ts'
+import type { CaseDesignResult } from './caseSchema.ts'
+import * as caseApi from './caseApi.ts'
+
+vi.mock('./caseApi.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./caseApi.ts')>()
+  return { ...actual, designCases: vi.fn() }
+})
+
+function makeWrapper() {
+  const client = new QueryClient()
+  return function wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  }
+}
+
+beforeEach(() => {
+  useCaseStore.setState(useCaseStore.getInitialState(), true)
+  vi.mocked(caseApi.designCases).mockReset()
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+describe('useCaseDesign', () => {
+  it('does not call designCases before the 300ms debounce elapses', async () => {
+    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult())
+    renderHook(() => useCaseDesign(), { wrapper: makeWrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(caseApi.designCases).not.toHaveBeenCalled()
+  })
+
+  it('calls designCases once the debounce elapses, for valid inputs', async () => {
+    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult())
+    renderHook(() => useCaseDesign(), { wrapper: makeWrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(caseApi.designCases).toHaveBeenCalledTimes(1))
+  })
+
+  it('isCurrent is true once a result for the settled inputs has loaded', async () => {
+    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult())
+    const { result } = renderHook(() => useCaseDesign(), { wrapper: makeWrapper() })
+    expect(result.current.isCurrent).toBe(false)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(result.current.data).toBeDefined())
+    expect(result.current.isCurrent).toBe(true)
+  })
+
+  it('isCurrent is false during the debounce window and while the request is in flight (review focus 5)', async () => {
+    let resolveFirst!: (v: CaseDesignResult) => void
+    const first = new Promise<CaseDesignResult>((resolve) => {
+      resolveFirst = resolve
+    })
+    vi.mocked(caseApi.designCases).mockImplementationOnce(() => first)
+
+    const { result } = renderHook(() => useCaseDesign(), { wrapper: makeWrapper() })
+
+    // Within the debounce window: no request yet, not current.
+    expect(result.current.isCurrent).toBe(false)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(caseApi.designCases).not.toHaveBeenCalled()
+    expect(result.current.isCurrent).toBe(false)
+
+    // Debounce elapses: the request is in flight (pending), still not current.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    await vi.waitFor(() => expect(caseApi.designCases).toHaveBeenCalledTimes(1))
+    expect(result.current.isFetching).toBe(true)
+    expect(result.current.isCurrent).toBe(false)
+
+    // Resolves: now current.
+    resolveFirst(makeCaseDesignResult())
+    await act(async () => {
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(result.current.isCurrent).toBe(true))
+
+    // Change inputs: a second request starts. While it's debouncing and in flight, the old
+    // (stale) result is still rendered via keepPreviousData — isCurrent must stay false for
+    // that stale data, not just for "no data yet" (this is what the settled + stableKey guard
+    // catches that a naive `data !== undefined && !isPlaceholderData` check would miss).
+    let resolveSecond!: (v: CaseDesignResult) => void
+    const second = new Promise<CaseDesignResult>((resolve) => {
+      resolveSecond = resolve
+    })
+    vi.mocked(caseApi.designCases).mockImplementationOnce(() => second)
+
+    act(() => {
+      useCaseStore.getState().patchInputs({ pallet: { ...useCaseStore.getState().inputs.pallet, weight_kg: 30 } })
+    })
+    expect(result.current.isCurrent).toBe(false)
+    expect(result.current.data).toBeDefined() // stale data still shown
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(caseApi.designCases).toHaveBeenCalledTimes(2))
+    expect(result.current.data).toBeDefined() // still the stale placeholder
+    expect(result.current.isCurrent).toBe(false)
+
+    resolveSecond(makeCaseDesignResult())
+    await act(async () => {
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(result.current.isCurrent).toBe(true))
+  })
+})

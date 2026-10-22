@@ -8,6 +8,7 @@ import { useSolve } from '../lib/useSolve.ts'
 import { useAppStore } from '../state/store.ts'
 import { formatInputLength } from '../lib/units.ts'
 import * as api from '../lib/api.ts'
+import * as casesApi from '../lib/casesApi.ts'
 
 vi.mock('../lib/api.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api.ts')>()
@@ -18,6 +19,11 @@ vi.mock('../lib/api.ts', async (importOriginal) => {
     deletePallet: vi.fn(),
     solveRequest: vi.fn(),
   }
+})
+
+vi.mock('../lib/casesApi.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/casesApi.ts')>()
+  return { ...actual, listCases: vi.fn() }
 })
 
 function wrapperFor(client: QueryClient) {
@@ -37,6 +43,7 @@ beforeEach(() => {
   vi.mocked(api.createPallet).mockReset()
   vi.mocked(api.deletePallet).mockReset()
   vi.mocked(api.solveRequest).mockReset()
+  vi.mocked(casesApi.listCases).mockReset().mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -174,6 +181,31 @@ describe('InputPanel — read-only mode', () => {
     renderPanel()
     expect(within(screen.getByTestId('case-section')).getByLabelText('Length')).toBeDisabled()
     expect(screen.getByLabelText('Max load height')).toBeDisabled()
+  })
+
+  it('disables the case preset picker when readOnly is true (same guard as PalletPicker)', () => {
+    useAppStore.setState({ readOnly: true })
+    renderPanel()
+    expect(screen.getByLabelText('Standard case size')).toBeDisabled()
+  })
+})
+
+describe('InputPanel — case preset note', () => {
+  it('clears the preset note once a manual edit reverts the selection to "Custom"', async () => {
+    vi.mocked(casesApi.listCases).mockResolvedValue([])
+    const user = userEvent.setup()
+    renderPanel()
+    const select = screen.getByLabelText('Standard case size') as HTMLSelectElement
+
+    await user.selectOptions(select, 'iso-600x400')
+    expect(screen.getByText('ISO sizes set length and width only; height kept')).toBeInTheDocument()
+
+    const lengthInput = within(screen.getByTestId('case-section')).getByLabelText('Length') as HTMLInputElement
+    await user.clear(lengthInput)
+    await user.type(lengthInput, '999')
+    fireEvent.blur(lengthInput)
+
+    expect(screen.queryByText('ISO sizes set length and width only; height kept')).not.toBeInTheDocument()
   })
 })
 

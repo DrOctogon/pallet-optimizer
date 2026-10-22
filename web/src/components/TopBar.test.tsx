@@ -343,7 +343,7 @@ describe('Share link', () => {
     const hash = copiedUrl.slice(copiedUrl.indexOf('#'))
     const decoded = decodeShare(hash)
     expect(decoded.ok).toBe(true)
-    if (decoded.ok) {
+    if (decoded.ok && decoded.payload.schema_version === 1) {
       expect(decoded.payload.solver_version).toBe(result.solver_version)
       expect(decoded.payload.unit_system).toBe(useAppStore.getState().unitSystem)
       expect(decoded.payload.inputs).toEqual(useAppStore.getState().inputs)

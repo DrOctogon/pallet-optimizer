@@ -40,6 +40,18 @@ Starts the API (Uvicorn, `--reload`, `127.0.0.1:8765`) and the web dev server
 > `uv`-managed virtualenv. If you ever run a Python command outside `make` (e.g. `uv run
 > pytest` by hand), prefix it with `env -u PYTHONPATH` for the same reason.
 
+## Case Designer
+
+Switch the **Case design** mode (top bar) to go from a product size to a case: enter the
+product's dimensions/weight, then size the case by **Search** (scans count combinations
+for the best board-efficient box), **Fixed** (a specific inside/outside size, with ISO/US
+stock and "My cases" presets), or **My cases** (your saved custom cases). The ranked
+candidate table shows units/case, units/pallet, board use and badges (best trade-off,
+proven-optimal, heavy); select a row to see it **In case** (3D, with walls and dividers) or
+**On pallet** (the slice 1 solver run against that case). From there you can save a
+candidate as a custom case, share a read-only link, or export a PDF report — the same
+Save/Open/Share/PDF actions as the Pallet mode above, scoped to the case design.
+
 ## Tests, lint, e2e, bench
 
 ```sh

@@ -39,6 +39,18 @@ CREATE TABLE IF NOT EXISTS custom_pallets (
     weight_kg REAL NOT NULL,
     created_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS custom_cases (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    inside_l REAL NOT NULL,
+    inside_w REAL NOT NULL,
+    inside_h REAL NOT NULL,
+    spec_json TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT,
+    updated_at TEXT
+);
 """
 
 
@@ -141,4 +153,49 @@ def update_project(conn: sqlite3.Connection, row: dict) -> int:
 def delete_project(conn: sqlite3.Connection, project_id: str) -> bool:
     with conn:
         cur = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+    return cur.rowcount > 0
+
+
+# --- custom cases (case library, design spec §7) -----------------------------
+
+
+def create_case(conn: sqlite3.Connection, row: dict) -> None:
+    with conn:
+        conn.execute(
+            "INSERT INTO custom_cases "
+            "(id, name, inside_l, inside_w, inside_h, spec_json, version, created_at, updated_at) "
+            "VALUES (:id, :name, :inside_l, :inside_w, :inside_h, :spec_json, "
+            ":version, :created_at, :updated_at)",
+            row,
+        )
+
+
+def get_case(conn: sqlite3.Connection, case_id: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM custom_cases WHERE id = ?", (case_id,)).fetchone()
+
+
+def list_cases(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM custom_cases ORDER BY name ASC, id ASC").fetchall()
+
+
+def update_case(conn: sqlite3.Connection, row: dict) -> int:
+    """Atomic conditional write, mirroring `update_project` above: the
+    version check and the increment happen in one
+    `UPDATE ... WHERE id = ? AND version = ?` statement, so concurrent
+    callers racing on the same stale version can never both succeed.
+    """
+    with conn:
+        cur = conn.execute(
+            "UPDATE custom_cases SET name = :name, inside_l = :inside_l, inside_w = :inside_w, "
+            "inside_h = :inside_h, spec_json = :spec_json, version = version + 1, "
+            "updated_at = :updated_at "
+            "WHERE id = :id AND version = :expected_version",
+            row,
+        )
+    return cur.rowcount
+
+
+def delete_case(conn: sqlite3.Connection, case_id: str) -> bool:
+    with conn:
+        cur = conn.execute("DELETE FROM custom_cases WHERE id = ?", (case_id,))
     return cur.rowcount > 0

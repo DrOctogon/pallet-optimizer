@@ -3,9 +3,18 @@ frozen, extra-forbid wire-format models (`Pallet`, `Inputs`). Pydantic v2
 allows a subclass to add fields to a frozen/extra="forbid" base.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from palletopt_solver import Inputs, Pallet
+from palletopt_solver.casedesign.models import (
+    Allowances,
+    BlankParams,
+    Board,
+    CaseDesignInputs,
+    CaseStyle,
+    Dims3,
+    Dividers,
+)
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -25,12 +34,20 @@ class PalletsResponse(BaseModel):
     custom: list[CustomPallet]
 
 
+# A project's `inputs` is either a v1 `Inputs` (slice 1) or a v2
+# `CaseDesignInputs` (Case Designer), discriminated on the shared `mode`
+# field (design spec §7). `_row_to_project` in `routes_projects.py` peeks
+# `(schema_version, mode)` itself before validating, so this annotation
+# only needs to describe the wire shape for request/response bodies.
+ProjectInputs = Annotated[Inputs | CaseDesignInputs, Field(discriminator="mode")]
+
+
 class ProjectIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
     unit_system: Literal["imperial", "metric"]
-    inputs: Inputs
+    inputs: ProjectInputs
     selected_solution_key: str | None = None
 
 
@@ -53,6 +70,36 @@ class ProjectSummary(BaseModel):
     updated_at: str
 
 
+# --- case library (global-constraints.md "CustomCase shape", design spec
+# §7). Mirrors `casedesign.models.LibraryCase` except `allowances` is
+# nullable here (a saved case can omit allowances, same as `CaseSpec`). ---
+
+
+class CustomCaseIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=80)
+    basis: Literal["inside", "outside"]
+    dims_mm: Dims3
+    style: CaseStyle
+    board: Board
+    allowances: Allowances | None = None
+    blank: BlankParams
+    dividers: Dividers
+    rounding_mm: float = Field(ge=0, le=25.4)
+
+
+class CustomCaseUpdate(CustomCaseIn):
+    version: int
+
+
+class CustomCase(CustomCaseIn):
+    id: str
+    version: int
+    created_at: str
+    updated_at: str
+
+
 class ReportRequest(BaseModel):
     """Request body for `POST /api/report.pdf` (design spec §9). The server
     re-solves from `inputs` rather than trusting client-supplied geometry;
@@ -66,3 +113,19 @@ class ReportRequest(BaseModel):
     inputs: Inputs
     solution_key: str
     snapshot_png_base64: str | None = None
+
+
+class CaseDesignReportRequest(BaseModel):
+    """Request body for `POST /api/case-design/report.pdf` (design spec §9;
+    task P11). The server re-solves from `inputs` (via `design_cases`, then
+    `solve()` on the chosen candidate's `pallet_case`) rather than trusting
+    client-supplied geometry; `candidate_key` picks the case candidate,
+    `pallet_solution_key` picks the pallet solution (null = the best one).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    inputs: CaseDesignInputs
+    candidate_key: str
+    pallet_solution_key: str | None = None
+    unit_system: Literal["imperial", "metric"]

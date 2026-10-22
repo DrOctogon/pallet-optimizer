@@ -4,6 +4,7 @@ import { useAppStore } from '../state/store.ts'
 import { createPallet, deletePallet, getPallets } from '../lib/api.ts'
 import type { CustomPallet, PresetPallet } from '../lib/api.ts'
 import { FALLBACK_PALLETS } from '../lib/defaults.ts'
+import type { PalletLike } from '../lib/defaults.ts'
 import { formatInputLength, formatInputWeight, parseLength, parseWeight } from '../lib/units.ts'
 import type { UnitSystem } from '../lib/schema.ts'
 import { useNumberField } from '../lib/useNumberField.ts'
@@ -38,6 +39,7 @@ function PalletDimensionField({
   unitSystem,
   disabled,
   kind,
+  errorScope,
   onValid,
 }: {
   id: string
@@ -46,6 +48,7 @@ function PalletDimensionField({
   unitSystem: UnitSystem
   disabled: boolean
   kind: 'length' | 'weight'
+  errorScope: 'app' | 'case'
   onValid: (v: number) => void
 }) {
   const field = useNumberField({
@@ -55,6 +58,7 @@ function PalletDimensionField({
     format: kind === 'length' ? formatInputLength : formatInputWeight,
     parse: kind === 'length' ? parseLength : parseWeight,
     errorMessage: 'Enter a positive number',
+    store: errorScope,
     onValid: (v) => v !== null && onValid(v),
   })
   const errorId = `${id}-error`
@@ -81,13 +85,34 @@ function PalletDimensionField({
   )
 }
 
-/** Pallet section (§8): preset/custom picker plus editable dims and weight (ruling c). */
-export function PalletPicker() {
+/**
+ * Pallet section (§8): preset/custom picker plus editable dims and weight (ruling c).
+ *
+ * `pallet`/`onChange` (concerns follow-up, task W4) let a caller — Case Designer's
+ * "Pallet and constraints" section — bind this to its own store instead of slice 1's
+ * `useAppStore.inputs.pallet`. Omitted, both default to the original slice-1 behaviour
+ * byte-for-byte: reading/writing `useAppStore.inputs.pallet` directly. `errorScope`
+ * routes each dimension field's own local syntax-error bookkeeping the same way (default
+ * `'app'`), so a Case-mode pallet typo can never block slice 1's `useSolve` gate, and a
+ * slice-1 pallet typo can never block Case Designer behaviour.
+ */
+export function PalletPicker({
+  pallet: palletProp,
+  onChange,
+  errorScope = 'app',
+}: {
+  pallet?: PalletLike
+  onChange?: (pallet: PalletLike) => void
+  errorScope?: 'app' | 'case'
+} = {}) {
   const unitSystem = useAppStore((s) => s.unitSystem)
-  const pallet = useAppStore((s) => s.inputs.pallet)
-  const setInputs = useAppStore((s) => s.setInputs)
+  const appPallet = useAppStore((s) => s.inputs.pallet)
+  const setAppInputs = useAppStore((s) => s.setInputs)
   const readOnly = useAppStore((s) => s.readOnly)
   const queryClient = useQueryClient()
+
+  const pallet = palletProp ?? appPallet
+  const setPallet = onChange ?? ((next: PalletLike) => setAppInputs((i) => ({ ...i, pallet: next })))
 
   const { data } = useQuery({ queryKey: ['pallets'], queryFn: fetchPalletsOrFallback })
 
@@ -119,20 +144,17 @@ export function PalletPicker() {
   function selectPallet(e: ChangeEvent<HTMLSelectElement>) {
     const option = options.find((o) => o.key === e.target.value)
     if (!option) return
-    setInputs((i) => ({
-      ...i,
-      pallet: {
-        name: option.name,
-        length_mm: option.length_mm,
-        width_mm: option.width_mm,
-        height_mm: option.height_mm,
-        weight_kg: option.weight_kg,
-      },
-    }))
+    setPallet({
+      name: option.name,
+      length_mm: option.length_mm,
+      width_mm: option.width_mm,
+      height_mm: option.height_mm,
+      weight_kg: option.weight_kg,
+    })
   }
 
   function editDimension(patch: Partial<{ length_mm: number; width_mm: number; height_mm: number; weight_kg: number }>) {
-    setInputs((i) => ({ ...i, pallet: { ...i.pallet, ...patch, name: 'Custom' } }))
+    setPallet({ ...pallet, ...patch, name: 'Custom' })
   }
 
   function handleSave() {
@@ -176,6 +198,7 @@ export function PalletPicker() {
         unitSystem={unitSystem}
         disabled={readOnly}
         kind="length"
+        errorScope={errorScope}
         onValid={(v) => editDimension({ length_mm: v })}
       />
       <PalletDimensionField
@@ -185,6 +208,7 @@ export function PalletPicker() {
         unitSystem={unitSystem}
         disabled={readOnly}
         kind="length"
+        errorScope={errorScope}
         onValid={(v) => editDimension({ width_mm: v })}
       />
       <PalletDimensionField
@@ -194,6 +218,7 @@ export function PalletPicker() {
         unitSystem={unitSystem}
         disabled={readOnly}
         kind="length"
+        errorScope={errorScope}
         onValid={(v) => editDimension({ height_mm: v })}
       />
       <PalletDimensionField
@@ -203,6 +228,7 @@ export function PalletPicker() {
         unitSystem={unitSystem}
         disabled={readOnly}
         kind="weight"
+        errorScope={errorScope}
         onValid={(v) => editDimension({ weight_kg: v })}
       />
       <button type="button" disabled={readOnly} onClick={handleSave}>

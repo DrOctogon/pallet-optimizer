@@ -7,8 +7,16 @@ import { CompareStrip } from './components/CompareStrip.tsx'
 import { Notices } from './components/Notices.tsx'
 import { Viewer3D } from './components/Viewer3D.tsx'
 import { TopBar, defaultPalletForUnit } from './components/TopBar.tsx'
+import { ModeSwitch } from './components/ModeSwitch.tsx'
+import { CaseInputPanel } from './components/case/CaseInputPanel.tsx'
+import { CandidateTable } from './components/case/CandidateTable.tsx'
+import { CaseNotices } from './components/case/CaseNotices.tsx'
+import { CandidateCompare } from './components/case/CandidateCompare.tsx'
+import { CaseViewer3D } from './components/case/CaseViewer3D.tsx'
 import { useSolve } from './lib/useSolve.ts'
+import { useCaseDesign } from './lib/useCaseDesign.ts'
 import { useAppStore } from './state/store.ts'
+import { useCaseStore } from './state/caseStore.ts'
 import { decodeShare } from './lib/share.ts'
 import './App.css'
 
@@ -17,47 +25,74 @@ import './App.css'
  * table, all driven by the one `useSolve` call. The viewer gets the currently selected
  * solution (undefined until the table/store picks one) and the current inputs (§8).
  *
- * Startup share-link handling (rule d, §8): read `location.hash` once on mount and again
- * on every `hashchange` (our own `history.replaceState` calls — New, Duplicate, Share —
- * never fire that event, so they can't re-trigger this). A valid `#s=…` hash enters
- * read-only shared mode; a malformed one shows a banner and falls back to a new project;
- * no hash is the normal startup state and does nothing.
+ * Startup share-link handling (rule d, §8) lives in `AppBody` below, not here, so it runs
+ * regardless of which mode is on screen.
  */
 /** App-owned malformed-share banner state. `seq` increments on every distinct failed
  * decode so a repeat error is always a genuinely new value — relying on a boolean would
  * let React bail out of a same-value setState and silently swallow the second banner. */
 type ShareDecodeError = { message: string; seq: number }
 
-function AppBody() {
+/**
+ * Case design layout (tasks W4–W7, §8): left panel is `CaseInputPanel`; the centre holds
+ * `CaseNotices` (the four empty/no-fit states) above `CaseViewer3D`; the bottom holds
+ * `CandidateTable` and `CandidateCompare`. `onOpenLimits`/`onSwitchToSearch`/
+ * `onSwitchToFixed` route `CaseNotices`'s buttons into `CaseInputPanel`'s real
+ * disclosure/tab state — both now live in `useCaseStore` (`limitsOpen`, `inputs.sizing.kind`)
+ * so this task can reach them without importing `CaseInputPanel`'s internals (task W7,
+ * controller addition; W5 left local fallbacks for exactly this wiring — see
+ * task-W5-report.md).
+ */
+function CaseAppBody() {
+  const { data, error, isCurrent } = useCaseDesign()
+  const sizingKind = useCaseStore((s) => s.inputs.sizing.kind)
+  const selectedKey = useCaseStore((s) => s.selectedKey)
+  const product = useCaseStore((s) => s.inputs.product)
+  const caseSpec = useCaseStore((s) => s.inputs.case)
+  const patchInputs = useCaseStore((s) => s.patchInputs)
+  const setLimitsOpen = useCaseStore((s) => s.setLimitsOpen)
+  const selectedCandidate = data?.candidates.find((c) => c.candidate_key === selectedKey)
+
+  return (
+    <div className="app-layout">
+      <header className="app-topbar">
+        <h1 className="app-title">Pallet Optimizer</h1>
+        <ModeSwitch />
+        <TopBar result={undefined} isCurrent={isCurrent} />
+      </header>
+      <aside className="app-left-panel">
+        <CaseInputPanel designError={error} />
+      </aside>
+      <main className="app-centre">
+        <CaseNotices
+          result={data}
+          error={error}
+          mode={sizingKind}
+          onSwitchToSearch={() => patchInputs({ sizing: { kind: 'search', counts: [12] } })}
+          onSwitchToFixed={() =>
+            patchInputs({ sizing: { kind: 'fixed', basis: 'inside', dims_mm: { length: 100, width: 100, height: 100 } } })
+          }
+          onOpenLimits={() => setLimitsOpen(true)}
+        />
+        <CaseViewer3D candidate={selectedCandidate} product={product} caseSpec={caseSpec} isCurrent={isCurrent} />
+        {data && <CandidateCompare result={data} />}
+      </main>
+      <footer className="app-bottom">{data && <CandidateTable result={data} isCurrent={isCurrent} />}</footer>
+    </div>
+  )
+}
+
+function PalletAppBody({
+  shareDecodeError,
+  onDismissShareError,
+}: {
+  shareDecodeError: ShareDecodeError | null
+  onDismissShareError: () => void
+}) {
   const { data, isFetching, error, isCurrent } = useSolve()
   const inputs = useAppStore((s) => s.inputs)
   const selectedKey = useAppStore((s) => s.selectedKey)
   const selectedSolution = data?.solutions.find((s) => s.solution_key === selectedKey)
-  const [shareDecodeError, setShareDecodeError] = useState<ShareDecodeError | null>(null)
-
-  useEffect(() => {
-    function handleHash() {
-      const result = decodeShare(window.location.hash)
-      if (result.ok) {
-        setShareDecodeError(null)
-        useAppStore.getState().enterShared(result.payload)
-        return
-      }
-      if (result.error === 'malformed') {
-        setShareDecodeError((prev) => ({
-          message: "This share link couldn't be read, so a new project was opened.",
-          seq: (prev?.seq ?? 0) + 1,
-        }))
-        const u = useAppStore.getState().unitSystem
-        useAppStore.getState().newProject(u, defaultPalletForUnit(u))
-      }
-    }
-    handleHash()
-    window.addEventListener('hashchange', handleHash)
-    return () => window.removeEventListener('hashchange', handleHash)
-  }, [])
-
-  const clearShareError = () => setShareDecodeError(null)
 
   // Results live region (review Important #4): announces "Solving…" while an auto-solve
   // is in flight, and the arrangement count/no-fit message once a *current* (non-
@@ -75,7 +110,8 @@ function AppBody() {
     <div className="app-layout">
       <header className="app-topbar">
         <h1 className="app-title">Pallet Optimizer</h1>
-        <TopBar result={data} isCurrent={isCurrent} shareDecodeError={shareDecodeError} onDismissShareError={clearShareError} />
+        <ModeSwitch />
+        <TopBar result={data} isCurrent={isCurrent} shareDecodeError={shareDecodeError} onDismissShareError={onDismissShareError} />
       </header>
       <aside className="app-left-panel">
         <InputPanel />
@@ -91,6 +127,60 @@ function AppBody() {
       <footer className="app-bottom">{data && <SolutionTable result={data} isCurrent={isCurrent} />}</footer>
     </div>
   )
+}
+
+/**
+ * Mode dispatcher (task W4, §8): reads `mode` and renders the matching body — so the
+ * *other* mode's auto-solve query never runs in the background while that mode isn't
+ * shown. Also owns the startup/`hashchange` share-link handling (task W7, controller
+ * addition): this previously lived inside `PalletAppBody`, so a share hash never got
+ * processed when the app happened to be in Case mode (W2 review ⚠️, "App.tsx enterShared
+ * ignores v2"). Living here instead — a component that's always mounted regardless of
+ * mode — fixes both that gap and the v2 case: a v2 hash switches to Case mode and loads
+ * `useCaseStore` via `loadFromShare`; a v1 hash switches to Pallet mode as before.
+ */
+function AppBody() {
+  const mode = useAppStore((s) => s.mode)
+  const [shareDecodeError, setShareDecodeError] = useState<ShareDecodeError | null>(null)
+
+  useEffect(() => {
+    function handleHash() {
+      const result = decodeShare(window.location.hash)
+      if (result.ok) {
+        setShareDecodeError(null)
+        if (result.payload.schema_version === 2) {
+          useAppStore.getState().setMode('case')
+          // Fix round 1, gap #3 (spec §8 payload includes `unit_system`): apply the
+          // shared tab's display units the same way v1's `enterShared` already does
+          // (store.ts:115) — `unitSystem` lives on `useAppStore` for both modes, so a
+          // freshly opened v2 link must not silently stay at this tab's own default.
+          useAppStore.getState().setUnitSystem(result.payload.unit_system)
+          useCaseStore.getState().loadFromShare(result.payload)
+        } else {
+          useAppStore.getState().setMode('pallet')
+          useAppStore.getState().enterShared(result.payload)
+        }
+        return
+      }
+      if (result.error === 'malformed') {
+        setShareDecodeError((prev) => ({
+          message: "This share link couldn't be read, so a new project was opened.",
+          seq: (prev?.seq ?? 0) + 1,
+        }))
+        const u = useAppStore.getState().unitSystem
+        useAppStore.getState().setMode('pallet')
+        useAppStore.getState().newProject(u, defaultPalletForUnit(u))
+      }
+    }
+    handleHash()
+    window.addEventListener('hashchange', handleHash)
+    return () => window.removeEventListener('hashchange', handleHash)
+  }, [])
+
+  const clearShareError = () => setShareDecodeError(null)
+
+  if (mode === 'case') return <CaseAppBody />
+  return <PalletAppBody shareDecodeError={shareDecodeError} onDismissShareError={clearShareError} />
 }
 
 function App() {

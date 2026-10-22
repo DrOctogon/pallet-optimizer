@@ -2,12 +2,14 @@
 (design spec §6, §7).
 """
 
+import json
 import logging
 import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request
 from palletopt_solver import Inputs
+from palletopt_solver.casedesign.models import CaseDesignInputs
 from pydantic import ValidationError
 
 from . import db
@@ -22,10 +24,23 @@ def _db_path(request: Request):
     return request.app.state.db_path
 
 
+# Maps the stored `(schema_version, mode)` pair to the model that
+# validates it (design spec §7). Unknown pairs are 500
+# `unsupported_project_schema`, same as an unknown/garbled JSON body.
+_INPUTS_MODELS_BY_SCHEMA_AND_MODE = {
+    (1, "single_sku_case"): Inputs,
+    (2, "case_design"): CaseDesignInputs,
+}
+
+
 def _row_to_project(row) -> Project:
     try:
-        inputs = Inputs.model_validate_json(row["inputs_json"])
-    except ValidationError:
+        raw = json.loads(row["inputs_json"])
+        model = _INPUTS_MODELS_BY_SCHEMA_AND_MODE.get((raw.get("schema_version"), raw.get("mode")))
+        if model is None:
+            raise ValueError(f"unsupported (schema_version, mode) pair: {raw!r}")
+        inputs = model.model_validate(raw)
+    except (ValueError, TypeError, ValidationError, json.JSONDecodeError):
         logger.exception("stored project %s has an unsupported inputs schema", row["id"])
         raise HTTPException(status_code=500, detail={"error": "unsupported_project_schema"}) from None
     return Project(

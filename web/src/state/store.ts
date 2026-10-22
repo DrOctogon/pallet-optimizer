@@ -20,6 +20,7 @@ type ProjectState = {
   readOnly: boolean
   shared: SharedInfo | null
   fieldErrors: Record<string, string>
+  mode: 'pallet' | 'case'
 }
 
 type AppActions = {
@@ -34,6 +35,7 @@ type AppActions = {
   enterShared: (payload: SharePayload) => void
   exitShared: () => void
   setProjectName: (name: string) => void
+  setMode: (mode: 'pallet' | 'case') => void
 }
 
 export type AppState = ProjectState & AppActions
@@ -53,6 +55,7 @@ function freshProjectState(u: UnitSystem, pallet: PalletLike): ProjectState {
     readOnly: false,
     shared: null,
     fieldErrors: {},
+    mode: 'pallet',
   }
 }
 
@@ -84,7 +87,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   setFamilyFilter: (f) => set({ familyFilter: f }),
 
-  loadProject: (p) =>
+  // `Project.inputs` is `Inputs | CaseDesignInputs` (api.ts, §7 union); a v2 (case-design)
+  // project is routed to `useCaseStore` instead (see `lib/projectDispatch.ts`), so this is a
+  // defensive no-op for that shape rather than a reachable path — same pattern as `enterShared`.
+  loadProject: (p) => {
+    if (p.inputs.mode !== 'single_sku_case') return
     set({
       unitSystem: p.unit_system,
       inputs: p.inputs,
@@ -95,11 +102,15 @@ export const useAppStore = create<AppState>()((set, get) => ({
       familyFilter: [],
       readOnly: false,
       shared: null,
-    }),
+    })
+  },
 
   newProject: (u, pallet) => set(freshProjectState(u, pallet)),
 
-  enterShared: (payload) =>
+  // Pallet mode only handles v1 share payloads; a v2 (case design) payload is loaded into
+  // caseStore instead, so this is a defensive no-op rather than a reachable path.
+  enterShared: (payload) => {
+    if (payload.schema_version !== 1) return
     set({
       unitSystem: payload.unit_system,
       inputs: payload.inputs,
@@ -111,9 +122,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
       readOnly: true,
       shared: { solverVersion: payload.solver_version, requestedSel: payload.sel },
       fieldErrors: {},
-    }),
+    })
+  },
 
   exitShared: () => set({ shared: null, readOnly: false }),
 
   setProjectName: (name) => set({ projectName: name }),
+
+  setMode: (mode) => set({ mode }),
 }))
