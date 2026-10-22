@@ -1,0 +1,194 @@
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import type { InstancedMesh } from 'three'
+import { useQuery } from '@tanstack/react-query'
+import { Canvas } from '@react-three/fiber'
+import { OrbitControls, PerspectiveCamera } from '@react-three/drei'
+import * as THREE from 'three'
+import { useCaseStore } from '../../state/caseStore.ts'
+import type { Candidate } from '../../lib/caseSchema.ts'
+import { solveRequest } from '../../lib/api.ts'
+import type { Inputs } from '../../lib/schema.ts'
+import { Viewer3D, hasWebGL } from '../Viewer3D.tsx'
+import { buildCaseScene, outsideBoxBounds, toInstanceMatrices } from '../../three/caseScene.ts'
+import type { CaseScene, CaseSpec, Product } from '../../three/caseScene.ts'
+import { useEdgeGeometry } from '../../three/edges.ts'
+
+type CaseViewMode = 'case' | 'pallet'
+const VIEW_LABELS: { mode: CaseViewMode; label: string }[] = [
+  { mode: 'case', label: 'In case' },
+  { mode: 'pallet', label: 'On pallet' },
+]
+
+const PRODUCT_COLOR = new THREE.Color('#4a7fb5')
+const WALL_COLOR = new THREE.Color('#c8a876')
+const DIVIDER_COLOR = new THREE.Color('#8a6d3b')
+const EDGE_COLOR = new THREE.Color('#2a2420')
+
+/** Builds the slice-1 `Inputs` needed to solve a candidate's derived case on the pallet
+ * (spec §8: "the slice 1 viewer fed by `/api/solve` for the candidate's `pallet_case`"). The
+ * case-design pallet/constraints shapes are structurally identical to slice 1's. */
+function buildPalletInputs(candidate: Candidate, pallet: Inputs['pallet'], constraints: Inputs['constraints']): Inputs {
+  return {
+    schema_version: 1,
+    mode: 'single_sku_case',
+    case: candidate.pallet_case,
+    pallet,
+    constraints,
+  }
+}
+
+type CaseViewer3DProps = {
+  candidate: Candidate | undefined
+  product: Product
+  caseSpec: CaseSpec
+}
+
+/**
+ * Case Designer centre 3D view (task W6, §8): toggles between "In case" (the candidate's
+ * products on their grid, translucent walls at caliper thickness, dividers) and "On pallet"
+ * (slice 1's `Viewer3D` fed by `/api/solve` run on the candidate's `pallet_case`). Writes
+ * `view` and `palletSolutionKey` to `caseStore` so the toggle and pallet selection round-trip
+ * through a share link (W7).
+ */
+export function CaseViewer3D({ candidate, product, caseSpec }: CaseViewer3DProps) {
+  const view = useCaseStore((s) => s.view)
+  const palletSolutionKey = useCaseStore((s) => s.palletSolutionKey)
+  const setView = useCaseStore((s) => s.setView)
+  const setPalletSolutionKey = useCaseStore((s) => s.setPalletSolutionKey)
+  const pallet = useCaseStore((s) => s.inputs.pallet)
+  const constraints = useCaseStore((s) => s.inputs.constraints)
+
+  const palletQuery = useQuery({
+    queryKey: ['case-pallet-solve', candidate?.candidate_key],
+    queryFn: ({ signal }) => solveRequest(buildPalletInputs(candidate!, pallet, constraints), signal),
+    enabled: view === 'pallet' && candidate !== undefined,
+    staleTime: Infinity,
+  })
+
+  // Default the store's pallet solution key to the candidate's own best-known solution once
+  // the solve result is in, unless it's already a valid key for that result (e.g. restored
+  // from a share link, W7).
+  useEffect(() => {
+    if (!candidate || !palletQuery.data) return
+    const stillValid = palletQuery.data.solutions.some((s) => s.solution_key === palletSolutionKey)
+    if (!stillValid) setPalletSolutionKey(candidate.pallet.solution_key)
+  }, [candidate, palletQuery.data, palletSolutionKey, setPalletSolutionKey])
+
+  const scene = useMemo(() => {
+    if (!candidate) return undefined
+    return buildCaseScene(candidate, product, caseSpec)
+  }, [candidate, product, caseSpec])
+
+  if (!candidate || !scene) {
+    return <p className="viewer3d-empty">Select a candidate to see it in 3D.</p>
+  }
+
+  const palletInputs = buildPalletInputs(candidate, pallet, constraints)
+  const palletSolution = palletQuery.data?.solutions.find((s) => s.solution_key === palletSolutionKey)
+
+  return (
+    <div className="case-viewer3d-wrap" data-testid="case-viewer3d">
+      <div className="viewer3d-toolbar" role="group" aria-label="Case view">
+        {VIEW_LABELS.map((v) => (
+          <button key={v.mode} type="button" aria-pressed={view === v.mode} onClick={() => setView(v.mode)}>
+            {v.label}
+          </button>
+        ))}
+      </div>
+      {view === 'case' && <InCaseView scene={scene} />}
+      {view === 'pallet' && <Viewer3D solution={palletSolution} inputs={palletInputs} />}
+    </div>
+  )
+}
+
+/** The "In case" canvas: instanced products, translucent walls, divider slabs. Shares the
+ * same WebGL-unavailable gate as slice 1's `Viewer3D` (`hasWebGL`, Viewer3D.tsx) so jsdom
+ * (no WebGL context) never mounts a real `<Canvas>`. */
+function InCaseView({ scene }: { scene: CaseScene }) {
+  if (!hasWebGL()) {
+    return <p className="viewer3d-empty">3D view needs WebGL, which isn't available in this browser.</p>
+  }
+  return <CaseCanvas scene={scene} />
+}
+
+type BoxMeshesProps = { boxes: CaseScene['walls']; center: { x_mm: number; y_mm: number; z_mm: number }; color: THREE.Color; opacity: number }
+
+/** Plain (non-instanced) boxes — walls and dividers are a handful of slabs each, so one
+ * `<mesh>` per box is simpler than instancing and keeps per-box opacity/material trivial. */
+function BoxMeshes({ boxes, center, color, opacity }: BoxMeshesProps) {
+  return (
+    <>
+      {boxes.map((b, i) => {
+        const position: [number, number, number] = [
+          (b.x_mm + b.dx_mm / 2 - center.x_mm) / 1000,
+          (b.z_mm + b.dz_mm / 2 - center.z_mm) / 1000,
+          (b.y_mm + b.dy_mm / 2 - center.y_mm) / 1000,
+        ]
+        const scale: [number, number, number] = [b.dx_mm / 1000, b.dz_mm / 1000, b.dy_mm / 1000]
+        return (
+          <mesh key={i} position={position} scale={scale}>
+            <boxGeometry args={[1, 1, 1]} />
+            <meshStandardMaterial color={color} transparent={opacity < 1} opacity={opacity} depthWrite={opacity >= 1} />
+          </mesh>
+        )
+      })}
+    </>
+  )
+}
+
+/** Instanced products (opaque) plus their true box-edge outlines (slice 1's `three/edges.ts`,
+ * same pattern `Viewer3D.tsx`'s `LayerMesh` uses for pallet cases). */
+function ProductMesh({ scene, center }: { scene: CaseScene; center: { x_mm: number; y_mm: number; z_mm: number } }) {
+  const matrices = useMemo(() => toInstanceMatrices(scene.products, center), [scene.products, center])
+  const edgeGeometry = useEdgeGeometry(matrices)
+  const count = scene.products.length
+  const meshRef = useRef<InstancedMesh>(null)
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current
+    if (!mesh || count === 0) return
+    mesh.instanceMatrix.array.set(matrices)
+    mesh.instanceMatrix.needsUpdate = true
+  }, [matrices, count])
+
+  if (count === 0) return null
+
+  return (
+    <group>
+      <instancedMesh key={count} ref={meshRef} args={[undefined, undefined, count]}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color={PRODUCT_COLOR} polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
+      </instancedMesh>
+      <lineSegments geometry={edgeGeometry}>
+        <lineBasicMaterial color={EDGE_COLOR} transparent opacity={0.9} />
+      </lineSegments>
+    </group>
+  )
+}
+
+/** Real-GPU-only canvas: `hasWebGL()` keeps this out of the jsdom test render tree (same
+ * gate as slice 1's `Viewer3D`), so it's exercised by manual/browser verification, not unit
+ * tests. `preserveDrawingBuffer` matches `Viewer3D.tsx` for PNG capture parity. */
+function CaseCanvas({ scene }: { scene: CaseScene }) {
+  const bounds = outsideBoxBounds(scene)
+  const center = {
+    x_mm: (bounds.minX + bounds.maxX) / 2,
+    y_mm: (bounds.minY + bounds.maxY) / 2,
+    z_mm: (bounds.minZ + bounds.maxZ) / 2,
+  }
+  const maxDim = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, bounds.maxZ - bounds.minZ) / 1000 || 1
+
+  return (
+    <div id="case-viewer3d-canvas" className="viewer3d-canvas-wrap">
+      <Canvas gl={{ preserveDrawingBuffer: true }}>
+        <ambientLight intensity={0.6} />
+        <directionalLight position={[maxDim, maxDim * 2, maxDim]} intensity={0.8} />
+        <PerspectiveCamera makeDefault position={[maxDim * 1.4, maxDim * 1.2, maxDim * 1.8]} />
+        <OrbitControls target={[0, 0, 0]} makeDefault />
+        <ProductMesh scene={scene} center={center} />
+        <BoxMeshes boxes={scene.walls} center={center} color={WALL_COLOR} opacity={0.25} />
+        <BoxMeshes boxes={scene.dividers} center={center} color={DIVIDER_COLOR} opacity={0.85} />
+      </Canvas>
+    </div>
+  )
+}
