@@ -5,13 +5,18 @@ import * as THREE from 'three'
 import type { InstancedMesh } from 'three'
 import type { Inputs, Solution } from '../lib/schema.ts'
 import { isOverhanging, toInstances, viewBounds, type ViewBounds } from '../three/instances.ts'
+import { useEdgeGeometry } from '../three/edges.ts'
 
 type ViewMode = '3D' | 'Top' | 'Front' | 'Side'
 const VIEW_MODES: ViewMode[] = ['3D', 'Top', 'Front', 'Side']
 
 const CARDBOARD_COLOR = new THREE.Color('#c8a876')
 const OVERHANG_COLOR = new THREE.Color('#e0923a')
-const EDGE_COLOR = new THREE.Color('#5a4a30')
+// Dark neutral, clearly distinct from the cardboard (#c8a876) and overhang (#e0923a) case
+// colours under the scene lights — picked over the old #5a4a30 (too close to cardboard,
+// read as noise/solid block at thousands of cases; finding V1).
+const EDGE_COLOR = new THREE.Color('#2a2420')
+const EDGE_OPACITY = 0.9
 
 /** `?debug=1` mounts the drei `<Stats />` FPS overlay (§8). */
 function isDebugMode(): boolean {
@@ -40,21 +45,25 @@ type LayerMeshProps = {
   overhangFlags: boolean[]
 }
 
-/** One `InstancedMesh` of cases plus a second wireframe `InstancedMesh` for edge outlines. */
+/**
+ * One `InstancedMesh` of cases plus a single merged `LineSegments` drawing only the true
+ * 12 box edges per case (no face diagonals — `useEdgeGeometry`/`buildEdgePositions` in
+ * `../three/edges.ts`, built from the SAME already layer-filtered `matrices` the case
+ * mesh uses, so the layer slider hides edges of hidden layers for free). The case
+ * material uses `polygonOffset` so the dark edge lines don't z-fight with the case faces
+ * at the same depth.
+ */
 function LayerMesh({ matrices, overhangFlags }: LayerMeshProps) {
   const count = matrices.length / 16
   const meshRef = useRef<InstancedMesh>(null)
-  const edgesRef = useRef<InstancedMesh>(null)
+  const edgeGeometry = useEdgeGeometry(matrices)
 
   useLayoutEffect(() => {
     const mesh = meshRef.current
-    const edges = edgesRef.current
-    if (!mesh || !edges || count === 0) return
+    if (!mesh || count === 0) return
 
     mesh.instanceMatrix.array.set(matrices)
     mesh.instanceMatrix.needsUpdate = true
-    edges.instanceMatrix.array.set(matrices)
-    edges.instanceMatrix.needsUpdate = true
 
     for (let i = 0; i < count; i++) {
       mesh.setColorAt(i, overhangFlags[i] ? OVERHANG_COLOR : CARDBOARD_COLOR)
@@ -68,12 +77,11 @@ function LayerMesh({ matrices, overhangFlags }: LayerMeshProps) {
     <group>
       <instancedMesh key={count} ref={meshRef} args={[undefined, undefined, count]}>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial />
+        <meshStandardMaterial polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
       </instancedMesh>
-      <instancedMesh key={`edges-${count}`} ref={edgesRef} args={[undefined, undefined, count]}>
-        <boxGeometry args={[1, 1, 1]} />
-        <meshBasicMaterial color={EDGE_COLOR} wireframe />
-      </instancedMesh>
+      <lineSegments geometry={edgeGeometry}>
+        <lineBasicMaterial color={EDGE_COLOR} transparent opacity={EDGE_OPACITY} />
+      </lineSegments>
     </group>
   )
 }
