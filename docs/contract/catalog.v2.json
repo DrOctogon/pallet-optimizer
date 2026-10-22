@@ -1,0 +1,216 @@
+{
+  "boards": [
+    {
+      "key": "e",
+      "name": "E flute single wall",
+      "caliper_mm": 1.5,
+      "grammage_gsm": 462.4
+    },
+    {
+      "key": "b",
+      "name": "B flute single wall",
+      "caliper_mm": 3.0,
+      "grammage_gsm": 468.4
+    },
+    {
+      "key": "c",
+      "name": "C flute single wall",
+      "caliper_mm": 4.0,
+      "grammage_gsm": 481.6
+    },
+    {
+      "key": "eb",
+      "name": "EB double wall",
+      "caliper_mm": 4.5,
+      "grammage_gsm": 750.8
+    },
+    {
+      "key": "bc",
+      "name": "BC double wall",
+      "caliper_mm": 7.0,
+      "grammage_gsm": 770.0
+    }
+  ],
+  "presets": [
+    {
+      "key": "iso-600x400",
+      "name": "600 × 400 mm",
+      "group": "iso_modular",
+      "basis": "outside",
+      "length_mm": 600.0,
+      "width_mm": 400.0,
+      "height_mm": null,
+      "source": "ISO 3394:2012 module 600×400 and sub-multiples (DIN 55510 selection series)"
+    },
+    {
+      "key": "iso-600x200",
+      "name": "600 × 200 mm",
+      "group": "iso_modular",
+      "basis": "outside",
+      "length_mm": 600.0,
+      "width_mm": 200.0,
+      "height_mm": null,
+      "source": "ISO 3394:2012 module 600×400 and sub-multiples (DIN 55510 selection series)"
+    },
+    {
+      "key": "iso-400x300",
+      "name": "400 × 300 mm",
+      "group": "iso_modular",
+      "basis": "outside",
+      "length_mm": 400.0,
+      "width_mm": 300.0,
+      "height_mm": null,
+      "source": "ISO 3394:2012 module 600×400 and sub-multiples (DIN 55510 selection series)"
+    },
+    {
+      "key": "iso-300x200",
+      "name": "300 × 200 mm",
+      "group": "iso_modular",
+      "basis": "outside",
+      "length_mm": 300.0,
+      "width_mm": 200.0,
+      "height_mm": null,
+      "source": "ISO 3394:2012 module 600×400 and sub-multiples (DIN 55510 selection series)"
+    },
+    {
+      "key": "iso-300x400",
+      "name": "300 × 400 mm",
+      "group": "iso_modular",
+      "basis": "outside",
+      "length_mm": 300.0,
+      "width_mm": 400.0,
+      "height_mm": null,
+      "source": "ISO 3394:2012 module 600×400 and sub-multiples (DIN 55510 selection series)"
+    },
+    {
+      "key": "iso-200x150",
+      "name": "200 × 150 mm",
+      "group": "iso_modular",
+      "basis": "outside",
+      "length_mm": 200.0,
+      "width_mm": 150.0,
+      "height_mm": null,
+      "source": "ISO 3394:2012 module 600×400 and sub-multiples (DIN 55510 selection series)"
+    },
+    {
+      "key": "us-8x8x8",
+      "name": "8 × 8 × 8 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 203.2,
+      "width_mm": 203.2,
+      "height_mm": 203.2,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-10x10x10",
+      "name": "10 × 10 × 10 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 254.0,
+      "width_mm": 254.0,
+      "height_mm": 254.0,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-12x9x6",
+      "name": "12 × 9 × 6 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 304.8,
+      "width_mm": 228.6,
+      "height_mm": 152.4,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-12x12x12",
+      "name": "12 × 12 × 12 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 304.8,
+      "width_mm": 304.8,
+      "height_mm": 304.8,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-14x14x14",
+      "name": "14 × 14 × 14 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 355.6,
+      "width_mm": 355.6,
+      "height_mm": 355.6,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-16x12x8",
+      "name": "16 × 12 × 8 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 406.4,
+      "width_mm": 304.8,
+      "height_mm": 203.2,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-16x12x12",
+      "name": "16 × 12 × 12 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 406.4,
+      "width_mm": 304.8,
+      "height_mm": 304.8,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-18x12x12",
+      "name": "18 × 12 × 12 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 457.2,
+      "width_mm": 304.8,
+      "height_mm": 304.8,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-18x18x16",
+      "name": "18 × 18 × 16 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 457.2,
+      "width_mm": 457.2,
+      "height_mm": 406.4,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-20x16x12",
+      "name": "20 × 16 × 12 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 508.0,
+      "width_mm": 406.4,
+      "height_mm": 304.8,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-24x18x16",
+      "name": "24 × 18 × 16 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 609.6,
+      "width_mm": 457.2,
+      "height_mm": 406.4,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    },
+    {
+      "key": "us-24x18x18",
+      "name": "24 × 18 × 18 in",
+      "group": "us_stock",
+      "basis": "inside",
+      "length_mm": 609.6,
+      "width_mm": 457.2,
+      "height_mm": 457.2,
+      "source": "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
+    }
+  ]
+}
