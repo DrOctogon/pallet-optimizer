@@ -115,4 +115,51 @@ describe('useSolve', () => {
     })
     expect(result.current.data).toEqual(secondResult)
   })
+
+  it('isCurrent is true once a result for the settled inputs has loaded', async () => {
+    vi.mocked(api.solveRequest).mockResolvedValue(makeResult())
+    const { result } = renderHook(() => useSolve(), { wrapper: makeWrapper() })
+
+    expect(result.current.isCurrent).toBe(false)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(result.current.data).toBeDefined())
+    expect(result.current.isCurrent).toBe(true)
+  })
+
+  it('isCurrent is false while a stale (keepPreviousData) result is shown for newer, unresolved inputs', async () => {
+    vi.mocked(api.solveRequest).mockResolvedValueOnce(makeResult(undefined, { timings_ms: { total: 1 } }))
+    const { result } = renderHook(() => useSolve(), { wrapper: makeWrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(result.current.isCurrent).toBe(true))
+
+    let resolveSecond!: (v: SolveResult) => void
+    const second = new Promise<SolveResult>((resolve) => {
+      resolveSecond = resolve
+    })
+    vi.mocked(api.solveRequest).mockImplementationOnce(() => second)
+
+    act(() => {
+      useAppStore.getState().setInputs((i) => ({ ...i, case: { ...i.case, weight_kg: 20 } }))
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(api.solveRequest).toHaveBeenCalledTimes(2))
+
+    // The old result is still rendered (keepPreviousData), but it doesn't belong to
+    // the newer, unresolved inputs: isCurrent must be false.
+    expect(result.current.data).toBeDefined()
+    expect(result.current.isCurrent).toBe(false)
+
+    resolveSecond(makeResult(undefined, { timings_ms: { total: 2 } }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(result.current.isCurrent).toBe(true))
+  })
 })

@@ -43,10 +43,12 @@ type ShareDecodeError = { message: string; seq: number }
  */
 export function TopBar({
   result,
+  isCurrent = true,
   shareDecodeError,
   onDismissShareError,
 }: {
   result: SolveResult | undefined
+  isCurrent?: boolean
   shareDecodeError?: ShareDecodeError | null
   onDismissShareError?: () => void
 }) {
@@ -73,10 +75,14 @@ export function TopBar({
   const evaluatedSharedRef = useRef<AppState['shared']>(null)
   const openButtonRef = useRef<HTMLButtonElement>(null)
 
-  // Evaluated once per shared session, after the first solve result arrives (rule e):
-  // solver-version drift and a `sel` that doesn't match any current solution.
+  // Evaluated once per shared session, after the first *current* solve result arrives
+  // (rule e): solver-version drift and a `sel` that doesn't match any current solution.
+  // Gated on `isCurrent` (§review Critical #1) — `keepPreviousData` can show a stale
+  // result (from before `shared` was set) for the full 300ms debounce window; evaluating
+  // against that stale result could emit a false notice and, because the evaluated
+  // session is recorded unconditionally, never re-evaluate once the real result lands.
   useEffect(() => {
-    if (!result || !shared) return
+    if (!result || !shared || !isCurrent) return
     if (evaluatedSharedRef.current === shared) return
     evaluatedSharedRef.current = shared
     const notices: string[] = []
@@ -89,7 +95,7 @@ export function TopBar({
       notices.push('The shared arrangement is no longer available, so the best arrangement is shown.')
     }
     if (notices.length > 0) setSharedNotices(notices)
-  }, [result, shared, select])
+  }, [result, shared, select, isCurrent])
 
   const hasSelection = selectedKey !== null
 

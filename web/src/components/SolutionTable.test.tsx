@@ -210,3 +210,33 @@ describe('SolutionTable — zero solutions', () => {
     expect(container).toBeEmptyDOMElement()
   })
 })
+
+describe('SolutionTable — isCurrent gating (regression: stale placeholder data driving selection, Critical #2)', () => {
+  it('keeps a restored selectedKey while the shown result is placeholder data (isCurrent=false)', () => {
+    useAppStore.setState({ selectedKey: 'B' })
+    const a = makeSolution({ solution_key: 'A' })
+    render(<SolutionTable result={makeResult([a])} isCurrent={false} />)
+    expect(useAppStore.getState().selectedKey).toBe('B')
+  })
+
+  it('selects the restored key once the current result arrives containing it', () => {
+    useAppStore.setState({ selectedKey: 'B' })
+    const a = makeSolution({ solution_key: 'A' })
+    const b = makeSolution({ solution_key: 'B' })
+    const { rerender } = render(<SolutionTable result={makeResult([a])} isCurrent={false} />)
+    expect(useAppStore.getState().selectedKey).toBe('B')
+
+    rerender(<SolutionTable result={makeResult([a, b])} isCurrent={true} />)
+    expect(useAppStore.getState().selectedKey).toBe('B')
+  })
+
+  it('falls back to the first visible row once the current result arrives without the restored key', () => {
+    useAppStore.setState({ selectedKey: 'B' })
+    const a = makeSolution({ solution_key: 'A' })
+    const { rerender } = render(<SolutionTable result={makeResult([a])} isCurrent={false} />)
+    expect(useAppStore.getState().selectedKey).toBe('B')
+
+    rerender(<SolutionTable result={makeResult([a])} isCurrent={true} />)
+    expect(useAppStore.getState().selectedKey).toBe('A')
+  })
+})

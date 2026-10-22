@@ -14,6 +14,9 @@ export type UseSolveResult = {
   isFetching: boolean
   error: ApiError | null
   enabled: boolean
+  /** True only when `data` is a real response for the current, settled inputs — never
+   * for a stale `keepPreviousData` placeholder shown while a newer solve is in flight. */
+  isCurrent: boolean
 }
 
 /**
@@ -52,5 +55,6 @@ export function useSolve(): UseSolveResult {
     isFetching: query.isFetching,
     error: (query.error as ApiError | null) ?? null,
     enabled,
+    isCurrent: query.data !== undefined && !query.isPlaceholderData,
   }
 }

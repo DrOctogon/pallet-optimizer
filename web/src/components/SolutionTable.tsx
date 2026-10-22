@@ -74,7 +74,7 @@ function badgesFor(s: Solution, searchComplete: boolean): string[] {
  * prop; reads/writes selection, compare and filter state from the store. Renders
  * nothing when the solver returned zero solutions (Notices carries that message).
  */
-export function SolutionTable({ result }: { result: SolveResult }) {
+export function SolutionTable({ result, isCurrent = true }: { result: SolveResult; isCurrent?: boolean }) {
   const unitSystem = useAppStore((s) => s.unitSystem)
   const selectedKey = useAppStore((s) => s.selectedKey)
   const select = useAppStore((s) => s.select)
@@ -100,11 +100,15 @@ export function SolutionTable({ result }: { result: SolveResult }) {
     return sorted
   }, [result.solutions, familyFilter, sort])
 
+  // Only reselect against a result that actually belongs to the current, settled
+  // inputs (§review Critical #2) — never against stale `keepPreviousData` shown while
+  // a newer solve (from loadProject/enterShared/an input edit) is still in flight.
   useEffect(() => {
+    if (!isCurrent) return
     const visibleKeys = visible.map((s) => s.solution_key)
     if (selectedKey !== null && visibleKeys.includes(selectedKey)) return
     select(visible[0]?.solution_key ?? null)
-  }, [visible, selectedKey, select])
+  }, [visible, selectedKey, select, isCurrent])
 
   if (result.solutions.length === 0) return null
 

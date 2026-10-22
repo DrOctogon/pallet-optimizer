@@ -283,6 +283,51 @@ describe('Open — focus restoration', () => {
   })
 })
 
+describe('Open — focus trap (regression: Tab/Shift+Tab could leave the dialog, Important #5)', () => {
+  it('Tab from the last focusable element wraps to the first', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([{ id: 'p1', name: 'Project one', updated_at: '2026-01-01T00:00:00Z' }])
+    render(<TopBar result={undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    const dialog = await screen.findByRole('dialog')
+    const closeButton = within(dialog).getByRole('button', { name: 'Close' })
+    const projectButton = await within(dialog).findByRole('button', { name: 'Project one' })
+
+    projectButton.focus()
+    expect(document.activeElement).toBe(projectButton)
+    fireEvent.keyDown(document, { key: 'Tab' })
+
+    expect(document.activeElement).toBe(closeButton)
+  })
+
+  it('Shift+Tab from the first focusable element wraps to the last', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([{ id: 'p1', name: 'Project one', updated_at: '2026-01-01T00:00:00Z' }])
+    render(<TopBar result={undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    const dialog = await screen.findByRole('dialog')
+    const closeButton = within(dialog).getByRole('button', { name: 'Close' })
+    const projectButton = await within(dialog).findByRole('button', { name: 'Project one' })
+
+    closeButton.focus()
+    expect(document.activeElement).toBe(closeButton)
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+
+    expect(document.activeElement).toBe(projectButton)
+  })
+
+  it('Escape still closes the dialog and restores focus (existing behaviour unaffected)', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([])
+    render(<TopBar result={undefined} />)
+    const openButton = screen.getByRole('button', { name: 'Open' })
+    fireEvent.click(openButton)
+    await screen.findByRole('dialog')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(openButton)
+  })
+})
+
 describe('Share link', () => {
   it('copies a URL whose hash decodes back to the current state', async () => {
     // fireEvent, not userEvent: userEvent.setup() installs its own clipboard
@@ -472,5 +517,56 @@ describe('Duplicate', () => {
     expect(useAppStore.getState().readOnly).toBe(true)
     expect(useAppStore.getState().shared).not.toBeNull()
     expect(window.location.hash).toBe('#s=something')
+  })
+})
+
+describe('Shared mode notices — isCurrent gating (regression: stale placeholder data, Critical #1)', () => {
+  function enterSharedWithSel(sel: string) {
+    useAppStore.getState().enterShared({
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs: useAppStore.getState().inputs,
+      sel,
+    })
+  }
+
+  afterEach(() => {
+    window.location.hash = ''
+  })
+
+  it('does not evaluate notices while the shown result is placeholder data, and keeps the requested selection', () => {
+    enterSharedWithSel('X')
+    // The shown result is a stale (keepPreviousData) response that doesn't include 'X' —
+    // isCurrent=false means this must not be evaluated as "sel missing" yet.
+    const stale = makeSolution({ solution_key: 'stale-other' })
+    render(<TopBar result={makeResult([stale])} isCurrent={false} />)
+
+    expect(screen.queryByText('The shared arrangement is no longer available, so the best arrangement is shown.')).not.toBeInTheDocument()
+    expect(useAppStore.getState().selectedKey).toBe('X')
+  })
+
+  it('evaluates with no notice once the current result arrives containing the requested sel', () => {
+    enterSharedWithSel('X')
+    const stale = makeSolution({ solution_key: 'stale-other' })
+    const current = makeSolution({ solution_key: 'X' })
+    const { rerender } = render(<TopBar result={makeResult([stale])} isCurrent={false} />)
+
+    rerender(<TopBar result={makeResult([current])} isCurrent={true} />)
+
+    expect(screen.queryByText('The shared arrangement is no longer available, so the best arrangement is shown.')).not.toBeInTheDocument()
+    expect(useAppStore.getState().selectedKey).toBe('X')
+  })
+
+  it('shows the notice and selects the top solution once the current result arrives without the requested sel', () => {
+    enterSharedWithSel('X')
+    const stale = makeSolution({ solution_key: 'stale-other' })
+    const top = makeSolution({ solution_key: 'top-key' })
+    const { rerender } = render(<TopBar result={makeResult([stale])} isCurrent={false} />)
+
+    rerender(<TopBar result={makeResult([top])} isCurrent={true} />)
+
+    expect(screen.getByText('The shared arrangement is no longer available, so the best arrangement is shown.')).toBeInTheDocument()
+    expect(useAppStore.getState().selectedKey).toBe('top-key')
   })
 })

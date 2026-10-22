@@ -138,6 +138,26 @@ describe('loadProject', () => {
     expect(s.readOnly).toBe(false)
     expect(s.shared).toBeNull()
   })
+
+  it('resets familyFilter and compareKeys (view-only state that must not survive a project switch)', () => {
+    const { toggleCompare, setFamilyFilter } = useAppStore.getState()
+    toggleCompare('stale-a')
+    setFamilyFilter(['pinwheel'])
+    const project: Project = {
+      id: 'p2',
+      name: 'Another project',
+      unit_system: 'imperial',
+      inputs: useAppStore.getState().inputs,
+      selected_solution_key: null,
+      version: 1,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    }
+    useAppStore.getState().loadProject(project)
+    const s = useAppStore.getState()
+    expect(s.familyFilter).toEqual([])
+    expect(s.compareKeys).toEqual([])
+  })
 })
 
 describe('enterShared / exitShared', () => {
@@ -156,6 +176,19 @@ describe('enterShared / exitShared', () => {
     expect(s.unitSystem).toBe('metric')
     expect(s.selectedKey).toBe('H|column|column')
     expect(s.shared).toEqual({ solverVersion: '0.1.0', requestedSel: 'H|column|column' })
+  })
+
+  it('resets familyFilter (view-only state that must not survive a shared-link switch)', () => {
+    useAppStore.getState().setFamilyFilter(['guillotine'])
+    const payload: SharePayload = {
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs: useAppStore.getState().inputs,
+      sel: null,
+    }
+    useAppStore.getState().enterShared(payload)
+    expect(useAppStore.getState().familyFilter).toEqual([])
   })
 
   it('exitShared clears shared state and read-only mode', () => {
