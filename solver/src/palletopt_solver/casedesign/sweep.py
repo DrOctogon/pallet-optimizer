@@ -60,7 +60,7 @@ from palletopt_solver.casedesign.models import (
     PalletSummary,
     _BlankMm,
 )
-from palletopt_solver.units import kg, mm, q, qw
+from palletopt_solver.units import kg, mm, q, q_floor, qw, qw_floor
 from palletopt_solver.version import SOLVER_VERSION
 
 # Area m^2 = area um^2 / (1000 um/mm * 1000 mm/m)^2.
@@ -416,8 +416,8 @@ def _add_bounds(inputs: CaseDesignInputs, survivors: list[tuple[str, _Candidate]
         inputs.constraints.max_overhang_mm.length,
         inputs.constraints.max_overhang_mm.width,
     )
-    avail_h = q(inputs.constraints.max_load_height_mm) - q(inputs.pallet.height_mm)
-    avail_mg = qw(inputs.constraints.max_gross_weight_kg) - qw(inputs.pallet.weight_kg)
+    avail_h = q_floor(inputs.constraints.max_load_height_mm) - q(inputs.pallet.height_mm)
+    avail_mg = qw_floor(inputs.constraints.max_gross_weight_kg) - qw(inputs.pallet.weight_kg)
     max_layers = inputs.constraints.max_layers
 
     for _, cand in survivors:
