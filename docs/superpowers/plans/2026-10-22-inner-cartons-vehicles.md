@@ -112,7 +112,7 @@ solver/tests/innerdesign/  test_models.py test_limits.py test_catalog.py test_pa
 solver/tests/vehicle/      test_models.py test_presets.py test_load.py
 solver/tests/bench/test_bench_inner.py test_bench_vehicle.py (I6)
 api/src/palletopt_api/
-  routes_casedesign.py  v2|v3 union, GET /api/paperboards, report vehicle_load (A2, A4)
+  routes_casedesign.py  GET /api/paperboards (A2), v2|v3 union (A5), report vehicle_load (A4)
   routes_vehicles.py    POST /api/vehicle-load, /api/vehicles CRUD (A2)
   db.py                 + custom_vehicles, project_vehicle (A2, A3)
   models.py             + VehicleSettings, project vehicle_load, report vehicle_load, inputs union (A3, A4)
@@ -139,9 +139,9 @@ e2e/tests/phase3.spec.ts (E1)
 | 0 | S0, W1 | S0 is the only change to existing solver code, so it runs alone on the solver side; W1 is web-only. |
 | A | I1, I2, T1, W2 | |
 | B | I3, T2, W3, W4 | |
-| C | I4, I5, A2, W5 | I4's oracles use I3's types; I5 needs I3. |
-| D | A1, I6, A3, W6 | A1 needs I5 and T2. |
-| E | A4, W7 | |
+| C | I4, I5, A2, W5 | I4's oracles use I3's types; I5 needs I3. A2 is vehicles only (needs T2). |
+| D | A5, I6, A3, W6 | A5 (case-design v3 endpoint) needs I5. |
+| E | A1, A4, W7 | A1's round trips need A2 and A5. |
 | F | E1, D1 | |
 | G | F (controller) | |
 
@@ -393,7 +393,7 @@ Steps:
 - Produces:
   - `InnerShape` (frozen dataclass): `key: str`, `source: Literal["fixed","designed"]`, `units: int`, `grid: tuple[int,int,int]`, `product_axes: tuple[str,str,str]`, `derived: DerivedInner`, `allowed_upright: tuple[Upright, ...]` (effective, §4.3), `inner_fill: float`.
   - `inner_key(spec_params, clearance_um, outside_um, units, uprights) -> str`, the §5.1 step 2 string form.
-  - `enumerate_designed(inputs: CaseDesignInputsV3) -> tuple[int, list[InnerShape]]`: raw count and deduped shapes, in the §5.1 order.
+  - `enumerate_designed(inputs: CaseDesignInputsV3) -> tuple[int, list[InnerShape], dict[str, int]]`: raw count, deduped shapes in the §5.1 order, and `dropped` counts by reason (`NO_ALLOWED_INNER_UPRIGHT`).
   - `fixed_inner(inputs) -> InnerShape | None`: None means `INNER_DOES_NOT_FIT`.
   - `effective_inner_uprights(product_axes, product_allowed, inner_allowed) -> tuple[Upright, ...]`.
   - `as_product_like(shape: InnerShape) -> ProductLike`, with dims = outside, weight = gross, uprights = effective, volume = outside volume.
@@ -406,7 +406,7 @@ Steps:
   - Fixed outside basis with an axis ≤ 0 → None.
   - Product too big for a Fixed inner → None.
   - `effective_inner_uprights` for a product allowed `["H"]` in an inner with product_axes `("L","W","H")` (product H on inner z) and inner allowed all → `("H",)`. With product allowed `["H","W"]` and product_axes `("H","L","W")` → computed by hand in the test.
-  - Upright with an empty result → the shape is dropped. Its reason `NO_ALLOWED_INNER_UPRIGHT` is counted in a returned `dropped` dict, so add `dropped: dict[str,int]` to the enumerate return: `-> tuple[int, list[InnerShape], dict[str,int]]`.
+  - Upright with an empty result → the shape is dropped and counted in `dropped["NO_ALLOWED_INNER_UPRIGHT"]`.
   - The inner key string matches the §5.1 format on the criterion 1 inner.
 - [ ] **Step 2:** Run them and see them fail.
 - [ ] **Step 3:** Implement.
@@ -565,17 +565,13 @@ Steps:
 - [ ] **Step 4:** Run them and see them pass, plus I4's oracles, the full suite and lint.
 - [ ] **Step 5: Commit** `feat(solver): design_cases_v3 joint inner and case sweep`.
 
-### Task A2: API endpoints, vehicles CRUD, `custom_vehicles` (backend-engineer)
+### Task A2: Vehicle API, vehicles CRUD, paperboards, `custom_vehicles` (backend-engineer)
 
 **Files:**
-- Create `api/src/palletopt_api/routes_vehicles.py` and `api/tests/{test_vehicle_api,test_casedesign_v3_api}.py`.
-- Modify `routes_casedesign.py`, `db.py`, `main.py`.
+- Create `api/src/palletopt_api/routes_vehicles.py` and `api/tests/test_vehicle_api.py`.
+- Modify `routes_casedesign.py` (the `GET /api/paperboards` route only), `db.py`, `main.py`.
 
 **Interfaces:**
-- **`POST /api/case-design`:**
-  - body `Annotated[CaseDesignInputs | CaseDesignInputsV3, Field(discriminator="schema_version")]`;
-  - v2 → `design_cases`, v3 → `design_cases_v3`;
-  - same pool and degraded-pool handling.
 - **`GET /api/paperboards`** → `{"paperboards": [...], "styles": [{key, label, description}]}`.
 - **`POST /api/vehicle-load`:**
   - `VehicleLoadInputs` → `VehicleLoadResult`;
@@ -586,10 +582,7 @@ Steps:
 
 Steps:
 - [ ] **Step 1: Write the failing tests.**
-  - A v2 request returns exactly the v2 contract result (excluding timings).
-  - A v3 request with an inner returns `schema_version 3`.
-  - The v3 cap 422 has a loc **ending** in `["inner","sizing"]` (the union may insert its tag after `"body"`; record the exact loc in the report) and the §4.6 message.
-  - Paperboards are served.
+  - Paperboards are served (5 boards, 4 styles).
   - `/api/vehicle-load` on the starter load gives 30.
   - 51 footprints → 422 with a loc ending in `["loads"]`.
   - Vehicles CRUD round trip; deleting an unknown id → 404.
@@ -597,7 +590,24 @@ Steps:
 - [ ] **Step 2:** Run them and see them fail.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run them and see them pass: `env -u PYTHONPATH uv run pytest api -q`, plus lint.
-- [ ] **Step 5: Commit** `feat(api): case-design v3, vehicle-load and vehicles endpoints`.
+- [ ] **Step 5: Commit** `feat(api): vehicle-load, vehicles and paperboards endpoints`.
+
+### Task A5: Case-design v3 endpoint (backend-engineer)
+
+**Files:** Modify `api/src/palletopt_api/routes_casedesign.py` (the `POST /api/case-design` route only). Create `api/tests/test_casedesign_v3_api.py`.
+
+**Interfaces:** `POST /api/case-design` body is `Annotated[CaseDesignInputs | CaseDesignInputsV3, Field(discriminator="schema_version")]`. v2 → `design_cases`, v3 → `design_cases_v3`, with the same pool and degraded-pool handling.
+
+- [ ] **Step 1: Write the failing tests.**
+  - A v2 request returns exactly the v2 contract result (excluding timings).
+  - A v3 request with an inner returns `schema_version 3`.
+  - The v3 contract-style request with `inner: null` returns v3 candidates whose keys equal the v2 result's.
+  - The v3 cap 422 has a loc **ending** in `["inner","sizing"]` (the union may insert its tag after `"body"`; record the exact loc in the report) and the §4.6 message.
+  - A degraded pool is replaced as in Phase 2.
+- [ ] **Step 2:** Run them and see them fail.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Run them and see them pass: `env -u PYTHONPATH uv run pytest api -q`, plus lint.
+- [ ] **Step 5: Commit** `feat(api): case-design accepts v2 or v3`.
 
 ### Task W5: Candidate table with inners, badges, §9.1 states (frontend-engineer)
 
@@ -704,7 +714,7 @@ Requirements:
 Steps:
 - [ ] **Step 1: Write the failing tests:**
   - scene unit tests, covering counts, the thresholds, and door-end placement at max x;
-  - `VehicleSummary` copy for the starter 53' fixture (from A1's example result) and for each reason;
+  - `VehicleSummary` copy for the starter 53' fixture (built inline from T2's measured values: count 30, turned 30, `payload_used_kg` 15621.6, `us-53-van`; A1's contract file lands later) and for each reason;
   - the empty state.
 - [ ] **Step 2:** Run them and see them fail.
 - [ ] **Step 3:** Implement.
