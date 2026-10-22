@@ -51,3 +51,18 @@ class ProjectSummary(BaseModel):
     id: str
     name: str
     updated_at: str
+
+
+class ReportRequest(BaseModel):
+    """Request body for `POST /api/report.pdf` (design spec §9). The server
+    re-solves from `inputs` rather than trusting client-supplied geometry;
+    `solution_key` picks which of the fresh solutions to report on.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    project_name: str | None = None
+    unit_system: Literal["imperial", "metric"]
+    inputs: Inputs
+    solution_key: str
+    snapshot_png_base64: str | None = None
