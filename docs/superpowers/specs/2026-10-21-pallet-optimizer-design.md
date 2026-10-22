@@ -223,7 +223,7 @@ SQLite via stdlib `sqlite3`; file at `$PALLETOPT_DB` (default `api/data/palletop
 
 ## 8. Web app (`web/`, React + TypeScript + Vite)
 
-**Libraries:** React 19, `@react-three/fiber` 9, `@react-three/drei` 10, three, `@tanstack/react-query` 5, zustand 5, zod 4, lz-string. Use the versions the Vite `react-ts` template pins for TypeScript/ESLint; don't upgrade them.
+**Libraries:** React 19, `@react-three/fiber` 9, `@react-three/drei` 10, three, `@tanstack/react-query` 5, zustand 5, zod 4, lz-string. Use the versions the Vite `react-ts` template pins (as of 2026-10-21: TypeScript ~6.0.3, oxlint, Vite 8); don't upgrade them. Tests: Vitest 5 + jsdom + Testing Library (verified installable together with the above, no peer conflicts, 2026-10-21).
 
 **Layout:** top bar (project name, New, Open, Save, Share link, PDF, PNG, unit toggle) · left input panel (Case, Pallet, Limits) · centre 3D viewer · bottom solution table.
 
@@ -263,7 +263,7 @@ pallet-optimizer/
   Makefile                  setup | dev | test | lint | e2e | bench
   docs/superpowers/{specs,plans}/   docs/research/
 ```
-Python 3.13 via uv. Lint: ruff (Python), template ESLint + `tsc --noEmit` (web). The solver may not import from the API or web.
+Python 3.13 via uv (every Python command runs with `PYTHONPATH` unset — the Hermes host exports one pointing at a Python 3.14 site-packages, which breaks the project venv). Lint: ruff (Python), the template's oxlint + `tsc -b` (web). The solver may not import from the API or web.
 
 ---
 
@@ -324,7 +324,7 @@ Solver review re-test (110 new instances, seed 4242, incl. square and multiple-o
 | Float drift in geometry | Integer µm everywhere in the solver; one quantization point |
 | IP exposure vs TOPS | Clean-room rule §3; reviewer checks for it |
 | Web/solver contract drift | Committed example request/result JSON tested on both sides (§12) |
-| TS/ESLint major-version churn | Pin to the template's versions; no upgrades in slice 1 |
+| TS/linter major-version churn | Pin to the template's versions; no upgrades in slice 1 |
 | WebGL unavailable or slow | Fallback message; instanced meshes; 10k-case perf check |
 
 ## 15. Not in slice 1 (deliberate)
