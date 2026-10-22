@@ -113,3 +113,25 @@ def test_bench_pathological() -> None:
     assert elapsed <= PATHOLOGICAL_TARGET_S, (
         f"pathological target ({PATHOLOGICAL_TARGET_S}s) missed: {elapsed:.4f}s"
     )
+
+
+@pytest.mark.bench
+def test_bench_elongated() -> None:
+    # Worst limit-legal input found by the F-A/F-D sweeps (spec §4.3 problem-size
+    # limits): a long, narrow custom pallet whose short axis has very few interior
+    # raster points, so the five-block pair loop dominates. Same 3.0 s target as
+    # the pathological case.
+    inputs = Inputs(
+        schema_version=1,
+        mode="single_sku_case",
+        case=Case(length_mm=20.0, width_mm=190.0, height_mm=10.0, weight_kg=0.01, allowed_upright=["H"]),
+        pallet=Pallet(
+            name="elongated 12190x200", length_mm=12190.0, width_mm=200.0, height_mm=50.0, weight_kg=5.0
+        ),
+        constraints=Constraints(max_load_height_mm=200.0, max_gross_weight_kg=50000.0),
+    )
+    elapsed = _min_timing(inputs)
+    _print_row([("elongated 20x190x10 on 12190x200 (H)", elapsed, PATHOLOGICAL_TARGET_S)])
+    assert elapsed <= PATHOLOGICAL_TARGET_S, (
+        f"elongated target ({PATHOLOGICAL_TARGET_S}s) missed: {elapsed:.4f}s"
+    )
