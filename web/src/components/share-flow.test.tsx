@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App.tsx'
 import { useAppStore } from '../state/store.ts'
@@ -37,6 +37,26 @@ describe('Share link fallbacks (§8)', () => {
     expect(s.readOnly).toBe(false)
     expect(s.shared).toBeNull()
     expect(s.projectName).toBe('Untitled project')
+  })
+
+  it('re-shows the banner for a second malformed link after New clears the first (round-2 regression)', async () => {
+    // Round-1 fix mirrored App's shareDecodeError boolean into TopBar local state; a
+    // second distinct malformed link set the same `true` value again, so React bailed
+    // out of the no-op setState and the fresh error never rendered. App must now drive
+    // this off a value that changes on every distinct error (a seq), not a boolean.
+    vi.mocked(api.solveRequest).mockResolvedValue(makeResult())
+    window.location.hash = '#s=bad-link-one'
+
+    render(<App />)
+    expect(screen.getByRole('alert')).toHaveTextContent("This share link couldn't be read, so a new project was opened.")
+
+    fireEvent.click(screen.getByRole('button', { name: 'New' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    window.location.hash = '#s=bad-link-two'
+    fireEvent(window, new Event('hashchange'))
+
+    expect(screen.getByRole('alert')).toHaveTextContent("This share link couldn't be read, so a new project was opened.")
   })
 
   it('a valid hash enters read-only shared mode', () => {

@@ -23,23 +23,31 @@ import './App.css'
  * read-only shared mode; a malformed one shows a banner and falls back to a new project;
  * no hash is the normal startup state and does nothing.
  */
+/** App-owned malformed-share banner state. `seq` increments on every distinct failed
+ * decode so a repeat error is always a genuinely new value — relying on a boolean would
+ * let React bail out of a same-value setState and silently swallow the second banner. */
+type ShareDecodeError = { message: string; seq: number }
+
 function AppBody() {
   const { data, isFetching, error } = useSolve()
   const inputs = useAppStore((s) => s.inputs)
   const selectedKey = useAppStore((s) => s.selectedKey)
   const selectedSolution = data?.solutions.find((s) => s.solution_key === selectedKey)
-  const [shareDecodeError, setShareDecodeError] = useState(false)
+  const [shareDecodeError, setShareDecodeError] = useState<ShareDecodeError | null>(null)
 
   useEffect(() => {
     function handleHash() {
       const result = decodeShare(window.location.hash)
       if (result.ok) {
-        setShareDecodeError(false)
+        setShareDecodeError(null)
         useAppStore.getState().enterShared(result.payload)
         return
       }
       if (result.error === 'malformed') {
-        setShareDecodeError(true)
+        setShareDecodeError((prev) => ({
+          message: "This share link couldn't be read, so a new project was opened.",
+          seq: (prev?.seq ?? 0) + 1,
+        }))
         const u = useAppStore.getState().unitSystem
         useAppStore.getState().newProject(u, defaultPalletForUnit(u))
       }
@@ -49,11 +57,13 @@ function AppBody() {
     return () => window.removeEventListener('hashchange', handleHash)
   }, [])
 
+  const clearShareError = () => setShareDecodeError(null)
+
   return (
     <div className="app-layout">
       <header className="app-topbar">
         <h1 className="app-title">Pallet Optimizer</h1>
-        <TopBar result={data} shareDecodeError={shareDecodeError} />
+        <TopBar result={data} shareDecodeError={shareDecodeError} onDismissShareError={clearShareError} />
       </header>
       <aside className="app-left-panel">
         <InputPanel />

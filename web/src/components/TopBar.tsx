@@ -30,14 +30,26 @@ function triggerDownload(href: string, filename: string) {
 
 type ConflictState = { currentVersion: number | undefined }
 
+type ShareDecodeError = { message: string; seq: number }
+
 /**
  * Top bar (§6, §8): project name, New/Open/Save with optimistic concurrency, Share link,
  * PDF/PNG export and the unit toggle. `result` is the latest solve result (for the
  * share payload's `solver_version` and to gate Share/PDF/PNG on a real selection).
- * `shareDecodeError` is set by App when the startup hash failed to decode; mirrored into
- * local state (below) so New/Duplicate can clear the banner without a parent re-render.
+ * `shareDecodeError` is owned by App (not mirrored into local state): App sets a new
+ * `{message, seq}` value on every failed decode — never the same value twice — so React
+ * never bails out of a same-value setState and a repeat malformed link always re-renders
+ * the banner. New/Duplicate call `onDismissShareError` to tell App to clear it.
  */
-export function TopBar({ result, shareDecodeError }: { result: SolveResult | undefined; shareDecodeError?: boolean }) {
+export function TopBar({
+  result,
+  shareDecodeError,
+  onDismissShareError,
+}: {
+  result: SolveResult | undefined
+  shareDecodeError?: ShareDecodeError | null
+  onDismissShareError?: () => void
+}) {
   const unitSystem = useAppStore((s) => s.unitSystem)
   const setUnitSystem = useAppStore((s) => s.setUnitSystem)
   const inputs = useAppStore((s) => s.inputs)
@@ -57,16 +69,9 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
   const [conflict, setConflict] = useState<ConflictState | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [sharedNotices, setSharedNotices] = useState<string[]>([])
-  const [shareError, setShareError] = useState(Boolean(shareDecodeError))
 
   const evaluatedSharedRef = useRef<AppState['shared']>(null)
   const openButtonRef = useRef<HTMLButtonElement>(null)
-
-  // Mirror the parent's shareDecodeError prop into local state so that New/Duplicate
-  // (below) can clear the banner themselves without depending on a parent re-render.
-  useEffect(() => {
-    setShareError(Boolean(shareDecodeError))
-  }, [shareDecodeError])
 
   // Evaluated once per shared session, after the first solve result arrives (rule e):
   // solver-version drift and a `sel` that doesn't match any current solution.
@@ -117,7 +122,7 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
     setErrorMsg(null)
     setConflict(null)
     setToast(null)
-    setShareError(false)
+    onDismissShareError?.()
   }
 
   async function handleOpenProject(id: string) {
@@ -203,7 +208,7 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
       clearHash()
       loadProject(created)
       setSharedNotices([])
-      setShareError(false)
+      onDismissShareError?.()
     })
   }
 
@@ -266,7 +271,7 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
 
       {toast && <p role="status">{toast}</p>}
       {errorMsg && <p role="alert">{errorMsg}</p>}
-      {shareError && <p role="alert">This share link couldn't be read, so a new project was opened.</p>}
+      {shareDecodeError && <p role="alert">{shareDecodeError.message}</p>}
       {conflict && (
         <div role="alert" className="top-bar-conflict">
           <p>

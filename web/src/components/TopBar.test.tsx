@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -374,13 +375,46 @@ describe('New', () => {
     expect(window.location.hash).toBe('')
   })
 
-  it('clears a malformed-share banner', () => {
-    render(<TopBar result={undefined} shareDecodeError={true} />)
+  it('clears a malformed-share banner via onDismissShareError (App-owned state)', () => {
+    // TopBar no longer mirrors shareDecodeError into local state — it's a controlled
+    // prop. New calls onDismissShareError(); this wrapper simulates the parent (App)
+    // clearing its own state and passing the updated prop back down.
+    function Wrapper() {
+      const [shareDecodeError, setShareDecodeError] = useState<{ message: string; seq: number } | null>({
+        message: "This share link couldn't be read, so a new project was opened.",
+        seq: 1,
+      })
+      return (
+        <TopBar
+          result={undefined}
+          shareDecodeError={shareDecodeError}
+          onDismissShareError={() => setShareDecodeError(null)}
+        />
+      )
+    }
+    render(<Wrapper />)
     expect(screen.getByRole('alert')).toHaveTextContent("This share link couldn't be read")
 
     fireEvent.click(screen.getByRole('button', { name: 'New' }))
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('shows the banner again for a new seq even though the message is unchanged', () => {
+    // Regression for the round-1 defect: a boolean mirror bails out of a same-value
+    // setState on a repeat error. The seq-bearing object must always re-render.
+    const { rerender } = render(
+      <TopBar result={undefined} shareDecodeError={{ message: "This share link couldn't be read, so a new project was opened.", seq: 1 }} />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent("This share link couldn't be read")
+
+    rerender(<TopBar result={undefined} shareDecodeError={null} />)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    rerender(
+      <TopBar result={undefined} shareDecodeError={{ message: "This share link couldn't be read, so a new project was opened.", seq: 2 }} />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent("This share link couldn't be read")
   })
 })
 
@@ -404,7 +438,20 @@ describe('Duplicate', () => {
     enterSharedState()
     vi.mocked(api.createProject).mockResolvedValue(fakeProject({ id: 'dup-1', name: 'Copy of shared view' }))
 
-    render(<TopBar result={makeResult()} shareDecodeError={true} />)
+    function Wrapper() {
+      const [shareDecodeError, setShareDecodeError] = useState<{ message: string; seq: number } | null>({
+        message: "This share link couldn't be read, so a new project was opened.",
+        seq: 1,
+      })
+      return (
+        <TopBar
+          result={makeResult()}
+          shareDecodeError={shareDecodeError}
+          onDismissShareError={() => setShareDecodeError(null)}
+        />
+      )
+    }
+    render(<Wrapper />)
     expect(screen.getByRole('alert')).toHaveTextContent("This share link couldn't be read")
 
     await user.click(screen.getByRole('button', { name: 'Duplicate' }))

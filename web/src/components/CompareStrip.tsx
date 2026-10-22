@@ -39,7 +39,10 @@ export function CompareStrip({ result }: { result: SolveResult }) {
             <dt>Cube %</dt>
             <dd>{formatPercent(s.cube_efficiency)}</dd>
             <dt>Max overhang</dt>
-            <dd>{formatLength(Math.max(s.overhang_mm.length, s.overhang_mm.width), unitSystem)}</dd>
+            {/* overhang_mm is SIGNED (spec §5.4: negative = load sits inside the pallet
+                edge); user-facing display clamps to 0 so an underhanging load never
+                shows a negative "overhang". */}
+            <dd>{formatLength(Math.max(0, s.overhang_mm.length, s.overhang_mm.width), unitSystem)}</dd>
             <dt>Max underhang</dt>
             <dd>{formatLength(Math.max(s.underhang_mm.length, s.underhang_mm.width), unitSystem)}</dd>
             <dt>Pattern</dt>
