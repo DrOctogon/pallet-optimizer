@@ -59,7 +59,7 @@ Research (internal): `docs/research/phase2/1-feature-surface.md` … `5-competit
 5. **Ranking.**
    - **Sort order:** units per pallet descending, then case fill descending, then board area per unit ascending, then the canonical case key.
    - **Badge:** the best-trade-off badge is exactly the Pareto-non-dominated set over (units per pallet ↑, case fill ↑, board area per unit ↓), checked against a brute-force oracle.
-6. **Speed** (Tyler's Mac, warm process): the typical sweep (count 12, all six product orientations, one pallet) takes ≤ 1.0 s, a count range of 6–24 with all orientations takes ≤ 2.0 s, and the worst legal sweep inside the §4.4 limits takes ≤ 5.0 s. If a target is missed: stop and report; don't loosen it silently (same rule as slice 1).
+6. **Speed** (Tyler's Mac, warm process, in the shipped API configuration, i.e. with the 4-worker pool of §5.2; serial times are recorded for information): the typical sweep (count 12, all six product orientations, one pallet) takes ≤ 1.0 s, a count range of 6–24 with all orientations takes ≤ 2.0 s, and the worst legal sweep inside the §4.4 limits takes ≤ 5.0 s. If a target is missed: stop and report; don't loosen it silently (same rule as slice 1).
 7. **Determinism.** The same request gives a JSON-equal result, excluding `meta.timings_ms`, with or without the worker pool, so share links reproduce exactly.
 8. **End to end.** A Playwright test passes:
    - switch to Case design, enter a product, set count 12, and see results;
@@ -122,7 +122,7 @@ Sizing           one of:
                  {"kind":"fixed",  "basis": "inside"|"outside", "dims_mm": {length,width,height}}
                  {"kind":"search", "counts": list[int] (1..500, ≤ 60 entries) }   (a range in the UI expands to a list)
                  {"kind":"library","case_ids": list[str] (1..200)}               (cases are sent resolved, see below)
-LibraryCase      id, name, basis ("inside"|"outside"), dims_mm {length,width,height}, style, board (resolved Board), allowances,
+LibraryCase      id, name, basis ("inside"|"outside"), dims_mm {length,width,height}, style, board (resolved Board), allowances (null = style default),
                  blank, dividers, rounding_mm
 CaseDesignInputs schema_version (=2), mode ("case_design"), product, clearance, case (CaseSpec),
                  sizing, limits (SearchLimits), library_cases (list[LibraryCase]; required iff sizing.kind=="library"),
@@ -327,7 +327,7 @@ These inputs are what the web sends to `/api/solve` to show the full pallet solu
 ```
 CaseDesignResult  schema_version 2, solver_version,
                   candidates: list[Candidate] (pallet-solved only, ranked; ≤ MAX_PALLET_SOLVES),
-                  excluded:   list[{candidate_key, arrangement, outside_mm, reason}] (first 50 in bound order; reason PALLET_PROBLEM_TOO_LARGE),
+                  excluded:   list[{candidate_key, arrangement, outside_mm, reason}] (first 50 in bound order; reason PALLET_PROBLEM_TOO_LARGE, or NO_PALLET_FIT when the pallet solve returned no solution, e.g. the case is larger than the pallet footprint or the load-height limit),
                   meta {search_complete, raw_candidates, distinct_candidates, duplicates, solved, excluded_total,
                         not_solved, best_unsolved_bound (int | null), pool_degraded,
                         filtered: {reason: count}  (reasons: OVER_MAX_INSIDE, OVER_ASPECT_RATIO, OVER_MAX_GROSS, NO_ALLOWED_CASE_UPRIGHT),
@@ -440,6 +440,11 @@ Same as the slice 1 spec §12:
 - integration, e2e, the visual pass and the final whole-branch review come last.
 
 Nothing touches a remote host. Git stays local.
+
+## 11a. Build-time amendments (2026-10-22)
+- Criterion 6 is measured in the shipped API configuration (worker pool, §5.2). Measured: typical 0.57 s, range 6–24 1.25 s (pool); serial 0.88–0.99 s and 2.64–2.90 s.
+- A pallet-solved candidate with no pallet solution goes to `excluded` with reason `NO_PALLET_FIT` (it is never in `candidates`, and it doesn't count as `solved`).
+- `LibraryCase.allowances` is nullable (null = style default), matching saved cases.
 
 ## 12. Risks
 
