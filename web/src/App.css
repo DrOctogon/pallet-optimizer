@@ -864,6 +864,25 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   margin: 0 0 var(--space-2);
 }
 
+/* A checkbox inside `.field` must not inherit `.field input { width: 100% }` —
+   that stretches the box across the row and pushes its text to the far edge. */
+.checkbox-label input {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+/* Slice-1 Pallet-mode Upright checkboxes (frozen InputPanel, no className): kept
+   on their original id-prefix selector so slice-1 renders exactly as before. */
+.input-panel fieldset label[for^='case-upright-'] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
 /* Case 3D view wrap (W6): mirrors `.viewer3d-wrap` so the canvas (In case) and the
    pallet-pattern panel (On pallet) both get a real flex-column floor to grow into —
    without this, `.viewer3d-canvas-wrap`'s `flex: 1 1 auto; min-height: 0` (which
@@ -1229,7 +1248,7 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   border: none;
   background: transparent;
   box-shadow: none;
-  font-size: 18px;
+  font-size: var(--text-lg);
   line-height: 1;
   color: var(--color-text-secondary);
 }
