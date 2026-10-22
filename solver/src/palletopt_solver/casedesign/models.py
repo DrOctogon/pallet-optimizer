@@ -160,7 +160,7 @@ class LibraryCase(_Wire):
     dims_mm: Dims3
     style: CaseStyle
     board: Board
-    allowances: Allowances
+    allowances: Allowances | None = None
     blank: BlankParams
     dividers: Dividers
     rounding_mm: float = Field(ge=0, le=25.4)
@@ -306,7 +306,7 @@ class Excluded(_Wire):
     candidate_key: str
     arrangement: Arrangement
     outside_mm: Dims3
-    reason: Literal["PALLET_PROBLEM_TOO_LARGE"]
+    reason: Literal["PALLET_PROBLEM_TOO_LARGE", "NO_PALLET_FIT"]
 
 
 class CaseDesignMeta(_Wire):

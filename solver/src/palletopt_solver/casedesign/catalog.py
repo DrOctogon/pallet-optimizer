@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from palletopt_solver.casedesign.models import Allowances, Board, CaseSpec, CaseStyle
+from palletopt_solver.casedesign.models import Allowances, Board, CaseSpec, CaseStyle, LibraryCase
 
 # --- §4.3 board table defaults -------------------------------------------
 
@@ -33,9 +33,10 @@ def default_allowances(style: CaseStyle) -> Allowances:
     return _DEFAULT_ALLOWANCES[style]
 
 
-def resolve_allowances(spec: CaseSpec) -> Allowances:
+def resolve_allowances(spec: CaseSpec | LibraryCase) -> Allowances:
     """`spec.allowances`, or the style default when it's `null` (spec
-    §4.1: "`allowances: null` means the style default")."""
+    §4.1: "`allowances: null` means the style default"; §11a extends this
+    to `LibraryCase.allowances`, matching saved cases)."""
     return spec.allowances if spec.allowances is not None else default_allowances(spec.style)
 
 

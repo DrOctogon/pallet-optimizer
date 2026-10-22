@@ -321,6 +321,70 @@ def test_tiny_candidate_excluded_fast():
     assert all(e.reason == "PALLET_PROBLEM_TOO_LARGE" for e in result.excluded)
 
 
+# --- zero pallet solutions: NO_PALLET_FIT exclusion -----------------------
+
+
+def test_zero_solution_candidate_is_excluded():
+    """A Fixed case whose inside dims (3000x3000x300mm) are far larger than
+    the GMA pallet footprint (1219.2x1016.0mm), but whose outside dims and
+    gross weight stay within slice-1 `Case` field bounds, sails through the
+    §4.4 lazy checks and reaches `solve()`, which returns zero solutions.
+    That candidate must land in `excluded` with reason `NO_PALLET_FIT`, be
+    absent from `candidates`, and not be counted in `meta.solved`."""
+    inputs = _request(
+        **{
+            "sizing": {
+                "kind": "fixed",
+                "basis": "inside",
+                "dims_mm": {"length": 3000.0, "width": 3000.0, "height": 300.0},
+            },
+        }
+    )
+    result = design_cases(inputs)
+
+    assert result.candidates == []
+    assert result.meta.solved == 0
+    no_pallet_fit = [e for e in result.excluded if e.reason == "NO_PALLET_FIT"]
+    assert len(no_pallet_fit) == 1
+    assert result.meta.excluded_total == 1
+    assert all(c.candidate_key != no_pallet_fit[0].candidate_key for c in result.candidates)
+
+
+def test_zero_solution_candidate_is_excluded_library_mode():
+    """Same scenario, but as a library case rather than Fixed sizing."""
+    inputs = _request(
+        **{
+            "sizing": {"kind": "library", "case_ids": ["too-big"]},
+            "library_cases": [
+                {
+                    "id": "too-big",
+                    "name": "Too Big",
+                    "basis": "inside",
+                    "dims_mm": {"length": 3000.0, "width": 3000.0, "height": 300.0},
+                    "style": "rsc",
+                    "board": {
+                        "key": "c",
+                        "name": "C flute single wall",
+                        "caliper_mm": 4.0,
+                        "grammage_gsm": 481.6,
+                    },
+                    "allowances": {"length_t": 2, "width_t": 2, "height_t": 4},
+                    "blank": {"joint_mm": 35.0, "flap_gap_mm": 3.0},
+                    "dividers": {"enabled": False, "thickness_mm": 2.0, "grammage_gsm": 400.0},
+                    "rounding_mm": 1.0,
+                }
+            ],
+        }
+    )
+    result = design_cases(inputs)
+
+    assert result.candidates == []
+    assert result.meta.solved == 0
+    no_pallet_fit = [e for e in result.excluded if e.reason == "NO_PALLET_FIT"]
+    assert len(no_pallet_fit) == 1
+    assert result.meta.excluded_total == 1
+
+
 # --- static solve set and search completeness -----------------------------
 
 
@@ -384,6 +448,56 @@ def test_proven_passthrough_outside_top_k(monkeypatch):
     rank2 = ranked[1]
     if rank2.pallet.proven_optimal:
         assert "PALLET_NOT_PROVEN" not in rank2.warnings
+
+
+# --- library allowances: null resolves to style default -------------------
+
+
+def _library_case(**overrides) -> dict:
+    data = {
+        "id": "lib1",
+        "name": "Lib Case",
+        "basis": "inside",
+        "dims_mm": {"length": 400.0, "width": 150.0, "height": 200.0},
+        "style": "rsc",
+        "board": {"key": "c", "name": "C flute single wall", "caliper_mm": 4.0, "grammage_gsm": 481.6},
+        "allowances": {"length_t": 2, "width_t": 2, "height_t": 4},
+        "blank": {"joint_mm": 35.0, "flap_gap_mm": 3.0},
+        "dividers": {"enabled": False, "thickness_mm": 2.0, "grammage_gsm": 400.0},
+        "rounding_mm": 1.0,
+    }
+    data.update(overrides)
+    return data
+
+
+def test_library_allowances_null_equals_explicit_defaults():
+    """`LibraryCase.allowances = null` must resolve to the style's default
+    allowances (spec §11a; `catalog.resolve_allowances` semantics) — the
+    RSC default is `{length_t: 2, width_t: 2, height_t: 4}`, exactly the
+    explicit value used elsewhere in this file's library-mode cases."""
+    explicit = _request(
+        **{
+            "sizing": {"kind": "library", "case_ids": ["lib1"]},
+            "library_cases": [_library_case()],
+        }
+    )
+    nullable = _request(
+        **{
+            "sizing": {"kind": "library", "case_ids": ["lib1"]},
+            "library_cases": [_library_case(allowances=None)],
+        }
+    )
+
+    explicit_result = design_cases(explicit)
+    nullable_result = design_cases(nullable)
+
+    explicit_json = explicit_result.model_dump(mode="json")
+    nullable_json = nullable_result.model_dump(mode="json")
+    explicit_json["meta"]["timings_ms"] = {}
+    nullable_json["meta"]["timings_ms"] = {}
+
+    assert explicit_json == nullable_json
+    assert explicit_result.candidates, "expected at least one candidate to compare"
 
 
 # --- determinism: pool vs serial -------------------------------------------

@@ -241,7 +241,7 @@ def _enumerate_library(inputs: CaseDesignInputs) -> list[_RawCandidate]:
     )
     out: list[_RawCandidate] = []
     for box_index, lib_case in enumerate(inputs.library_cases):
-        allow = _allow_tuple(lib_case.allowances)
+        allow = _allow_tuple(resolve_allowances(lib_case))
         caliper_um = q(lib_case.board.caliper_mm)
         divider_um = q(lib_case.dividers.thickness_mm) if lib_case.dividers.enabled else 0
 
@@ -665,6 +665,15 @@ def design_cases(inputs: CaseDesignInputs, *, executor: Executor | None = None) 
         _apply_solve_result(cand, results[key])
     timings["solve"] = round((time.perf_counter() - t0) * 1000, 1)
 
+    # A pallet-solved candidate whose solve returns zero solutions (e.g. a
+    # case too large to fit the pallet footprint at all -- §4.4's lazy
+    # checks don't screen for that) goes to `excluded` with reason
+    # `NO_PALLET_FIT` (spec §11a): never in `candidates`, never counted as
+    # `solved`.
+    no_pallet_fit_entries = [
+        (key, cand, "NO_PALLET_FIT") for key, cand in solve_set if cand.pallet_summary is None
+    ]
+    excluded_entries = excluded_entries + no_pallet_fit_entries
     working = {key: cand for key, cand in solve_set if cand.pallet_summary is not None}
 
     t0 = time.perf_counter()
@@ -736,7 +745,7 @@ def design_cases(inputs: CaseDesignInputs, *, executor: Executor | None = None) 
         raw_candidates=raw_count,
         distinct_candidates=distinct_count,
         duplicates=duplicates,
-        solved=len(solve_set),
+        solved=len(working),
         excluded_total=len(excluded_entries),
         not_solved=not_solved_count,
         best_unsolved_bound=best_unsolved_bound,
