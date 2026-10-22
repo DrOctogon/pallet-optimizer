@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import db
 from .routes_pallets import router as pallets_router
 from .routes_projects import router as projects_router
+from .routes_solve import router as solve_router
 
 logger = logging.getLogger("palletopt_api")
 
@@ -47,6 +48,7 @@ def create_app(db_path: str | os.PathLike | None = None) -> FastAPI:
 
     app.include_router(pallets_router)
     app.include_router(projects_router)
+    app.include_router(solve_router)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:

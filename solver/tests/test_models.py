@@ -106,14 +106,18 @@ def test_field_validation(path, value):
 
 def test_height_must_exceed_pallet():
     bad = _set_path(ok(), "constraints.max_load_height_mm", ok()["pallet"]["height_mm"])
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as exc_info:
         Inputs.model_validate(bad)
+    locs = [err["loc"] for err in exc_info.value.errors()]
+    assert ("constraints", "max_load_height_mm") in locs
 
 
 def test_gross_must_exceed_pallet_weight():
     bad = _set_path(ok(), "constraints.max_gross_weight_kg", ok()["pallet"]["weight_kg"])
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as exc_info:
         Inputs.model_validate(bad)
+    locs = [err["loc"] for err in exc_info.value.errors()]
+    assert ("constraints", "max_gross_weight_kg") in locs
 
 
 def test_defaults():

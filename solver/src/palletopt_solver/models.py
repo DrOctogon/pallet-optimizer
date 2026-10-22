@@ -8,6 +8,7 @@ value object that should never be mutated in place.
 
 from typing import Literal
 
+import pydantic_core
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Upright = Literal["H", "W", "L"]
@@ -79,10 +80,43 @@ class Inputs(_Wire):
 
     @model_validator(mode="after")
     def _cross_field_rules(self) -> "Inputs":
+        # Raised as a pydantic_core.ValidationError (== pydantic.ValidationError
+        # in v2) with an explicit `loc`, rather than a plain ValueError, so the
+        # field path survives through FastAPI's request-body validation: a
+        # bare ValueError from a model-level `mode="after"` validator has no
+        # loc of its own, so FastAPI's 422 detail would show loc=["body"]
+        # with no field (verified against spec §4.3 "Violations -> HTTP 422
+        # with field paths").
         if self.constraints.max_load_height_mm <= self.pallet.height_mm:
-            raise ValueError("constraints.max_load_height_mm must exceed pallet.height_mm")
+            raise pydantic_core.ValidationError.from_exception_data(
+                "Inputs",
+                [
+                    {
+                        "type": "value_error",
+                        "loc": ("constraints", "max_load_height_mm"),
+                        "input": self.constraints.max_load_height_mm,
+                        "ctx": {
+                            "error": ValueError("constraints.max_load_height_mm must exceed pallet.height_mm")
+                        },
+                    }
+                ],
+            )
         if self.constraints.max_gross_weight_kg <= self.pallet.weight_kg:
-            raise ValueError("constraints.max_gross_weight_kg must exceed pallet.weight_kg")
+            raise pydantic_core.ValidationError.from_exception_data(
+                "Inputs",
+                [
+                    {
+                        "type": "value_error",
+                        "loc": ("constraints", "max_gross_weight_kg"),
+                        "input": self.constraints.max_gross_weight_kg,
+                        "ctx": {
+                            "error": ValueError(
+                                "constraints.max_gross_weight_kg must exceed pallet.weight_kg"
+                            )
+                        },
+                    }
+                ],
+            )
         return self
 
 
