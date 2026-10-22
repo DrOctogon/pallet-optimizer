@@ -66,12 +66,20 @@ from palletopt_solver.guillotine import GuillotineTable
 _CD_CACHE_BYTE_LIMIT = 200_000_000
 _MASK_PENALTY = -(10**18)  # pushes masked (y1 >= y2) cells below any real total
 
-# `m` (interior-y count) threshold below which `five_block`'s main loop
-# uses the vectorized per-x1 block path instead of the original per-pair
-# loop (task F-D; derivation in the loop's own comment). 18 is derived
-# from the solver's actual limits (MAX_RASTER_POINTS_PER_AXIS=1,220,
-# BUDGET_CELLS=120,000,000), not just measured — see the loop.
-_M_VECTORIZE_THRESHOLD = 18
+# `m` (interior-y count) threshold at or below which `five_block`'s main
+# loop uses the vectorized, x2-chunked block path instead of the original
+# per-pair loop. Set by measurement (F-D fix round 1, nx = 1,216 — the
+# largest legal long axis — with the whole BUDGET_CELLS share and a
+# guillotine table): the per-pair loop costs 3.4–3.9 s at m = 12–19 and the
+# vectorized path 0.7–1.4 s; the two cross at m ≈ 36 (1.63 vs 1.65 s), and
+# above that the per-pair loop is faster because the budget caps its pair
+# count. Both paths return identical results (same tie-break and budget
+# accounting), so the threshold only affects speed.
+_M_VECTORIZE_THRESHOLD = 36
+
+# Max elements in one (chunk, m, m) int64 block of the vectorized pair path
+# (~16 MB per array); bounds memory for any m the raster cap allows.
+_CHUNK_ELEMS = 2_000_000
 
 
 @dataclass(frozen=True)
@@ -230,17 +238,7 @@ def five_block(
     # starts bounding the per-pair path's total work anyway, so it stays
     # fast there regardless.
     #
-    # `_M_VECTORIZE_THRESHOLD` is derived, not just measured: at the
-    # largest legal `nx` (the raster-point-per-axis cap, 1,220) and the
-    # largest possible per-running-config budget share (`BUDGET_CELLS`,
-    # 120,000,000, when only one upright/footprint is running), the
-    # per-pair path is budget-bounded (cannot run the full O(nx^2)
-    # enumeration) once `row_cells > 120_000_000 // (1220*1219//2)` =
-    # 161, i.e. `m >= 19`. So for `m <= 18` the per-pair path can be
-    # genuinely unbounded at worst-case `nx`; for `m >= 19` it never can
-    # be, independent of how `nx` or the budget share vary. Using 18 as
-    # the cutover means the vectorized path is only used in the regime
-    # where the per-pair path's lack of a bound is actually possible.
+    # Threshold chosen by measurement; see `_M_VECTORIZE_THRESHOLD`.
     use_vectorized_pairs = m <= _M_VECTORIZE_THRESHOLD
 
     if use_vectorized_pairs:
@@ -287,19 +285,28 @@ def five_block(
                     else None
                 )
 
-            span0 = G0[ix_span[:, None, None], iy_span[None, :, :]]
-            val, x2_local, i1, i2 = _best_in_chunk(ab0, cd_row0, span0, mask_add, m)
-            if val > best_pin_total:
-                best_pin_total = val
-                best_pin_cells = (x1, int(x2_vals[x2_local]), int(ys[i1]), int(ys[i2]))
+            # Chunk the x2 axis so each (chunk, m, m) block stays bounded in
+            # memory; chunks are visited in ascending x2 order and only a
+            # strictly greater total replaces the best, so the first maximum
+            # in (x2, y1, y2) order wins exactly as in the per-pair loop.
+            chunk = max(1, _CHUNK_ELEMS // (m * m))
+            for c0 in range(0, n_x2, chunk):
+                c1 = min(n_x2, c0 + chunk)
+                span0 = G0[ix_span[c0:c1, None, None], iy_span[None, :, :]]
+                val, x2_local, i1, i2 = _best_in_chunk(ab0, cd_row0[c0:c1], span0, mask_add, m)
+                if val > best_pin_total:
+                    best_pin_total = val
+                    best_pin_cells = (x1, int(x2_vals[c0 + x2_local]), int(ys[i1]), int(ys[i2]))
 
-            if Gopt is not None:
-                assert ab_opt is not None and cd_row_opt is not None
-                span_opt = Gopt[ix_span[:, None, None], iy_span[None, :, :]]
-                val_opt, x2_local_opt, j1, j2 = _best_in_chunk(ab_opt, cd_row_opt, span_opt, mask_add, m)
-                if val_opt > best_opt_total:
-                    best_opt_total = val_opt
-                    best_opt_cells = (x1, int(x2_vals[x2_local_opt]), int(ys[j1]), int(ys[j2]))
+                if Gopt is not None:
+                    assert ab_opt is not None and cd_row_opt is not None
+                    span_opt = Gopt[ix_span[c0:c1, None, None], iy_span[None, :, :]]
+                    val_opt, x2_local_opt, j1, j2 = _best_in_chunk(
+                        ab_opt, cd_row_opt[c0:c1], span_opt, mask_add, m
+                    )
+                    if val_opt > best_opt_total:
+                        best_opt_total = val_opt
+                        best_opt_cells = (x1, int(x2_vals[c0 + x2_local_opt]), int(ys[j1]), int(ys[j2]))
 
             cells_evaluated += n_x2 * row_cells
 

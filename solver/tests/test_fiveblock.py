@@ -1,5 +1,7 @@
 import time
 
+import numpy as np
+import palletopt_solver.fiveblock as fb
 import pytest
 from palletopt_solver.fiveblock import five_block
 from palletopt_solver.geometry import assert_valid_layout
@@ -60,3 +62,42 @@ def test_no_regression_vs_guillotine():
     elapsed = time.perf_counter() - t0
     assert elapsed < 3.0
     assert r.optimized is None or r.optimized.count >= 160
+
+
+def _fb_key(r):
+    def lay(layout):
+        return None if layout is None else (layout.family, tuple(layout.rects))
+
+    return (lay(r.pinwheel), lay(r.optimized), r.cells_evaluated, r.complete)
+
+
+@pytest.mark.parametrize("m", [17, 18, 19, 35, 36, 37])
+@pytest.mark.parametrize("budget", [10**12, 5000, 0])
+@pytest.mark.parametrize("with_table", [True, False])
+def test_pair_paths_identical_around_threshold(monkeypatch, m, budget, with_table):
+    """The vectorized (chunked) and per-pair loops must agree exactly - same
+    layouts, budget accounting and tie-break - on both sides of the
+    `_M_VECTORIZE_THRESHOLD` cutover, including budget-stopped runs."""
+    nx = 120
+    Rx = np.arange(0, nx + 2, dtype=np.int64)
+    Ry = np.arange(0, m + 2, dtype=np.int64)
+    Lc, Wc = int(Rx[-1]), int(Ry[-1])
+    table = GuillotineTable.build(Lc, Wc, 1, 1) if with_table else None
+    monkeypatch.setattr(fb, "_M_VECTORIZE_THRESHOLD", 10**9)
+    vec = fb.five_block(Lc, Wc, 1, 1, Rx, Ry, table, budget)
+    monkeypatch.setattr(fb, "_M_VECTORIZE_THRESHOLD", -1)
+    pair = fb.five_block(Lc, Wc, 1, 1, Rx, Ry, table, budget)
+    assert _fb_key(vec) == _fb_key(pair)
+
+
+def test_vectorized_chunking_matches_unchunked(monkeypatch):
+    """Forcing tiny x2 chunks must not change the result (first-maximum order
+    across chunk boundaries)."""
+    Rx = np.arange(0, 82, dtype=np.int64)
+    Ry = np.arange(0, 14, dtype=np.int64)
+    table = GuillotineTable.build(81, 13, 1, 1)
+    monkeypatch.setattr(fb, "_M_VECTORIZE_THRESHOLD", 10**9)
+    whole = fb.five_block(81, 13, 1, 1, Rx, Ry, table, 10**12)
+    monkeypatch.setattr(fb, "_CHUNK_ELEMS", 12 * 12 * 3)  # 3 x2 values per chunk
+    chunked = fb.five_block(81, 13, 1, 1, Rx, Ry, table, 10**12)
+    assert _fb_key(whole) == _fb_key(chunked)
