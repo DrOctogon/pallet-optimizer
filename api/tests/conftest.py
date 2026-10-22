@@ -1,0 +1,58 @@
+"""Shared pytest fixtures for the palletopt_api test suite."""
+
+import copy
+
+import pytest
+from fastapi.testclient import TestClient
+from palletopt_api.main import create_app
+
+
+def _wire_format_inputs() -> dict:
+    """A Wire Format `Inputs` example (global-constraints.md): the §1
+    criterion-1 starter case on the GMA 48x40 preset pallet.
+    """
+    return {
+        "schema_version": 1,
+        "mode": "single_sku_case",
+        "case": {
+            "id": None,
+            "length_mm": 406.4,
+            "width_mm": 304.8,
+            "height_mm": 254.0,
+            "weight_kg": 9.97903214,
+            "allowed_upright": ["H"],
+        },
+        "pallet": {
+            "name": "GMA 48x40 in",
+            "length_mm": 1219.2,
+            "width_mm": 1016.0,
+            "height_mm": 152.4,
+            "weight_kg": 21.8,
+        },
+        "constraints": {
+            "max_load_height_mm": 1524.0,
+            "max_gross_weight_kg": 997.9032,
+            "max_overhang_mm": {"length": 0.0, "width": 0.0},
+            "max_underhang_mm": {"length": None, "width": None},
+            "max_layers": None,
+        },
+    }
+
+
+@pytest.fixture
+def db_path(tmp_path):
+    """The on-disk sqlite path backing the `client` fixture's app, exposed
+    separately so tests can open a second connection to the same file.
+    """
+    return tmp_path / "t.db"
+
+
+@pytest.fixture
+def client(db_path):
+    return TestClient(create_app(db_path), raise_server_exceptions=False)
+
+
+@pytest.fixture
+def valid_inputs() -> dict:
+    """A fresh deep copy of the Wire Format `Inputs` example dict."""
+    return copy.deepcopy(_wire_format_inputs())
