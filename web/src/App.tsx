@@ -74,7 +74,7 @@ function CaseAppBody() {
           }
           onOpenLimits={() => setLimitsOpen(true)}
         />
-        <CaseViewer3D candidate={selectedCandidate} product={product} caseSpec={caseSpec} />
+        <CaseViewer3D candidate={selectedCandidate} product={product} caseSpec={caseSpec} isCurrent={isCurrent} />
         {data && <CandidateCompare result={data} />}
       </main>
       <footer className="app-bottom">{data && <CandidateTable result={data} isCurrent={isCurrent} />}</footer>

@@ -7,9 +7,10 @@ import * as THREE from 'three'
 import { useCaseStore } from '../../state/caseStore.ts'
 import type { Candidate } from '../../lib/caseSchema.ts'
 import { solveRequest } from '../../lib/api.ts'
-import type { Inputs } from '../../lib/schema.ts'
+import type { Inputs, Solution } from '../../lib/schema.ts'
 import { stableKey } from '../../lib/stableKey.ts'
 import { Viewer3D, hasWebGL } from '../Viewer3D.tsx'
+import { FAMILY_LABELS } from '../SolutionTable.tsx'
 import { buildCaseScene, outsideBoxBounds, toInstanceMatrices } from '../../three/caseScene.ts'
 import type { CaseScene, CaseSpec, Product } from '../../three/caseScene.ts'
 import { useEdgeGeometry } from '../../three/edges.ts'
@@ -42,16 +43,33 @@ type CaseViewer3DProps = {
   candidate: Candidate | undefined
   product: Product
   caseSpec: CaseSpec
+  // Whether the design result this candidate came from is still current (not stale while a
+  // newer solve is in flight — same convention as `SolutionTable`/`CandidateTable`'s
+  // `isCurrent` prop, task W8). Defaults to true so existing callers/tests are unaffected.
+  isCurrent?: boolean
+}
+
+/** "17 per layer × 6 layers = 102 cases · Pinwheel · Proven optimal" (task W8, §8/C3). */
+function patternSummaryText(s: Solution): string {
+  return `${s.cases_per_layer} per layer × ${s.layers} layers = ${s.cases_per_pallet} cases · ${FAMILY_LABELS[s.family]} · ${
+    s.proven_optimal ? 'Proven optimal' : 'Not proven'
+  }`
+}
+
+/** "Pinwheel, 17 × 6 = 102" — one `<option>` label (task W8). */
+function patternOptionLabel(s: Solution): string {
+  return `${FAMILY_LABELS[s.family]}, ${s.cases_per_layer} × ${s.layers} = ${s.cases_per_pallet}`
 }
 
 /**
  * Case Designer centre 3D view (task W6, §8): toggles between "In case" (the candidate's
  * products on their grid, translucent walls at caliper thickness, dividers) and "On pallet"
- * (slice 1's `Viewer3D` fed by `/api/solve` run on the candidate's `pallet_case`). Writes
- * `view` and `palletSolutionKey` to `caseStore` so the toggle and pallet selection round-trip
- * through a share link (W7).
+ * (slice 1's `Viewer3D` fed by `/api/solve` run on the candidate's `pallet_case`, plus a
+ * "Pallet pattern" selector and summary line over the full slice-1 solution list, task W8).
+ * Writes `view` and `palletSolutionKey` to `caseStore` so the toggle and pallet selection
+ * round-trip through a share link (W7).
  */
-export function CaseViewer3D({ candidate, product, caseSpec }: CaseViewer3DProps) {
+export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true }: CaseViewer3DProps) {
   const view = useCaseStore((s) => s.view)
   const palletSolutionKey = useCaseStore((s) => s.palletSolutionKey)
   const setView = useCaseStore((s) => s.setView)
@@ -92,7 +110,14 @@ export function CaseViewer3D({ candidate, product, caseSpec }: CaseViewer3DProps
   }
 
   const palletInputs = buildPalletInputs(candidate, pallet, constraints)
-  const palletSolution = palletQuery.data?.solutions.find((s) => s.solution_key === palletSolutionKey)
+  const palletSolutions = palletQuery.data?.solutions ?? []
+  // Controlled <select> value: the store's key when it's valid for this result, else the
+  // first (best-ranked, §5.5) solution — covers both the share-load-restored case and the
+  // render before the defaulting effect above has run (task W8).
+  const activeSolutionKey: string =
+    (palletSolutionKey !== null && palletSolutions.some((s) => s.solution_key === palletSolutionKey) ? palletSolutionKey : palletSolutions[0]?.solution_key) ?? ''
+  const palletSolution = palletSolutions.find((s) => s.solution_key === activeSolutionKey)
+  const patternSelectDisabled = !isCurrent || palletQuery.isFetching || palletSolutions.length === 0
 
   return (
     <div className="case-viewer3d-wrap" data-testid="case-viewer3d">
@@ -104,7 +129,25 @@ export function CaseViewer3D({ candidate, product, caseSpec }: CaseViewer3DProps
         ))}
       </div>
       {view === 'case' && <InCaseView scene={scene} />}
-      {view === 'pallet' && <Viewer3D solution={palletSolution} inputs={palletInputs} />}
+      {view === 'pallet' && (
+        <div className="pallet-pattern-panel">
+          <label htmlFor="pallet-pattern-select">Pallet pattern</label>
+          <select
+            id="pallet-pattern-select"
+            value={activeSolutionKey}
+            disabled={patternSelectDisabled}
+            onChange={(e) => setPalletSolutionKey(e.target.value)}
+          >
+            {palletSolutions.map((s) => (
+              <option key={s.solution_key} value={s.solution_key}>
+                {patternOptionLabel(s)}
+              </option>
+            ))}
+          </select>
+          {palletSolution && <p data-testid="pallet-summary">{patternSummaryText(palletSolution)}</p>}
+          <Viewer3D solution={palletSolution} inputs={palletInputs} />
+        </div>
+      )}
     </div>
   )
 }

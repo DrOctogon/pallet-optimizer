@@ -169,3 +169,102 @@ describe('CaseViewer3D — On pallet solve', () => {
     expect(secondCallInputs.pallet.length_mm).toBe(originalPallet.length_mm + 50)
   })
 })
+
+describe('CaseViewer3D — pallet pattern selector and summary (task W8, §8/C3)', () => {
+  it('shows the summary line for the selected pallet solution', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.solveRequest).mockResolvedValue(
+      makeResult([makeSolution({ solution_key: 'H|pinwheel|column', family: 'pinwheel', cases_per_layer: 17, layers: 6, cases_per_pallet: 102, proven_optimal: true })]),
+    )
+    renderViewer(makeCandidate())
+
+    await user.click(screen.getByRole('button', { name: 'On pallet' }))
+
+    await vi.waitFor(() => expect(screen.getByTestId('pallet-summary')).toHaveTextContent('17 per layer × 6 layers = 102 cases · Pinwheel · Proven optimal'))
+  })
+
+  it('shows "Not proven" when the selected solution is not proven optimal', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.solveRequest).mockResolvedValue(
+      makeResult([makeSolution({ solution_key: 'H|column|column', family: 'column', cases_per_layer: 4, layers: 3, cases_per_pallet: 12, proven_optimal: false })]),
+    )
+    renderViewer(makeCandidate())
+
+    await user.click(screen.getByRole('button', { name: 'On pallet' }))
+
+    await vi.waitFor(() => expect(screen.getByTestId('pallet-summary')).toHaveTextContent('4 per layer × 3 layers = 12 cases · Column · Not proven'))
+  })
+
+  it('lists every solution in a "Pallet pattern" select, defaulting to the first (best) solution', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.solveRequest).mockResolvedValue(
+      makeResult([
+        makeSolution({ solution_key: 'H|pinwheel|column', family: 'pinwheel', cases_per_layer: 17, layers: 6, cases_per_pallet: 102 }),
+        makeSolution({ solution_key: 'H|column|column', family: 'column', cases_per_layer: 15, layers: 6, cases_per_pallet: 90 }),
+      ]),
+    )
+    renderViewer(makeCandidate({ pallet: { ...makeCandidate().pallet, solution_key: 'H|pinwheel|column' } }))
+
+    await user.click(screen.getByRole('button', { name: 'On pallet' }))
+    await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Pallet pattern' })).toBeInTheDocument())
+
+    const select = screen.getByRole('combobox', { name: 'Pallet pattern' }) as HTMLSelectElement
+    expect(select).toHaveValue('H|pinwheel|column')
+    const options = Array.from(select.options).map((o) => o.textContent)
+    expect(options).toEqual(['Pinwheel, 17 × 6 = 102', 'Column, 15 × 6 = 90'])
+  })
+
+  it('changing the select updates caseStore.palletSolutionKey and the summary follows', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.solveRequest).mockResolvedValue(
+      makeResult([
+        makeSolution({ solution_key: 'H|pinwheel|column', family: 'pinwheel', cases_per_layer: 17, layers: 6, cases_per_pallet: 102 }),
+        makeSolution({ solution_key: 'H|column|column', family: 'column', cases_per_layer: 15, layers: 6, cases_per_pallet: 90 }),
+      ]),
+    )
+    renderViewer(makeCandidate({ pallet: { ...makeCandidate().pallet, solution_key: 'H|pinwheel|column' } }))
+
+    await user.click(screen.getByRole('button', { name: 'On pallet' }))
+    const select = await screen.findByRole('combobox', { name: 'Pallet pattern' })
+    await vi.waitFor(() => expect((select as HTMLSelectElement).value).toBe('H|pinwheel|column'))
+
+    await user.selectOptions(select, 'H|column|column')
+
+    expect(useCaseStore.getState().palletSolutionKey).toBe('H|column|column')
+    expect(screen.getByTestId('pallet-summary')).toHaveTextContent('15 per layer × 6 layers = 90 cases · Column')
+  })
+
+  it('defaults the select to caseStore.palletSolutionKey restored from a share load', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.solveRequest).mockResolvedValue(
+      makeResult([
+        makeSolution({ solution_key: 'H|pinwheel|column', family: 'pinwheel', cases_per_layer: 17, layers: 6, cases_per_pallet: 102 }),
+        makeSolution({ solution_key: 'H|column|column', family: 'column', cases_per_layer: 15, layers: 6, cases_per_pallet: 90 }),
+      ]),
+    )
+    // Simulate a share load that restored a non-best solution key before this component mounts.
+    useCaseStore.setState({ palletSolutionKey: 'H|column|column' })
+    renderViewer(makeCandidate({ pallet: { ...makeCandidate().pallet, solution_key: 'H|pinwheel|column' } }))
+
+    await user.click(screen.getByRole('button', { name: 'On pallet' }))
+
+    const select = await screen.findByRole('combobox', { name: 'Pallet pattern' })
+    await vi.waitFor(() => expect((select as HTMLSelectElement).value).toBe('H|column|column'))
+    expect(screen.getByTestId('pallet-summary')).toHaveTextContent('15 per layer × 6 layers = 90 cases · Column')
+  })
+
+  it('disables the select while not current or while loading', async () => {
+    const user = userEvent.setup()
+    renderViewer(makeCandidate())
+
+    await user.click(screen.getByRole('button', { name: 'On pallet' }))
+    const select = await screen.findByRole('combobox', { name: 'Pallet pattern' })
+    expect(select).not.toBeDisabled()
+
+    cleanup()
+    const client = new QueryClient()
+    render(<CaseViewer3D candidate={makeCandidate()} product={PRODUCT} caseSpec={CASE_SPEC} isCurrent={false} />, { wrapper: wrapperFor(client) })
+    await user.click(screen.getByRole('button', { name: 'On pallet' }))
+    await vi.waitFor(() => expect(screen.getByRole('combobox', { name: 'Pallet pattern' })).toBeDisabled())
+  })
+})
