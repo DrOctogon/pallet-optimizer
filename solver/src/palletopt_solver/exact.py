@@ -1,17 +1,32 @@
-"""Deterministic CP-SAT exact layer phase (spec §5.3, family "optimized").
+"""Deterministic CP-SAT exact layer phase (spec §5.3, family "optimized",
+amended 2026-10-21 to the raster-cell coverage model).
 
-Raster-placement model: a candidate is any (x, y, dx, dy) with x in Rx, y
-in Ry, x + dx <= Lc, y + dy <= Wc, for both orientations (a, b) and (b, a)
-(one orientation only when a == b, per ruling (b)). Each candidate gets one
-BoolVar and a pair of optional fixed-size interval vars; `AddNoOverlap2D`
-forbids overlapping placements, the objective count is capped at `ub`, and
-the solver maximizes the placed count.
+Raster-cell coverage model: a candidate is any (x, y, dx, dy) with x in Rx,
+y in Ry, x + dx <= Lc, y + dy <= Wc, for both orientations (a, b) and
+(b, a) (one orientation only when a == b, per ruling (b)). Each candidate
+gets one BoolVar. For every raster grid cell `[Rx[i], Rx[i+1]) x
+[Ry[j], Ry[j+1])`, collect the candidates covering it (a placement
+(x, y, w, h) covers cell (i, j) for i in [index(x), index(x+w)) and j in
+[index(y), index(y+h)), where index(v) is v's position in Rx/Ry — x + w
+and y + h are themselves raster points because R is closed under adding a
+or b) and add `add_at_most_one` over cells with >= 2 covering candidates
+(two raster-cornered rectangles overlap iff they share a raster cell).
+The objective count is capped at `ub`, and the solver maximizes the
+placed count.
 
-Determinism (ruling (a)): `num_workers = 1`, `random_seed = 0`, and
-`max_deterministic_time` (not `max_time_in_seconds`, which is wall-clock
-and would break determinism) bound the search. Candidate counting happens
-before the model is built (ruling (c)): if it exceeds `max_candidates` the
-function returns `SKIPPED_TOO_LARGE` immediately without touching CP-SAT.
+This replaces the earlier `AddNoOverlap2D` formulation: single-worker
+CP-SAT (required for determinism) could not reliably prove optimality on
+the 42x26/9x4 case within the deterministic-time budget under
+`AddNoOverlap2D` (stuck at FEASIBLE 29), even with `optimize_with_core` or
+multiple interleaved workers. The raster-cell coverage model is a pure
+packing ILP (no scheduling constraint propagation) and resolves this.
+
+Determinism (ruling (a)): `num_workers = 1`, `random_seed = 0`,
+`linearization_level = 2`, and `max_deterministic_time` (not
+`max_time_in_seconds`, which is wall-clock and would break determinism)
+bound the search. Candidate counting happens before the model is built
+(ruling (c)): if it exceeds `max_candidates` the function returns
+`SKIPPED_TOO_LARGE` immediately without touching CP-SAT.
 
 All lengths are integer units (micrometres); all public functions accept
 and return Python ints. The solver is a pure library: no I/O, no global
@@ -19,6 +34,7 @@ mutable state, and (aside from the deterministic-time budget, which only
 bounds search effort, not the result) no wall-clock-dependent results.
 """
 
+import bisect
 from dataclasses import dataclass
 from typing import Literal
 
@@ -79,34 +95,49 @@ def exact_layer(
 
     hint_rects: set[Rect] = set(hint.rects) if hint is not None else set()
 
-    model = cp_model.CpModel()
-    lits: list[cp_model.IntVar] = []
-    x_intervals = []
-    y_intervals = []
-    for x, y, dx, dy in candidates:
-        lit = model.new_bool_var("")
-        lits.append(lit)
-        x_intervals.append(model.new_optional_fixed_size_interval_var(x, dx, lit, ""))
-        y_intervals.append(model.new_optional_fixed_size_interval_var(y, dy, lit, ""))
+    Rx_list = [int(v) for v in Rx]
+    Ry_list = [int(v) for v in Ry]
 
-    model.add_no_overlap_2d(x_intervals, y_intervals)
+    model = cp_model.CpModel()
+    lits: list[cp_model.IntVar] = [model.new_bool_var("") for _ in candidates]
+
+    # Raster grid cell -> list of covering candidate literals. Cell (i, j)
+    # spans [Rx[i], Rx[i+1]) x [Ry[j], Ry[j+1]); a placement (x, y, w, h)
+    # covers i in [index(x), index(x+w)) and j in [index(y), index(y+h)).
+    # x + w and y + h are themselves raster points (R is closed under
+    # adding a or b), which `bisect_left` below relies on.
+    cover: dict[tuple[int, int], list[cp_model.IntVar]] = {}
+    for lit, (x, y, dx, dy) in zip(lits, candidates, strict=True):
+        i0 = bisect.bisect_left(Rx_list, x)
+        i1 = bisect.bisect_left(Rx_list, x + dx)
+        j0 = bisect.bisect_left(Ry_list, y)
+        j1 = bisect.bisect_left(Ry_list, y + dy)
+        # x + dx and y + dy are themselves raster points (R is closed
+        # under adding a or b), so the right/top edge lands exactly on a
+        # grid line rather than splitting a cell.
+        assert i1 < len(Rx_list) and Rx_list[i1] == x + dx
+        assert j1 < len(Ry_list) and Ry_list[j1] == y + dy
+        for i in range(i0, i1):
+            for j in range(j0, j1):
+                cover.setdefault((i, j), []).append(lit)
+
+    for lits_in_cell in cover.values():
+        if len(lits_in_cell) > 1:
+            model.add_at_most_one(lits_in_cell)
+
     model.add(sum(lits) <= ub)
     model.maximize(sum(lits))
 
     if hint_rects:
         for lit, (x, y, dx, dy) in zip(lits, candidates, strict=True):
-            model.add_hint(lit, 1 if (x, y, dx, dy) in hint_rects else 0)
+            if (x, y, dx, dy) in hint_rects:
+                model.add_hint(lit, 1)
 
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     solver.parameters.random_seed = 0
+    solver.parameters.linearization_level = 2
     solver.parameters.max_deterministic_time = deterministic_time
-    # Single-worker CP-SAT loses the multi-strategy portfolio search that
-    # normally proves optimality on this raster-packing model quickly;
-    # core-based (MaxSAT-style) optimization recovers that within one
-    # thread and is still fully deterministic (same seed, same worker
-    # count).
-    solver.parameters.optimize_with_core = True
     status = solver.solve(model)
 
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
