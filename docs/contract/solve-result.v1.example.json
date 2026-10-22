@@ -1,0 +1,859 @@
+{
+  "schema_version": 1,
+  "solver_version": "0.1.0",
+  "solutions": [
+    {
+      "solution_key": "H|two_block|column",
+      "upright": "H",
+      "family": "two_block",
+      "stack_mode": "column",
+      "interlock_transform": null,
+      "cases_per_layer": 10,
+      "layers": 5,
+      "cases_per_pallet": 50,
+      "load_length_mm": 1219.2,
+      "load_width_mm": 1016.0,
+      "load_height_mm": 1422.4,
+      "gross_weight_kg": 520.7516,
+      "overhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "underhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "area_efficiency": 1.0,
+      "cube_efficiency": 0.925926,
+      "bridging_ratio": 0.0,
+      "limiting_factor": "height",
+      "layer_upper_bound": 10,
+      "proven_optimal": true,
+      "layer_a": [
+        {
+          "x_mm": 0.0,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 304.8,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 609.6,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 914.4,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        }
+      ],
+      "layer_b": null,
+      "layer_sequence": [
+        "A",
+        "A",
+        "A",
+        "A",
+        "A"
+      ]
+    },
+    {
+      "solution_key": "H|two_block|interlock",
+      "upright": "H",
+      "family": "two_block",
+      "stack_mode": "interlock",
+      "interlock_transform": "rotate_180",
+      "cases_per_layer": 10,
+      "layers": 5,
+      "cases_per_pallet": 50,
+      "load_length_mm": 1219.2,
+      "load_width_mm": 1016.0,
+      "load_height_mm": 1422.4,
+      "gross_weight_kg": 520.7516,
+      "overhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "underhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "area_efficiency": 1.0,
+      "cube_efficiency": 0.925926,
+      "bridging_ratio": 1.0,
+      "limiting_factor": "height",
+      "layer_upper_bound": 10,
+      "proven_optimal": true,
+      "layer_a": [
+        {
+          "x_mm": 0.0,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 304.8,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 609.6,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 914.4,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        }
+      ],
+      "layer_b": [
+        {
+          "x_mm": 0.0,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 304.8,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 609.6,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 914.4,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        }
+      ],
+      "layer_sequence": [
+        "A",
+        "B",
+        "A",
+        "B",
+        "A"
+      ]
+    },
+    {
+      "solution_key": "H|guillotine|column",
+      "upright": "H",
+      "family": "guillotine",
+      "stack_mode": "column",
+      "interlock_transform": null,
+      "cases_per_layer": 10,
+      "layers": 5,
+      "cases_per_pallet": 50,
+      "load_length_mm": 1219.2,
+      "load_width_mm": 1016.0,
+      "load_height_mm": 1422.4,
+      "gross_weight_kg": 520.7516,
+      "overhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "underhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "area_efficiency": 1.0,
+      "cube_efficiency": 0.925926,
+      "bridging_ratio": 0.0,
+      "limiting_factor": "height",
+      "layer_upper_bound": 10,
+      "proven_optimal": true,
+      "layer_a": [
+        {
+          "x_mm": 0.0,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 304.8,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 609.6,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 914.4,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        }
+      ],
+      "layer_b": null,
+      "layer_sequence": [
+        "A",
+        "A",
+        "A",
+        "A",
+        "A"
+      ]
+    },
+    {
+      "solution_key": "H|guillotine|interlock",
+      "upright": "H",
+      "family": "guillotine",
+      "stack_mode": "interlock",
+      "interlock_transform": "rotate_180",
+      "cases_per_layer": 10,
+      "layers": 5,
+      "cases_per_pallet": 50,
+      "load_length_mm": 1219.2,
+      "load_width_mm": 1016.0,
+      "load_height_mm": 1422.4,
+      "gross_weight_kg": 520.7516,
+      "overhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "underhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "area_efficiency": 1.0,
+      "cube_efficiency": 0.925926,
+      "bridging_ratio": 1.0,
+      "limiting_factor": "height",
+      "layer_upper_bound": 10,
+      "proven_optimal": true,
+      "layer_a": [
+        {
+          "x_mm": 0.0,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 304.8,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 609.6,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 914.4,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        }
+      ],
+      "layer_b": [
+        {
+          "x_mm": 0.0,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 304.8,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 609.6,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 914.4,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        }
+      ],
+      "layer_sequence": [
+        "A",
+        "B",
+        "A",
+        "B",
+        "A"
+      ]
+    },
+    {
+      "solution_key": "H|column|column",
+      "upright": "H",
+      "family": "column",
+      "stack_mode": "column",
+      "interlock_transform": null,
+      "cases_per_layer": 9,
+      "layers": 5,
+      "cases_per_pallet": 45,
+      "load_length_mm": 1219.2,
+      "load_width_mm": 914.4,
+      "load_height_mm": 1422.4,
+      "gross_weight_kg": 470.85644,
+      "overhang_mm": {
+        "length": 0.0,
+        "width": -50.8
+      },
+      "underhang_mm": {
+        "length": 0.0,
+        "width": 50.8
+      },
+      "area_efficiency": 0.9,
+      "cube_efficiency": 0.833333,
+      "bridging_ratio": 0.0,
+      "limiting_factor": "height",
+      "layer_upper_bound": 10,
+      "proven_optimal": false,
+      "layer_a": [
+        {
+          "x_mm": 0.0,
+          "y_mm": 50.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 355.6,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 660.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 50.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 355.6,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 660.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 50.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 355.6,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 660.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        }
+      ],
+      "layer_b": null,
+      "layer_sequence": [
+        "A",
+        "A",
+        "A",
+        "A",
+        "A"
+      ]
+    },
+    {
+      "solution_key": "H|pinwheel|column",
+      "upright": "H",
+      "family": "pinwheel",
+      "stack_mode": "column",
+      "interlock_transform": null,
+      "cases_per_layer": 9,
+      "layers": 5,
+      "cases_per_pallet": 45,
+      "load_length_mm": 1219.2,
+      "load_width_mm": 1016.0,
+      "load_height_mm": 1422.4,
+      "gross_weight_kg": 470.85644,
+      "overhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "underhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "area_efficiency": 0.9,
+      "cube_efficiency": 0.833333,
+      "bridging_ratio": 0.0,
+      "limiting_factor": "height",
+      "layer_upper_bound": 10,
+      "proven_optimal": false,
+      "layer_a": [
+        {
+          "x_mm": 0.0,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 304.8,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 609.6,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 711.2,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 609.6,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        }
+      ],
+      "layer_b": null,
+      "layer_sequence": [
+        "A",
+        "A",
+        "A",
+        "A",
+        "A"
+      ]
+    },
+    {
+      "solution_key": "H|pinwheel|interlock",
+      "upright": "H",
+      "family": "pinwheel",
+      "stack_mode": "interlock",
+      "interlock_transform": "mirror_width",
+      "cases_per_layer": 9,
+      "layers": 5,
+      "cases_per_pallet": 45,
+      "load_length_mm": 1219.2,
+      "load_width_mm": 1016.0,
+      "load_height_mm": 1422.4,
+      "gross_weight_kg": 470.85644,
+      "overhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "underhang_mm": {
+        "length": 0.0,
+        "width": 0.0
+      },
+      "area_efficiency": 0.9,
+      "cube_efficiency": 0.833333,
+      "bridging_ratio": 1.0,
+      "limiting_factor": "height",
+      "layer_upper_bound": 10,
+      "proven_optimal": false,
+      "layer_a": [
+        {
+          "x_mm": 0.0,
+          "y_mm": 0.0,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 304.8,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 609.6,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 711.2,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 609.6,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        }
+      ],
+      "layer_b": [
+        {
+          "x_mm": 0.0,
+          "y_mm": 0.0,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 304.8,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 0.0,
+          "y_mm": 609.6,
+          "dx_mm": 304.8,
+          "dy_mm": 406.4
+        },
+        {
+          "x_mm": 304.8,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 101.6,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 406.4,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 711.2,
+          "y_mm": 711.2,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 101.6,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        },
+        {
+          "x_mm": 812.8,
+          "y_mm": 406.4,
+          "dx_mm": 406.4,
+          "dy_mm": 304.8
+        }
+      ],
+      "layer_sequence": [
+        "A",
+        "B",
+        "A",
+        "B",
+        "A"
+      ]
+    }
+  ],
+  "meta": {
+    "search_complete": true,
+    "hidden_by_underhang": 0,
+    "infeasible": [],
+    "timings_ms": {
+      "total": 0.0
+    }
+  }
+}
