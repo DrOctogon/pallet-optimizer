@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { useAppStore } from '../../state/store.ts'
 import { useCaseStore } from '../../state/caseStore.ts'
@@ -47,6 +47,25 @@ function formatBoardAreaPerUnit(m2: number, u: UnitSystem): string {
 
 function formatBoardWeightPerUnit(g: number, u: UnitSystem): string {
   return u === 'imperial' ? `${gToOz(g).toFixed(2)} oz` : `${g.toFixed(1)} g`
+}
+
+/** Renders a header label with an explicit `<wbr />` after every `/` (V1 fix round 2,
+ * controller finding 3: "Board/unit" and "Board weight/unit" touched at 1440). Round 1's
+ * `overflow-wrap: normal` assumed browsers always treat `/` as a soft-wrap opportunity per
+ * UAX14 — measured in real Chromium, "BOARD/UNIT" did NOT wrap there and instead overflowed
+ * its own column by ~6px, closing the gap to the next header to ~2px. `<wbr />` is an
+ * unconditional break opportunity, independent of that line-breaking-rule ambiguity. */
+function renderHeaderLabel(label: string) {
+  return label.split('/').map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && (
+        <>
+          /<wbr />
+        </>
+      )}
+      {part}
+    </Fragment>
+  ))
 }
 
 type ColumnDef = {
@@ -238,7 +257,7 @@ export function CandidateTable({ result, isCurrent = true }: { result: CaseResul
             {COLUMNS.map((c) => (
               <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
                 <button type="button" onClick={() => handleSort(c.key)}>
-                  {c.label}
+                  {renderHeaderLabel(c.label)}
                 </button>
               </th>
             ))}
