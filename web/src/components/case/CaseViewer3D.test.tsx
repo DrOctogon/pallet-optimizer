@@ -253,6 +253,39 @@ describe('CaseViewer3D — pallet pattern selector and summary (task W8, §8/C3)
     expect(screen.getByTestId('pallet-summary')).toHaveTextContent('15 per layer × 6 layers = 90 cases · Column')
   })
 
+  it('resets palletSolutionKey to the new candidate\'s own default on candidate switch, even when the carried-over key string also happens to exist in the new candidate\'s solution list (W8 review ⚠️, bug: solution_key space is candidate-independent)', async () => {
+    const user = userEvent.setup()
+    const candidateA = makeCandidate({
+      candidate_key: 'candidate-a',
+      pallet: { ...makeCandidate().pallet, solution_key: 'H|pinwheel|column' },
+    })
+    const candidateB = makeCandidate({
+      candidate_key: 'candidate-b',
+      pallet: { ...makeCandidate().pallet, solution_key: 'H|pinwheel|row' },
+    })
+    const sharedSolutions = [
+      makeSolution({ solution_key: 'H|pinwheel|column', family: 'pinwheel', cases_per_layer: 17, layers: 6, cases_per_pallet: 102 }),
+      makeSolution({ solution_key: 'H|column|column', family: 'column', cases_per_layer: 15, layers: 6, cases_per_pallet: 90 }),
+      makeSolution({ solution_key: 'H|pinwheel|row', family: 'pinwheel', cases_per_layer: 20, layers: 5, cases_per_pallet: 100 }),
+    ]
+    vi.mocked(api.solveRequest).mockResolvedValue(makeResult(sharedSolutions))
+
+    const { rerender } = renderViewer(candidateA)
+    await user.click(screen.getByRole('button', { name: 'On pallet' }))
+    const select = await screen.findByRole('combobox', { name: 'Pallet pattern' })
+    await vi.waitFor(() => expect((select as HTMLSelectElement).value).toBe('H|pinwheel|column'))
+
+    // Non-default pick on A: a key that also happens to exist in B's solution list.
+    await user.selectOptions(select, 'H|column|column')
+    expect(useCaseStore.getState().palletSolutionKey).toBe('H|column|column')
+
+    rerender(<CaseViewer3D candidate={candidateB} product={PRODUCT} caseSpec={CASE_SPEC} />)
+
+    // Must reset to B's OWN default ('H|pinwheel|row'), not keep 'H|column|column' just
+    // because that string happens to still be valid for B's result too.
+    await vi.waitFor(() => expect(useCaseStore.getState().palletSolutionKey).toBe('H|pinwheel|row'))
+  })
+
   it('disables the select while not current or while loading', async () => {
     const user = userEvent.setup()
     renderViewer(makeCandidate())

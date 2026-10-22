@@ -14,6 +14,7 @@ import { FAMILY_LABELS } from '../SolutionTable.tsx'
 import { buildCaseScene, outsideBoxBounds, toInstanceMatrices } from '../../three/caseScene.ts'
 import type { CaseScene, CaseSpec, Product } from '../../three/caseScene.ts'
 import { useEdgeGeometry } from '../../three/edges.ts'
+import { CAMERA_FILL_FRACTION, CAMERA_FOV_DEG, fitCameraPosition } from '../../three/cameraFit.ts'
 
 type CaseViewMode = 'case' | 'pallet'
 const VIEW_LABELS: { mode: CaseViewMode; label: string }[] = [
@@ -91,14 +92,34 @@ export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true }:
     staleTime: Infinity,
   })
 
-  // Default the store's pallet solution key to the candidate's own best-known solution once
-  // the solve result is in, unless it's already a valid key for that result (e.g. restored
-  // from a share link, W7).
+  // `solution_key` ("upright|family|stack_mode", pipeline.py:209) is candidate-independent
+  // — a small, shared value space — so "is this key still valid for the new result" alone
+  // can't tell a genuine candidate switch apart from a coincidental key collision (W8 review
+  // ⚠️). Track the candidate the current `palletSolutionKey` actually belongs to and force a
+  // reset to *that candidate's own* default the moment the candidate changes, before falling
+  // back to the ordinary validity check below (which still carries a share-restored key
+  // through on first mount, per §8 — this ref starts at the initial candidate, so the first
+  // render is never treated as a "switch").
+  const candidateKey = candidate?.candidate_key
+  const ownerCandidateKeyRef = useRef(candidateKey)
+
   useEffect(() => {
     if (!candidate || !palletQuery.data) return
+
+    const candidateChanged = ownerCandidateKeyRef.current !== candidateKey
+    ownerCandidateKeyRef.current = candidateKey
+
+    if (candidateChanged) {
+      setPalletSolutionKey(candidate.pallet.solution_key)
+      return
+    }
+
+    // Default the store's pallet solution key to the candidate's own best-known solution
+    // once the solve result is in, unless it's already a valid key for that result (e.g.
+    // restored from a share link, W7).
     const stillValid = palletQuery.data.solutions.some((s) => s.solution_key === palletSolutionKey)
     if (!stillValid) setPalletSolutionKey(candidate.pallet.solution_key)
-  }, [candidate, palletQuery.data, palletSolutionKey, setPalletSolutionKey])
+  }, [candidate, candidateKey, palletQuery.data, palletSolutionKey, setPalletSolutionKey])
 
   const scene = useMemo(() => {
     if (!candidate) return undefined
@@ -145,7 +166,7 @@ export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true }:
             ))}
           </select>
           {palletSolution && <p data-testid="pallet-summary">{patternSummaryText(palletSolution)}</p>}
-          <Viewer3D solution={palletSolution} inputs={palletInputs} />
+          <Viewer3D solution={palletSolution} inputs={palletInputs} fitContent />
         </div>
       )}
     </div>
@@ -219,7 +240,11 @@ function ProductMesh({ scene, center }: { scene: CaseScene; center: { x_mm: numb
 
 /** Real-GPU-only canvas: `hasWebGL()` keeps this out of the jsdom test render tree (same
  * gate as slice 1's `Viewer3D`), so it's exercised by manual/browser verification, not unit
- * tests. `preserveDrawingBuffer` matches `Viewer3D.tsx` for PNG capture parity. */
+ * tests. `preserveDrawingBuffer` matches `Viewer3D.tsx` for PNG capture parity. Camera
+ * position is fitted to the case's outer-box bounding sphere (`fitCameraPosition`,
+ * `cameraFit.ts`) along the same oblique direction the old fixed `maxDim`-multiplier
+ * position used, so the case fills ~75% of the frame height instead of ~25% (V1 fix round
+ * 1, controller finding 1) without changing the viewing angle. */
 function CaseCanvas({ scene }: { scene: CaseScene }) {
   const bounds = outsideBoxBounds(scene)
   const center = {
@@ -227,14 +252,20 @@ function CaseCanvas({ scene }: { scene: CaseScene }) {
     y_mm: (bounds.minY + bounds.maxY) / 2,
     z_mm: (bounds.minZ + bounds.maxZ) / 2,
   }
-  const maxDim = Math.max(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, bounds.maxZ - bounds.minZ) / 1000 || 1
+  const spans: [number, number, number] = [
+    (bounds.maxX - bounds.minX) / 1000 || 1,
+    (bounds.maxY - bounds.minY) / 1000 || 1,
+    (bounds.maxZ - bounds.minZ) / 1000 || 1,
+  ]
+  const maxDim = Math.max(...spans)
+  const cameraPosition = fitCameraPosition([0, 0, 0], [1.4, 1.2, 1.8], spans, CAMERA_FOV_DEG, CAMERA_FILL_FRACTION)
 
   return (
     <div id="case-viewer3d-canvas" className="viewer3d-canvas-wrap">
       <Canvas gl={{ preserveDrawingBuffer: true }}>
         <ambientLight intensity={0.6} />
         <directionalLight position={[maxDim, maxDim * 2, maxDim]} intensity={0.8} />
-        <PerspectiveCamera makeDefault position={[maxDim * 1.4, maxDim * 1.2, maxDim * 1.8]} />
+        <PerspectiveCamera makeDefault fov={CAMERA_FOV_DEG} position={cameraPosition} />
         <OrbitControls target={[0, 0, 0]} makeDefault />
         <ProductMesh scene={scene} center={center} />
         <BoxMeshes boxes={scene.walls} center={center} color={WALL_COLOR} opacity={0.25} />

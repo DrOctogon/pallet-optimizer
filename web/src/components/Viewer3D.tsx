@@ -7,6 +7,7 @@ import type { InstancedMesh } from 'three'
 import type { Inputs, Solution } from '../lib/schema.ts'
 import { isOverhanging, toInstances, viewBounds, type ViewBounds } from '../three/instances.ts'
 import { useEdgeGeometry } from '../three/edges.ts'
+import { CAMERA_FILL_FRACTION, CAMERA_FOV_DEG, fitCameraPosition } from '../three/cameraFit.ts'
 
 type ViewMode = '3D' | 'Top' | 'Front' | 'Side'
 const VIEW_MODES: ViewMode[] = ['3D', 'Top', 'Front', 'Side']
@@ -94,7 +95,7 @@ function LayerMesh({ matrices, overhangFlags }: LayerMeshProps) {
  * out of Top/Front/Side; the camera is centred on the bounds' own centroid (not the
  * pallet's) so asymmetric overhang still frames correctly.
  */
-function CameraRig({ view, bounds }: { view: ViewMode; bounds: ViewBounds }) {
+function CameraRig({ view, bounds, fitContent }: { view: ViewMode; bounds: ViewBounds; fitContent?: boolean }) {
   const { size } = useThree()
   const camRef = useRef<THREE.OrthographicCamera | null>(null)
   const lengthSpan = bounds.maxX - bounds.minX
@@ -110,12 +111,21 @@ function CameraRig({ view, bounds }: { view: ViewMode; bounds: ViewBounds }) {
   }, [view, target])
 
   if (view === '3D') {
+    // `fitContent` opts into the fitted distance (`cameraFit.ts`, V1 fix round 1 finding
+    // 1); the default (unset — every caller except Case Designer's "On pallet" view, task
+    // W6) keeps the original fixed `maxDim`-multiplier position byte-for-byte, so slice
+    // 1's own Pallet mode (`App.tsx`'s direct `<Viewer3D>` usage) is unaffected.
+    const legacyPosition: [number, number, number] = [
+      target[0] + maxDim * 1.4,
+      target[1] + maxDim * 1.2,
+      target[2] + maxDim * 1.8,
+    ]
+    const position = fitContent
+      ? fitCameraPosition(target, [1.4, 1.2, 1.8], [lengthSpan || 1, bounds.height || 1, widthSpan || 1], CAMERA_FOV_DEG, CAMERA_FILL_FRACTION)
+      : legacyPosition
     return (
       <>
-        <PerspectiveCamera
-          makeDefault
-          position={[target[0] + maxDim * 1.4, target[1] + maxDim * 1.2, target[2] + maxDim * 1.8]}
-        />
+        <PerspectiveCamera makeDefault fov={CAMERA_FOV_DEG} position={position} />
         <OrbitControls target={target} makeDefault />
       </>
     )
@@ -146,7 +156,7 @@ function CameraRig({ view, bounds }: { view: ViewMode; bounds: ViewBounds }) {
  * selected, and a WebGL-unavailable message when the browser can't do WebGL — both paths
  * keep `<Canvas>` (and thus jsdom's missing WebGL) out of the render tree.
  */
-export function Viewer3D({ solution, inputs }: { solution: Solution | undefined; inputs: Inputs }) {
+export function Viewer3D({ solution, inputs, fitContent }: { solution: Solution | undefined; inputs: Inputs; fitContent?: boolean }) {
   const [view, setView] = useState<ViewMode>('3D')
   const [visibleLayers, setVisibleLayers] = useState<number>(solution?.layers ?? 1)
 
@@ -162,7 +172,17 @@ export function Viewer3D({ solution, inputs }: { solution: Solution | undefined;
     return <p className="viewer3d-empty">3D view needs WebGL, which isn't available in this browser.</p>
   }
 
-  return <Viewer3DCanvas solution={solution} inputs={inputs} view={view} setView={setView} visibleLayers={visibleLayers} setVisibleLayers={setVisibleLayers} />
+  return (
+    <Viewer3DCanvas
+      solution={solution}
+      inputs={inputs}
+      view={view}
+      setView={setView}
+      visibleLayers={visibleLayers}
+      setVisibleLayers={setVisibleLayers}
+      fitContent={fitContent}
+    />
+  )
 }
 
 type Viewer3DCanvasProps = {
@@ -172,9 +192,10 @@ type Viewer3DCanvasProps = {
   setView: (v: ViewMode) => void
   visibleLayers: number
   setVisibleLayers: (n: number) => void
+  fitContent?: boolean
 }
 
-function Viewer3DCanvas({ solution, inputs, view, setView, visibleLayers, setVisibleLayers }: Viewer3DCanvasProps) {
+function Viewer3DCanvas({ solution, inputs, view, setView, visibleLayers, setVisibleLayers, fitContent }: Viewer3DCanvasProps) {
   const pallet = inputs.pallet
   const caseHeightMm = inputs.case.height_mm
   // Stats overlay anchors inside the viewer frame (via `parent`), not the page
@@ -236,7 +257,7 @@ function Viewer3DCanvas({ solution, inputs, view, setView, visibleLayers, setVis
         <Canvas gl={{ preserveDrawingBuffer: true }}>
           <ambientLight intensity={0.6} />
           <directionalLight position={[lengthM, heightM * 2, widthM]} intensity={0.8} />
-          <CameraRig view={view} bounds={bounds} />
+          <CameraRig view={view} bounds={bounds} fitContent={fitContent} />
           <mesh position={[0, pallet.height_mm / 2000, 0]}>
             <boxGeometry args={[lengthM, pallet.height_mm / 1000, widthM]} />
             <meshStandardMaterial color="#8a6d3b" />
