@@ -1,6 +1,6 @@
 # Pallet Optimizer — Product Roadmap & Slice 1 Design Spec
 
-**Status:** Draft v2 for owner review — 2026-10-21. v2 applies the architect, product and solver reviews (`specs/reviews/`, triage in §16). Approach B (raster-point recursive partitioning) and the three-part architecture approved by Tyler 2026-10-21. Decisions in §0.2 are **recommended defaults, not owner decisions** (the second question round timed out); the implementation plan's Task 0 is a stop gate to confirm them.
+**Status:** **Approved v2** — Tyler approved the spec and confirmed all §0.2 defaults on 2026-10-21. v2 applies the architect, product and solver reviews (`specs/reviews/`, triage in §16). Approach B (raster-point recursive partitioning) and the three-part architecture approved by Tyler 2026-10-21. §0.2 defaults were proposed after a timed-out question round and **confirmed by Tyler 2026-10-21**.
 
 **Reference:** TOPS Pro 6.50 User Guide (628 pp.), digested into `docs/research/tops-pro-6.50-feature-digest.md`. Feasibility spikes: `docs/research/spike_layer.py`, `docs/research/spike_exact.py` (throwaway; results in §13).
 
@@ -23,7 +23,7 @@
 | D9 | Location | New local git repo `~/workspace/pallet-optimizer` |
 | D10 | Solver approach | B: raster-point guillotine DP + five-block (first-order non-guillotine) search, with exact CP-SAT proof phase; named block patterns as fast families |
 
-### 0.2 Recommended defaults (confirm at plan Task 0)
+### 0.2 Defaults (confirmed by Tyler 2026-10-21)
 
 | # | Decision | Default |
 |---|---|---|
