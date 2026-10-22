@@ -123,3 +123,15 @@ def test_placements_valid():
 def test_search_incomplete_flag():
     r = solve(make_inputs(), budget_cells=1)
     assert r.meta.search_complete is False and r.solutions
+
+
+def test_limits_quantized_down_not_to_nearest():
+    """Upper limits are floored to whole µm/mg, so a limit with a sub-µm
+    fraction can never be exceeded (5 layers = 1422.4 mm > 1422.3995 mm)."""
+    r = solve(make_inputs(**{"constraints.max_load_height_mm": 1422.3995}))
+    assert r.solutions and all(s.load_height_mm <= 1422.3995 for s in r.solutions)
+    assert max(s.layers for s in r.solutions) == 4
+
+    limit_kg = 21.77243376 + 5 * 16 * 9.97903214 - 0.0000004
+    r = solve(make_inputs(**{"constraints.max_gross_weight_kg": limit_kg}))
+    assert r.solutions and all(s.gross_weight_kg <= limit_kg for s in r.solutions)

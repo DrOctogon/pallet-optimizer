@@ -34,7 +34,7 @@ from palletopt_solver.models import (
 )
 from palletopt_solver.raster import raster_points, upper_bound
 from palletopt_solver.stacking import center_on_pallet, choose_interlock, layer_count, protrusions
-from palletopt_solver.units import kg, mm, q, qw
+from palletopt_solver.units import kg, mm, q, q_floor, qw, qw_floor
 from palletopt_solver.version import SOLVER_VERSION
 
 BUDGET_CELLS = 120_000_000
@@ -372,12 +372,12 @@ def solve(request: Inputs, *, exact_phase: bool = True, budget_cells: int = BUDG
         request.constraints.max_overhang_mm.length,
         request.constraints.max_overhang_mm.width,
     )
-    avail_h = q(request.constraints.max_load_height_mm) - pallet_h_um
-    avail_mg = qw(request.constraints.max_gross_weight_kg) - pallet_mg
+    avail_h = q_floor(request.constraints.max_load_height_mm) - pallet_h_um
+    avail_mg = qw_floor(request.constraints.max_gross_weight_kg) - pallet_mg
 
     max_underhang = request.constraints.max_underhang_mm
-    max_underhang_length_um = q(max_underhang.length) if max_underhang.length is not None else None
-    max_underhang_width_um = q(max_underhang.width) if max_underhang.width is not None else None
+    max_underhang_length_um = q_floor(max_underhang.length) if max_underhang.length is not None else None
+    max_underhang_width_um = q_floor(max_underhang.width) if max_underhang.width is not None else None
 
     uprights = _quantized_uprights(request.case)
 
