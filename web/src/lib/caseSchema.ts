@@ -96,7 +96,7 @@ const caseSpecSchema = z
 export const customCaseSchema = z
   .object({
     id: z.string(),
-    name: z.string().max(80),
+    name: z.string().min(1).max(80),
     basis: basisEnum,
     dims_mm: dims3Schema,
     style: caseStyleEnum,
@@ -249,13 +249,15 @@ const arrangementSchema = z
   })
   .strict()
 
+// Bounds mirror slice-1's `Case` (`web/src/lib/schema.ts`'s `positiveLengthMm`/`weight_kg`),
+// since §6.2 calls `pallet_case` "the slice-1 Case used for the pallet stage".
 const candidatePalletCaseSchema = z
   .object({
     id: z.string().nullable(),
-    length_mm: z.number().gt(0),
-    width_mm: z.number().gt(0),
-    height_mm: z.number().gt(0),
-    weight_kg: z.number().gt(0),
+    length_mm: z.number().gte(1).lte(20000),
+    width_mm: z.number().gte(1).lte(20000),
+    height_mm: z.number().gte(1).lte(20000),
+    weight_kg: z.number().gt(0).lte(10000),
     allowed_upright: uprightListSchema,
   })
   .strict()
