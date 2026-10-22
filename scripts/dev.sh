@@ -37,7 +37,7 @@ cleanup() {
     kill -KILL $pids 2>/dev/null || true
   fi
 }
-trap cleanup INT TERM
+trap 'cleanup; exit 0' INT TERM
 
 # No PALLETOPT_DB here on purpose: falls through to the API's default
 # (api/data/palletopt.db, gitignored) so dev projects persist across restarts.
@@ -47,4 +47,16 @@ API_PID=$!
 (cd web && npm run dev) &
 WEB_PID=$!
 
-wait
+# Bash 3.2 on this Mac has no `wait -n`, and a bare `wait` returns 0 as
+# soon as *both* backgrounded jobs have exited -- including the case
+# where only one of them exited on its own (crashed) and the other is
+# still running, which `wait` alone can't distinguish from a clean dual
+# shutdown. Poll both PIDs instead: as soon as either one is no longer
+# alive, stop the other and exit 1 (an unexpected single-server exit is
+# not success). Ctrl-C/TERM short-circuits this via the trap above,
+# which runs cleanup and exits 0 before this loop's next check.
+while kill -0 "$API_PID" 2>/dev/null && kill -0 "$WEB_PID" 2>/dev/null; do
+  sleep 1
+done
+cleanup
+exit 1
