@@ -96,7 +96,7 @@ describe('Save — create then update then 409 conflict', () => {
     render(<TopBar result={makeResult()} />)
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('This project was changed in another tab.'))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('This project was changed elsewhere (now version 5).'))
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save as copy' })).toBeInTheDocument()
   })
@@ -147,6 +147,47 @@ describe('Save — create then update then 409 conflict', () => {
     render(<TopBar result={makeResult()} />)
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   })
+
+  it('Reload: shows an alert and keeps the conflict banner up on failure', async () => {
+    const user = userEvent.setup()
+    const project = fakeProject({ id: 'p1', version: 2 })
+    useAppStore.getState().loadProject(project)
+    vi.mocked(api.updateProject).mockRejectedValue(new ApiError(409, { error: 'version_conflict', current_version: 5 }, 'conflict'))
+    vi.mocked(api.getProject).mockRejectedValue(new Error('timeout'))
+
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => screen.getByRole('button', { name: 'Reload' }))
+    await user.click(screen.getByRole('button', { name: 'Reload' }))
+
+    await waitFor(() => {
+      const alerts = screen.getAllByRole('alert')
+      expect(alerts.some((a) => a.textContent?.includes("Couldn't reload project. (timeout)"))).toBe(true)
+    })
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
+    expect(useAppStore.getState().project?.version).toBe(2)
+  })
+
+  it('Save as copy: shows an alert and keeps the conflict banner up on failure', async () => {
+    const user = userEvent.setup()
+    const project = fakeProject({ id: 'p1', version: 2, name: 'My project' })
+    useAppStore.getState().loadProject(project)
+    useAppStore.getState().setProjectName('My project')
+    vi.mocked(api.updateProject).mockRejectedValue(new ApiError(409, { error: 'version_conflict', current_version: 5 }, 'conflict'))
+
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => screen.getByRole('button', { name: 'Save as copy' }))
+    vi.mocked(api.createProject).mockRejectedValue(new Error('server error'))
+    await user.click(screen.getByRole('button', { name: 'Save as copy' }))
+
+    await waitFor(() => {
+      const alerts = screen.getAllByRole('alert')
+      expect(alerts.some((a) => a.textContent?.includes("Couldn't save a copy. (server error)"))).toBe(true)
+    })
+    expect(screen.getByRole('button', { name: 'Save as copy' })).toBeInTheDocument()
+    expect(useAppStore.getState().project?.id).toBe('p1')
+  })
 })
 
 describe('Open', () => {
@@ -180,6 +221,64 @@ describe('Open', () => {
     await screen.findByRole('dialog')
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('shows an alert and leaves the project unchanged if opening fails', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listProjects).mockResolvedValue([{ id: 'p1', name: 'Project one', updated_at: '2026-01-01T00:00:00Z' }])
+    vi.mocked(api.getProject).mockRejectedValue(new Error('network down'))
+
+    render(<TopBar result={undefined} />)
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Project one' }))
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("Couldn't open project. (network down)"))
+    expect(useAppStore.getState().project).toBeNull()
+  })
+})
+
+describe('Open — focus restoration', () => {
+  it('returns focus to the Open button after Escape', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([])
+    render(<TopBar result={undefined} />)
+    const openButton = screen.getByRole('button', { name: 'Open' })
+    fireEvent.click(openButton)
+    await screen.findByRole('dialog')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(openButton)
+  })
+
+  it('returns focus to the Open button after clicking ×', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listProjects).mockResolvedValue([])
+    render(<TopBar result={undefined} />)
+    const openButton = screen.getByRole('button', { name: 'Open' })
+    await user.click(openButton)
+    await screen.findByRole('dialog')
+
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(openButton)
+  })
+
+  it('returns focus to the Open button after selecting a project', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listProjects).mockResolvedValue([{ id: 'p1', name: 'Project one', updated_at: '2026-01-01T00:00:00Z' }])
+    vi.mocked(api.getProject).mockResolvedValue(fakeProject({ id: 'p1', name: 'Project one' }))
+
+    render(<TopBar result={undefined} />)
+    const openButton = screen.getByRole('button', { name: 'Open' })
+    await user.click(openButton)
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Project one' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(openButton)
   })
 })
 
@@ -273,5 +372,58 @@ describe('New', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New' }))
     expect(useAppStore.getState().projectName).toBe('Untitled project')
     expect(window.location.hash).toBe('')
+  })
+
+  it('clears a malformed-share banner', () => {
+    render(<TopBar result={undefined} shareDecodeError={true} />)
+    expect(screen.getByRole('alert')).toHaveTextContent("This share link couldn't be read")
+
+    fireEvent.click(screen.getByRole('button', { name: 'New' }))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+})
+
+describe('Duplicate', () => {
+  function enterSharedState() {
+    useAppStore.getState().enterShared({
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs: useAppStore.getState().inputs,
+      sel: null,
+    })
+  }
+
+  afterEach(() => {
+    window.location.hash = ''
+  })
+
+  it('clears a malformed-share banner on success', async () => {
+    const user = userEvent.setup()
+    enterSharedState()
+    vi.mocked(api.createProject).mockResolvedValue(fakeProject({ id: 'dup-1', name: 'Copy of shared view' }))
+
+    render(<TopBar result={makeResult()} shareDecodeError={true} />)
+    expect(screen.getByRole('alert')).toHaveTextContent("This share link couldn't be read")
+
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
+  it('shows an alert and stays shared/read-only on failure', async () => {
+    const user = userEvent.setup()
+    enterSharedState()
+    window.history.replaceState(null, '', '/#s=something')
+    vi.mocked(api.createProject).mockRejectedValue(new Error('server error'))
+
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }))
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("Couldn't duplicate the shared view. (server error)"))
+    expect(useAppStore.getState().readOnly).toBe(true)
+    expect(useAppStore.getState().shared).not.toBeNull()
+    expect(window.location.hash).toBe('#s=something')
   })
 })

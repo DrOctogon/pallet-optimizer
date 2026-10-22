@@ -34,7 +34,8 @@ type ConflictState = { currentVersion: number | undefined }
  * Top bar (§6, §8): project name, New/Open/Save with optimistic concurrency, Share link,
  * PDF/PNG export and the unit toggle. `result` is the latest solve result (for the
  * share payload's `solver_version` and to gate Share/PDF/PNG on a real selection).
- * `shareDecodeError` is set by App when the startup hash failed to decode.
+ * `shareDecodeError` is set by App when the startup hash failed to decode; mirrored into
+ * local state (below) so New/Duplicate can clear the banner without a parent re-render.
  */
 export function TopBar({ result, shareDecodeError }: { result: SolveResult | undefined; shareDecodeError?: boolean }) {
   const unitSystem = useAppStore((s) => s.unitSystem)
@@ -56,8 +57,16 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
   const [conflict, setConflict] = useState<ConflictState | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [sharedNotices, setSharedNotices] = useState<string[]>([])
+  const [shareError, setShareError] = useState(Boolean(shareDecodeError))
 
   const evaluatedSharedRef = useRef<AppState['shared']>(null)
+  const openButtonRef = useRef<HTMLButtonElement>(null)
+
+  // Mirror the parent's shareDecodeError prop into local state so that New/Duplicate
+  // (below) can clear the banner themselves without depending on a parent re-render.
+  useEffect(() => {
+    setShareError(Boolean(shareDecodeError))
+  }, [shareDecodeError])
 
   // Evaluated once per shared session, after the first solve result arrives (rule e):
   // solver-version drift and a `sel` that doesn't match any current solution.
@@ -79,6 +88,28 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
 
   const hasSelection = selectedKey !== null
 
+  /** Closes the Open-project dialog and restores focus to the Open button that
+   * triggered it — Escape, the × button and a successful project pick all route
+   * through this so focus never falls back to <body>. */
+  function closeDialog() {
+    setDialogOpen(false)
+    openButtonRef.current?.focus()
+  }
+
+  /** Runs an async top-bar action, clearing any stale error first and, on rejection,
+   * surfacing the same role="alert" banner Save/PDF use, naming the action and
+   * including the underlying error's message (ApiError's status-derived text, or a
+   * plain Error's message) instead of letting the rejection vanish silently. */
+  async function runAction(label: string, fn: () => Promise<void>) {
+    setErrorMsg(null)
+    try {
+      await fn()
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : 'unknown error'
+      setErrorMsg(`${label} (${detail})`)
+    }
+  }
+
   function handleNew() {
     newProject(unitSystem, defaultPalletForUnit(unitSystem))
     clearHash()
@@ -86,12 +117,15 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
     setErrorMsg(null)
     setConflict(null)
     setToast(null)
+    setShareError(false)
   }
 
   async function handleOpenProject(id: string) {
-    const p = await getProject(id)
-    loadProject(p)
-    setDialogOpen(false)
+    await runAction("Couldn't open project.", async () => {
+      const p = await getProject(id)
+      loadProject(p)
+      closeDialog()
+    })
   }
 
   async function handleSave() {
@@ -124,20 +158,24 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
 
   async function handleReloadConflict() {
     if (!project) return
-    const p = await getProject(project.id)
-    loadProject(p)
-    setConflict(null)
+    await runAction("Couldn't reload project.", async () => {
+      const p = await getProject(project.id)
+      loadProject(p)
+      setConflict(null)
+    })
   }
 
   async function handleSaveAsCopy() {
-    const created = await createProject({
-      name: `${projectName} (copy)`,
-      unit_system: unitSystem,
-      inputs,
-      selected_solution_key: selectedKey,
+    await runAction("Couldn't save a copy.", async () => {
+      const created = await createProject({
+        name: `${projectName} (copy)`,
+        unit_system: unitSystem,
+        inputs,
+        selected_solution_key: selectedKey,
+      })
+      loadProject(created)
+      setConflict(null)
     })
-    loadProject(created)
-    setConflict(null)
   }
 
   async function handleShare() {
@@ -154,16 +192,19 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
   }
 
   async function handleDuplicate() {
-    const created = await createProject({
-      name: 'Copy of shared view',
-      unit_system: unitSystem,
-      inputs,
-      selected_solution_key: selectedKey,
+    await runAction("Couldn't duplicate the shared view.", async () => {
+      const created = await createProject({
+        name: 'Copy of shared view',
+        unit_system: unitSystem,
+        inputs,
+        selected_solution_key: selectedKey,
+      })
+      exitShared()
+      clearHash()
+      loadProject(created)
+      setSharedNotices([])
+      setShareError(false)
     })
-    exitShared()
-    clearHash()
-    loadProject(created)
-    setSharedNotices([])
   }
 
   async function handlePdf() {
@@ -198,7 +239,7 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
         <button type="button" onClick={handleNew}>
           New
         </button>
-        <button type="button" onClick={() => setDialogOpen(true)}>
+        <button type="button" ref={openButtonRef} onClick={() => setDialogOpen(true)}>
           Open
         </button>
         <button type="button" onClick={handleSave} disabled={readOnly}>
@@ -225,10 +266,14 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
 
       {toast && <p role="status">{toast}</p>}
       {errorMsg && <p role="alert">{errorMsg}</p>}
-      {shareDecodeError && <p role="alert">This share link couldn't be read, so a new project was opened.</p>}
+      {shareError && <p role="alert">This share link couldn't be read, so a new project was opened.</p>}
       {conflict && (
         <div role="alert" className="top-bar-conflict">
-          <p>This project was changed in another tab.</p>
+          <p>
+            {conflict.currentVersion !== undefined
+              ? `This project was changed elsewhere (now version ${conflict.currentVersion}).`
+              : 'This project was changed in another tab.'}
+          </p>
           <button type="button" onClick={handleReloadConflict}>
             Reload
           </button>
@@ -251,7 +296,7 @@ export function TopBar({ result, shareDecodeError }: { result: SolveResult | und
         </p>
       ))}
 
-      {dialogOpen && <ProjectsDialog onClose={() => setDialogOpen(false)} onOpenProject={handleOpenProject} />}
+      {dialogOpen && <ProjectsDialog onClose={closeDialog} onOpenProject={handleOpenProject} />}
     </div>
   )
 }
