@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { CaseActions } from './CaseActions.tsx'
+import { CandidateTable } from './CandidateTable.tsx'
 import { useCaseStore } from '../../state/caseStore.ts'
 import { useAppStore } from '../../state/store.ts'
+import { makeCandidate, makeCaseResult } from '../../test/caseFactories.ts'
 import * as api from '../../lib/api.ts'
 import { ApiError } from '../../lib/api.ts'
 import * as caseApi from '../../lib/caseApi.ts'
@@ -250,5 +252,38 @@ describe('CaseActions — My cases', () => {
     })
     expect(screen.queryByRole('dialog', { name: 'My cases' })).not.toBeInTheDocument()
     expect(document.activeElement).toBe(myCasesButton)
+  })
+})
+
+describe('CaseActions — Unit toggle (V1 fix round 2, controller finding 2: case mode had no unit toggle)', () => {
+  it('renders the same segmented control as pallet mode, reflecting the global store', () => {
+    renderActions()
+    expect(screen.getByRole('button', { name: 'Imperial' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Metric' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('toggling it updates useAppStore.unitSystem and the case designer\'s own displayed units follow (CandidateTable)', async () => {
+    const user = userEvent.setup()
+    const candidate = makeCandidate()
+    const client = new QueryClient()
+    function Wrapper({ children }: { children: ReactNode }) {
+      return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    }
+    render(
+      <>
+        <CaseActions />
+        <CandidateTable result={makeCaseResult([candidate])} />
+      </>,
+      { wrapper: Wrapper },
+    )
+
+    const row = screen.getByTestId(`candidate-row-${candidate.candidate_key}`)
+    expect(row).toHaveTextContent('in') // imperial outside-size suffix, default store state
+
+    await user.click(screen.getByRole('button', { name: 'Metric' }))
+
+    expect(useAppStore.getState().unitSystem).toBe('metric')
+    expect(screen.getByRole('button', { name: 'Metric' })).toHaveAttribute('aria-pressed', 'true')
+    expect(row).toHaveTextContent('mm') // same row, same mount — no remount needed to pick up the new units
   })
 })

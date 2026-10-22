@@ -10,6 +10,7 @@ import { captureCanvasPng } from './Viewer3D.tsx'
 import { ProjectsDialog } from './ProjectsDialog.tsx'
 import { CaseActions } from './case/CaseActions.tsx'
 import { dispatchProjectLoad } from '../lib/projectDispatch.ts'
+import { UnitToggle } from './UnitToggle.tsx'
 
 /** New-project pallet default (rule a): GMA for imperial, EUR-1 for metric, from FALLBACK_PALLETS. */
 export function defaultPalletForUnit(u: UnitSystem): PalletLike {
@@ -74,7 +75,6 @@ function PalletTopBar({
   onDismissShareError,
 }: TopBarProps) {
   const unitSystem = useAppStore((s) => s.unitSystem)
-  const setUnitSystem = useAppStore((s) => s.setUnitSystem)
   const inputs = useAppStore((s) => s.inputs)
   const project = useAppStore((s) => s.project)
   const projectName = useAppStore((s) => s.projectName)
@@ -311,14 +311,7 @@ function PalletTopBar({
         <button type="button" onClick={handlePng} disabled={!hasSelection}>
           PNG
         </button>
-        <div className="unit-toggle" role="group" aria-label="Units">
-          <button type="button" aria-pressed={unitSystem === 'imperial'} onClick={() => setUnitSystem('imperial')}>
-            Imperial
-          </button>
-          <button type="button" aria-pressed={unitSystem === 'metric'} onClick={() => setUnitSystem('metric')}>
-            Metric
-          </button>
-        </div>
+        <UnitToggle />
       </div>
 
       {toast && (

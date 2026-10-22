@@ -10,6 +10,7 @@ import { dispatchProjectLoad } from '../../lib/projectDispatch.ts'
 import { ProjectsDialog } from '../ProjectsDialog.tsx'
 import { clearHash } from '../TopBar.tsx'
 import { MyCasesDialog } from './MyCasesDialog.tsx'
+import { UnitToggle } from '../UnitToggle.tsx'
 
 type ConflictState = { currentVersion: number | undefined }
 
@@ -215,6 +216,7 @@ export function CaseActions({ isCurrent = true }: { isCurrent?: boolean } = {}) 
         <button type="button" onClick={handlePdf} disabled={shareOrPdfDisabled}>
           PDF
         </button>
+        <UnitToggle />
       </div>
 
       {toast && (
