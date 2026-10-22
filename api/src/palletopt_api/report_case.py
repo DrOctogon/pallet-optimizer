@@ -31,6 +31,7 @@ from .report import (
     NO_LAYER_B_NOTE,
     TIMES,
     build_layer_drawings,
+    draw_key_line,
     fmt_length,
     fmt_pct,
     fmt_weight,
@@ -121,9 +122,11 @@ def case_spec_lines(req: CaseDesignReportRequest, candidate: Candidate) -> list[
 def pallet_page_lines(pallet: Pallet, solution: Solution, unit_system: str) -> list[str]:
     """Every text string page 2 (the slice 1 pallet page) draws for
     `solution`, mirroring `report.py`'s `report_lines` layout (human
-    label, raw key, solution detail lines, layer headers). Used by tests
-    to assert page 2 really is "the slice 1 pallet page" (spec §9) for
-    tests that don't need `pallet` itself.
+    label, raw key, solution detail lines, layer headers).
+    `build_case_report` draws these same strings directly (indexing into
+    this list for the title/label/layer-caption lines), so page 2 can
+    never drift from this function's text; tests assert against this same
+    list to confirm page 2 really is "the slice 1 pallet page" (spec §9).
     """
     del pallet  # kept for a stable signature matching report.py's conventions
     lines = [
@@ -213,23 +216,17 @@ def build_case_report(
 
     # --- page 2: pallet (slice 1 pallet page, §9) -----------------------
     pallet = req.inputs.pallet
+    page2_lines = pallet_page_lines(pallet, solution, unit_system)
     y = page_h - margin
     c.setFont("Helvetica-Bold", 16)
-    c.drawString(margin, y, "Pallet arrangement")
+    c.drawString(margin, y, page2_lines[0])
     y -= 24
     c.setFont("Helvetica-Bold", 12)
-    c.drawString(margin, y, human_solution_label(solution))
+    c.drawString(margin, y, page2_lines[1])
     y -= 13
     # M5 (report.py): the raw key's '|' reads like 'l' in small Helvetica;
     # draw the value in Courier, matching the slice 1 report exactly.
-    c.setFont("Helvetica", 7)
-    c.setFillColor(colors.grey)
-    key_prefix = "Key: "
-    c.drawString(margin, y, key_prefix)
-    prefix_w = c.stringWidth(key_prefix, "Helvetica", 7)
-    c.setFont("Courier", 7)
-    c.drawString(margin + prefix_w, y, solution.solution_key)
-    c.setFillColor(colors.black)
+    draw_key_line(c, margin, y, solution)
     y -= 12
     c.setFont("Helvetica", 9)
     for line in solution_detail_lines(solution, unit_system):
@@ -241,15 +238,15 @@ def build_case_report(
     drawings = build_layer_drawings(solution, pallet, box_w, top_box_h)
     renderPDF.draw(drawings[0], c, margin, y - top_box_h)
     c.setFont("Helvetica", 8)
-    c.drawString(margin, y - top_box_h - 10, "Layer A \u2014 top view")
+    c.drawString(margin, y - top_box_h - 10, page2_lines[-2])
     if len(drawings) > 1:
         renderPDF.draw(drawings[1], c, margin + box_w + gutter, y - top_box_h)
-        c.drawString(margin + box_w + gutter, y - top_box_h - 10, "Layer B \u2014 top view")
+        c.drawString(margin + box_w + gutter, y - top_box_h - 10, page2_lines[-1])
     else:
         c.setFont("Helvetica-Oblique", 9)
-        note_width = c.stringWidth(NO_LAYER_B_NOTE, "Helvetica-Oblique", 9)
+        note_width = c.stringWidth(page2_lines[-1], "Helvetica-Oblique", 9)
         note_x = margin + box_w + gutter + max((box_w - note_width) / 2.0, 0.0)
-        c.drawString(note_x, y - top_box_h / 2, NO_LAYER_B_NOTE)
+        c.drawString(note_x, y - top_box_h / 2, page2_lines[-1])
     y -= top_box_h + 12
 
     side_box_h = page_h * 0.24

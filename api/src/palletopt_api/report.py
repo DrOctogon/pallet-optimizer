@@ -136,6 +136,25 @@ def key_line(solution: Solution) -> str:
     return f"Key: {solution.solution_key}"
 
 
+def _draw_key_line(c: canvas.Canvas, margin: float, y: float, solution: Solution) -> None:
+    """Draw the 'Key: <raw key>' line (M5): the prefix in small grey
+    Helvetica, the key *value* in Courier (monospace, unambiguous pipes) at
+    the same size, so "L|pinwheel|interlock" never reads like
+    "Llpinwheellinterlock". Shared by the slice 1 report (`build_report`)
+    and the case-design report's pallet page (`report_case.build_case_report`)
+    via the exported `draw_key_line` alias below, so the two pages can
+    never render this line differently.
+    """
+    c.setFont("Helvetica", 7)
+    c.setFillColor(colors.grey)
+    key_prefix = "Key: "
+    c.drawString(margin, y, key_prefix)
+    prefix_w = c.stringWidth(key_prefix, "Helvetica", 7)
+    c.setFont("Courier", 7)
+    c.drawString(margin + prefix_w, y, solution.solution_key)
+    c.setFillColor(colors.black)
+
+
 def _input_lines(req: ReportRequest) -> list[str]:
     unit_system = req.unit_system
     pallet = req.inputs.pallet
@@ -475,14 +494,7 @@ def build_report(
     # M5: "|" in small grey Helvetica reads like "l" ("L|pinwheel|interlock"
     # becomes "Llpinwheellinterlock"); render the key *value* in Courier
     # (monospace, unambiguous pipes) at the same size, prefix stays Helvetica.
-    c.setFont("Helvetica", 7)
-    c.setFillColor(colors.grey)
-    key_prefix = "Key: "
-    c.drawString(margin, y, key_prefix)
-    prefix_w = c.stringWidth(key_prefix, "Helvetica", 7)
-    c.setFont("Courier", 7)
-    c.drawString(margin + prefix_w, y, solution.solution_key)
-    c.setFillColor(colors.black)
+    _draw_key_line(c, margin, y, solution)
     y -= 12
     c.setFont("Helvetica", 9)
     for line in _solution_detail_lines(solution, unit_system):
@@ -561,3 +573,4 @@ def build_report(
 
 solution_detail_lines = _solution_detail_lines
 side_elevation_drawing = _side_elevation_drawing
+draw_key_line = _draw_key_line

@@ -13,7 +13,9 @@ import re
 
 import palletopt_api.routes_casedesign as routes_casedesign
 from palletopt_api.models import CaseDesignReportRequest
-from palletopt_api.report_case import COMPRESSION_NOTE, WRAP_DERIVED_NOTE, case_spec_lines
+from palletopt_api.report import TIMES, human_solution_label
+from palletopt_api.report_case import COMPRESSION_NOTE, WRAP_DERIVED_NOTE, case_spec_lines, pallet_page_lines
+from palletopt_solver import Constraints, Inputs, Pallet, solve
 
 MEDIABOX_RE = re.compile(rb"/MediaBox \[\s*0 0 ([\d.]+) ([\d.]+)\s*\]")
 
@@ -152,6 +154,62 @@ def test_case_spec_lines_metric_has_no_imperial_units(client):
     text = "\n".join(lines)
     assert " in" not in text
     assert " lb" not in text
+
+
+# --- page 2: pallet page is "the slice 1 pallet page" (task-P11-brief.md,
+# fix round 1) -------------------------------------------------------------
+
+
+def _solve_pallet_solution(inputs: dict, candidate: dict, pallet_solution_key: str | None):
+    """Mirror `routes_casedesign.py`'s re-solve: build the slice 1 `Inputs`
+    from the candidate's `pallet_case` + the request's pallet/constraints,
+    `solve()` it, then pick the solution by `pallet_solution_key` (or the
+    best one when `None`) — the same logic the endpoint uses to choose what
+    page 2 draws. Returns `(pallet, solution)` for `pallet_page_lines`.
+    """
+    candidate_model = candidate_fixture(candidate)
+    pallet_inputs = Inputs(
+        schema_version=1,
+        mode="single_sku_case",
+        case=candidate_model.pallet_case,
+        pallet=Pallet.model_validate(inputs["pallet"]),
+        constraints=Constraints.model_validate(inputs["constraints"]),
+    )
+    pallet_result = solve(pallet_inputs)
+    assert pallet_result.solutions, "fixture expected to produce at least one pallet solution"
+    if pallet_solution_key is not None:
+        solution = next(s for s in pallet_result.solutions if s.solution_key == pallet_solution_key)
+    else:
+        solution = pallet_result.solutions[0]
+    return pallet_inputs.pallet, solution
+
+
+def _assert_is_slice1_pallet_page(pallet, solution, unit_system: str) -> None:
+    """Spec §9 / task-P11-brief.md: page 2 "contains the slice 1 pallet
+    page" for the chosen solution — asserted the same way slice 1's
+    `test_report.py` checks `report_lines` (the family label via
+    `human_solution_label`, and the literal cases-per-layer x layers line).
+    """
+    lines = pallet_page_lines(pallet, solution, unit_system)
+    text = "\n".join(lines)
+    assert human_solution_label(solution) in text
+    assert f"({solution.cases_per_layer}/layer {TIMES} {solution.layers} layers)" in text
+
+
+def test_case_design_report_page2_is_slice1_pallet_page_explicit_key(client):
+    inputs = _case_design_request()
+    candidate = _design_one_candidate(client, inputs)
+    pallet_solution_key = candidate["pallet"]["solution_key"]
+    pallet, solution = _solve_pallet_solution(inputs, candidate, pallet_solution_key)
+    assert solution.solution_key == pallet_solution_key
+    _assert_is_slice1_pallet_page(pallet, solution, "imperial")
+
+
+def test_case_design_report_page2_is_slice1_pallet_page_null_key(client):
+    inputs = _case_design_request()
+    candidate = _design_one_candidate(client, inputs)
+    pallet, solution = _solve_pallet_solution(inputs, candidate, None)
+    _assert_is_slice1_pallet_page(pallet, solution, "imperial")
 
 
 # --- endpoint: PDF structure -----------------------------------------------
