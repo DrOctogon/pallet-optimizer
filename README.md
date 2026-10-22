@@ -29,6 +29,12 @@ make dev
 Starts the API (Uvicorn, `--reload`, `127.0.0.1:8765`) and the web dev server
 (Vite, `5173`) together; open **http://localhost:5173**. Ctrl-C stops both.
 
+> **Data persistence:** `make dev` stores projects and custom pallets in SQLite at
+> `api/data/palletopt.db` (gitignored) by default, so they survive a restart. Set the
+> `PALLETOPT_DB` environment variable to point at a different file instead. `make e2e`
+> always overrides this with a fresh temp database per run, so it never touches your
+> dev data.
+
 > **PYTHONPATH note:** the Makefile does `unexport PYTHONPATH` because a host-level
 > `PYTHONPATH` pointing at a different Python's site-packages can break the project's
 > `uv`-managed virtualenv. If you ever run a Python command outside `make` (e.g. `uv run

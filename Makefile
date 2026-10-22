@@ -34,15 +34,16 @@ bench:
 	uv run pytest -m bench solver/tests/bench -s
 
 # Runs the API (with --reload, port 8765) and the web dev server (port 5173) together;
-# Ctrl-C (or any TERM/INT) stops both via the process group. `env -u PYTHONPATH` keeps the
-# host's Python 3.14 PYTHONPATH out of the uv-managed venv (see unexport above / global
-# constraints). PALLETOPT_DB points at a fresh temp dir so `make dev` never touches
-# api/data/palletopt.db.
+# Ctrl-C (or any TERM/INT) stops both. `env -u PYTHONPATH` keeps the host's Python 3.14
+# PYTHONPATH out of the uv-managed venv (see unexport above / global constraints).
+# PALLETOPT_DB is deliberately unset here, so the API falls through to its default
+# (api/data/palletopt.db, gitignored) and dev projects persist across restarts.
+# Cleanup logic lives in scripts/dev.sh: it records this invocation's own API/web PIDs
+# and kills only their process trees (recursive pgrep -P descendants), never a host-wide
+# command-line pattern match — that would also catch a concurrent `make e2e` webServer
+# uvicorn or a `make dev` session from another worktree/checkout.
 dev:
-	trap 'kill 0 2>/dev/null; sleep 1; pkill -KILL -f "uvicorn palletopt_api.main:app" 2>/dev/null; true' INT TERM; \
-	(env -u PYTHONPATH PALLETOPT_DB=$$(mktemp -d)/dev.db uv run uvicorn palletopt_api.main:app --host 127.0.0.1 --port 8765 --reload) & \
-	(cd web && npm run dev) & \
-	wait
+	./scripts/dev.sh
 
 e2e:
 	cd e2e && npx playwright test
