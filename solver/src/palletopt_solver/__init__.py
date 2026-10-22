@@ -19,10 +19,12 @@ from .models import (
     Transform,
     Upright,
 )
+from .pipeline import BUDGET_CELLS, solve
 from .units import kg, mm, q, qw
 from .version import SOLVER_VERSION
 
 __all__ = [
+    "BUDGET_CELLS",
     "SOLVER_VERSION",
     "AxisPair",
     "Case",
@@ -47,4 +49,5 @@ __all__ = [
     "mm",
     "q",
     "qw",
+    "solve",
 ]
