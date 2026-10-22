@@ -7,6 +7,7 @@ import { MyCasesDialog } from './MyCasesDialog.tsx'
 import * as casesApi from '../../lib/casesApi.ts'
 import { ApiError } from '../../lib/casesApi.ts'
 import type { CustomCase } from '../../lib/caseSchema.ts'
+import { useCaseStore } from '../../state/caseStore.ts'
 
 vi.mock('../../lib/casesApi.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/casesApi.ts')>()
@@ -44,6 +45,7 @@ beforeEach(() => {
   vi.mocked(casesApi.createCase).mockReset()
   vi.mocked(casesApi.updateCase).mockReset()
   vi.mocked(casesApi.deleteCase).mockReset()
+  useCaseStore.setState(useCaseStore.getInitialState(), true)
 })
 
 afterEach(() => {
@@ -122,6 +124,49 @@ describe('MyCasesDialog — edit', () => {
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('This case changed elsewhere; reloaded'))
     await waitFor(() => expect(screen.getByText('My case (reloaded) (inside)')).toBeInTheDocument())
+  })
+
+  /**
+   * Fix round 1, Important #2 (task-W7-review.md): editing a saved case previously
+   * clobbered its own style/board/allowances/blank/dividers/rounding_mm with whatever was
+   * currently live in the Case Designer panel. Masked before because the review's own
+   * fixture happened to match the panel's defaults; this test uses FOL/BC (both differing
+   * from `newCaseDesignInputs`'s RSC/C-board default) specifically to rule that out, and
+   * sets the live panel to the unrelated default explicitly so the two can't coincide.
+   */
+  it("preserves the saved case's own style/board/allowances/blank/dividers/rounding_mm on edit, even when the live Case Designer panel differs", async () => {
+    const user = userEvent.setup()
+    const saved = sampleCase({
+      style: 'fol',
+      board: { key: 'bc', name: 'BC double wall', caliper_mm: 7.0, grammage_gsm: 770.0 },
+      allowances: { length_t: 2, width_t: 2, height_t: 6 },
+      blank: { joint_mm: 40, flap_gap_mm: 4 },
+      dividers: { enabled: true, thickness_mm: 3, grammage_gsm: 450 },
+      rounding_mm: 2,
+    })
+    useCaseStore.getState().reset('imperial')
+    expect(useCaseStore.getState().inputs.case.style).toBe('rsc') // unrelated live panel default
+    expect(useCaseStore.getState().inputs.case.board.key).toBe('c')
+
+    vi.mocked(casesApi.listCases).mockResolvedValue([saved])
+    vi.mocked(casesApi.updateCase).mockResolvedValue({ ...saved, name: 'Renamed FOL', version: 2 })
+    renderDialog()
+    await screen.findByText('My case (inside)')
+
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    const nameInput = screen.getByLabelText('Name')
+    await user.clear(nameInput)
+    await user.type(nameInput, 'Renamed FOL')
+    await user.click(screen.getByRole('button', { name: 'Save case' }))
+
+    await waitFor(() => expect(casesApi.updateCase).toHaveBeenCalledTimes(1))
+    const body = vi.mocked(casesApi.updateCase).mock.calls[0]![1]
+    expect(body.style).toBe('fol')
+    expect(body.board).toEqual(saved.board)
+    expect(body.allowances).toEqual(saved.allowances)
+    expect(body.blank).toEqual(saved.blank)
+    expect(body.dividers).toEqual(saved.dividers)
+    expect(body.rounding_mm).toBe(2)
   })
 })
 

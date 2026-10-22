@@ -8,12 +8,25 @@ import type { CustomCase } from '../../lib/caseSchema.ts'
 
 type MyCasesDialogProps = { onClose: () => void }
 
-type FormState = { id: string | null; version: number | null; name: string; basis: 'inside' | 'outside'; length: string; width: string; height: string }
+type FormState = {
+  id: string | null
+  version: number | null
+  name: string
+  basis: 'inside' | 'outside'
+  length: string
+  width: string
+  height: string
+  // Fix round 1, Important #2: the saved case being edited, so its own style/board/
+  // allowances/blank/dividers/rounding_mm survive the edit untouched. `null` for Add,
+  // where there is no saved case yet and these fields correctly come from the live spec.
+  original: CustomCase | null
+}
 
 /** The case-spec fields (style/board/allowances/blank/dividers/rounding) not exposed in the
  * add/edit form: inherited from the current Case Designer spec, mirroring `CandidateTable`'s
  * "Save this case" default (W5). Edits to these happen via "Save this case" on a candidate,
- * not here — the brief scopes this dialog to list/add/edit/delete of name/basis/dims. */
+ * not here — the brief scopes this dialog to list/add/edit/delete of name/basis/dims. Add-only:
+ * an edit instead keeps the saved case's own values (`caseFieldsFrom`, below). */
 function caseFieldsFromCurrentSpec() {
   const caseSpec = useCaseStore.getState().inputs.case
   return {
@@ -26,8 +39,22 @@ function caseFieldsFromCurrentSpec() {
   }
 }
 
+/** The same fields as `caseFieldsFromCurrentSpec`, but read from an existing saved case
+ * rather than the live Case Designer panel — used on the edit path so renaming/resizing a
+ * saved case never silently rewrites its style/board to whatever the panel happens to show. */
+function caseFieldsFrom(c: CustomCase) {
+  return {
+    style: c.style,
+    board: c.board,
+    allowances: c.allowances,
+    blank: c.blank,
+    dividers: c.dividers,
+    rounding_mm: c.rounding_mm,
+  }
+}
+
 function blankForm(): FormState {
-  return { id: null, version: null, name: '', basis: 'inside', length: '', width: '', height: '' }
+  return { id: null, version: null, name: '', basis: 'inside', length: '', width: '', height: '', original: null }
 }
 
 function formFor(c: CustomCase): FormState {
@@ -39,6 +66,7 @@ function formFor(c: CustomCase): FormState {
     length: String(c.dims_mm.length),
     width: String(c.dims_mm.width),
     height: String(c.dims_mm.height),
+    original: c,
   }
 }
 
@@ -47,7 +75,7 @@ function buildNewCustomCase(form: FormState): NewCustomCase {
     name: form.name.trim(),
     basis: form.basis,
     dims_mm: { length: Number(form.length), width: Number(form.width), height: Number(form.height) },
-    ...caseFieldsFromCurrentSpec(),
+    ...(form.original ? caseFieldsFrom(form.original) : caseFieldsFromCurrentSpec()),
   }
 }
 
@@ -176,9 +204,9 @@ export function MyCasesDialog({ onClose }: MyCasesDialogProps) {
           <>
             {cases && cases.length === 0 && <p>You haven&apos;t saved any cases yet.</p>}
             {cases && cases.length > 0 && (
-              <ul>
+              <ul className="my-cases-list">
                 {cases.map((c) => (
-                  <li key={c.id}>
+                  <li key={c.id} className="my-cases-row">
                     <span>
                       {c.name} ({c.basis})
                     </span>
