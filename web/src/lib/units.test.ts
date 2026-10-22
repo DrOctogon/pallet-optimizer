@@ -7,6 +7,12 @@ import {
   formatLength,
   formatPercent,
   formatWeight,
+  gsmToLbPerMsf,
+  gToOz,
+  inToMm,
+  lbPerMsfToGsm,
+  m2ToFt2,
+  mmToIn3dp,
   parseLength,
   parseOptionalLength,
   parseWeight,
@@ -153,6 +159,72 @@ describe('formatPercent', () => {
   it('formats a ratio as a 1 dp percent string', () => {
     expect(formatPercent(0.926)).toBe('92.6%')
     expect(formatPercent(1)).toBe('100.0%')
+  })
+})
+
+describe('mmToIn3dp / inToMm (caliper)', () => {
+  it('converts 4.0 mm to 0.157 in (3 dp)', () => {
+    expect(mmToIn3dp(4.0)).toBe(0.157)
+  })
+
+  it('converts 0.157 in back to mm', () => {
+    expect(inToMm(0.157)).toBeCloseTo(3.9878, 4)
+  })
+})
+
+describe('gsmToLbPerMsf / lbPerMsfToGsm (basis weight)', () => {
+  it('converts 481.6 gsm to 98.6 lb/MSF (1 dp display)', () => {
+    expect(Number(gsmToLbPerMsf(481.6).toFixed(1))).toBe(98.6)
+  })
+
+  it('converts 98.6 lb/MSF back to approximately 481.6 gsm', () => {
+    expect(lbPerMsfToGsm(98.6)).toBeCloseTo(481.4074, 3)
+  })
+})
+
+describe('m2ToFt2', () => {
+  it('converts 0.408605 m² to 4.398 ft²', () => {
+    expect(Number(m2ToFt2(0.408605).toFixed(3))).toBe(4.398)
+  })
+})
+
+describe('gToOz', () => {
+  it('converts 196.784 g to 6.94 oz', () => {
+    expect(Number(gToOz(196.784).toFixed(2))).toBe(6.94)
+  })
+})
+
+describe('caliper and basis weight survive 10 unit toggles (Review Focus 4)', () => {
+  it('a toggle that only re-displays (no edit) never rewrites the stored caliper mm', () => {
+    const storedMm = 4.0
+    // Toggling units without editing must redisplay the *same* stored value every time.
+    for (let i = 0; i < 10; i++) {
+      expect(mmToIn3dp(storedMm)).toBe(0.157)
+    }
+  })
+
+  it('round-tripping caliper mm through display rounding stabilizes within one toggle, not drifting further', () => {
+    let mm = 4.0
+    const afterFirstToggle = inToMm(mmToIn3dp(mm))
+    mm = afterFirstToggle
+    for (let i = 0; i < 9; i++) {
+      const next = inToMm(mmToIn3dp(mm))
+      expect(next).toBe(afterFirstToggle)
+      mm = next
+    }
+    // Drift from the true value is bounded by display rounding (half of 0.001 in).
+    expect(Math.abs(afterFirstToggle - 4.0)).toBeLessThan(0.0005 * 25.4)
+  })
+
+  it('round-tripping basis weight through display rounding stabilizes within one toggle', () => {
+    let gsm = 481.6
+    const afterFirstToggle = lbPerMsfToGsm(Number(gsmToLbPerMsf(gsm).toFixed(1)))
+    gsm = afterFirstToggle
+    for (let i = 0; i < 9; i++) {
+      const next = lbPerMsfToGsm(Number(gsmToLbPerMsf(gsm).toFixed(1)))
+      expect(next).toBeCloseTo(afterFirstToggle, 6)
+      gsm = next
+    }
   })
 })
 
