@@ -66,6 +66,13 @@ from palletopt_solver.guillotine import GuillotineTable
 _CD_CACHE_BYTE_LIMIT = 200_000_000
 _MASK_PENALTY = -(10**18)  # pushes masked (y1 >= y2) cells below any real total
 
+# `m` (interior-y count) threshold below which `five_block`'s main loop
+# uses the vectorized per-x1 block path instead of the original per-pair
+# loop (task F-D; derivation in the loop's own comment). 18 is derived
+# from the solver's actual limits (MAX_RASTER_POINTS_PER_AXIS=1,220,
+# BUDGET_CELLS=120,000,000), not just measured — see the loop.
+_M_VECTORIZE_THRESHOLD = 18
+
 
 @dataclass(frozen=True)
 class FiveBlockResult:
@@ -132,6 +139,30 @@ def _cd_cache(
     return G[ix_lc_arr[:, None, None], iy_wc_y1[None, :, :]] + G[ix_arr[:, None, None], iy_wc_y2[None, :, :]]
 
 
+def _best_in_chunk(
+    ab: np.ndarray,
+    cd_block: np.ndarray,
+    span_block: np.ndarray,
+    mask_add: np.ndarray,
+    m: int,
+) -> tuple[int, int, int, int]:
+    """First-occurrence-of-maximum value and its `(x2_local, y1_idx,
+    y2_idx)` within one `(chunk_len, m, m)` block of per-pair totals, in
+    lex order (x2 ascending outer, then row-major `(y1, y2)` inner —
+    `reshape(-1)` preserves exactly that order). `np.argmax` returns the
+    first index on ties, matching the single-pair `argmax` tie-break this
+    replaces.
+    """
+    totals = ab[None, :, :] + cd_block + span_block + mask_add[None, :, :]
+    flat = totals.reshape(-1)
+    idx = int(np.argmax(flat))
+    val = int(flat[idx])
+    per_x2 = m * m
+    x2_local, rem = divmod(idx, per_x2)
+    i1, i2 = divmod(rem, m)
+    return val, x2_local, i1, i2
+
+
 def five_block(
     Lc: int,
     Wc: int,
@@ -184,53 +215,148 @@ def five_block(
     complete = True
     stopped = False
 
-    for x1_pos, x1 in enumerate(x_interior):
-        if stopped:
-            break
+    # Two paths over the (x1, x2) enumeration, chosen once by `m`
+    # (interior-y count): the *vectorized* path batches an entire x1's
+    # remaining x2 range into one `(n_x2, m, m)` numpy block; the
+    # *original per-pair* path (task 12's hoisted/cached loop, unchanged)
+    # does one Python-level iteration per pair. Measured on this Mac,
+    # across `nx` up to the raster-point cap: the vectorized path wins
+    # decisively when `row_cells = m*(m-1)//2` is small enough that the
+    # budget check essentially never trips (task F-A's documented gap —
+    # elongated pallets, `m` down to 1); the per-pair path wins once `m`
+    # is large enough that the per-chunk array work (four `(n_x2, m, m)`
+    # arrays summed + one `argmax`) outweighs its own Python overhead —
+    # which, empirically, is also almost exactly where the budget check
+    # starts bounding the per-pair path's total work anyway, so it stays
+    # fast there regardless.
+    #
+    # `_M_VECTORIZE_THRESHOLD` is derived, not just measured: at the
+    # largest legal `nx` (the raster-point-per-axis cap, 1,220) and the
+    # largest possible per-running-config budget share (`BUDGET_CELLS`,
+    # 120,000,000, when only one upright/footprint is running), the
+    # per-pair path is budget-bounded (cannot run the full O(nx^2)
+    # enumeration) once `row_cells > 120_000_000 // (1220*1219//2)` =
+    # 161, i.e. `m >= 19`. So for `m <= 18` the per-pair path can be
+    # genuinely unbounded at worst-case `nx`; for `m >= 19` it never can
+    # be, independent of how `nx` or the budget share vary. Using 18 as
+    # the cutover means the vectorized path is only used in the regime
+    # where the per-pair path's lack of a bound is actually possible.
+    use_vectorized_pairs = m <= _M_VECTORIZE_THRESHOLD
 
-        ix_x1 = int(ix_arr[x1_pos])
-        ix_lc_x1 = int(ix_lc_arr[x1_pos])
-        ab0 = G0[ix_x1, iy_y2] + G0[ix_lc_x1, iy_y1]
-        ab_opt = (Gopt[ix_x1, iy_y2] + Gopt[ix_lc_x1, iy_y1]) if Gopt is not None else None
+    if use_vectorized_pairs:
+        for x1_pos, x1 in enumerate(x_interior):
+            if stopped:
+                break
 
-        for x2_pos, x2 in enumerate(x_interior):
-            if x2 <= x1:
+            ix_x1 = int(ix_arr[x1_pos])
+            ix_lc_x1 = int(ix_lc_arr[x1_pos])
+            ab0 = G0[ix_x1, iy_y2] + G0[ix_lc_x1, iy_y1]
+            ab_opt = (Gopt[ix_x1, iy_y2] + Gopt[ix_lc_x1, iy_y1]) if Gopt is not None else None
+
+            n_x2 = nx - (x1_pos + 1)
+            if n_x2 <= 0:
                 continue
-            if cells_evaluated + row_cells > budget:
+
+            budget_limited = False
+            if row_cells > 0:
+                max_afford = (budget - cells_evaluated) // row_cells
+                if max_afford <= 0:
+                    complete = False
+                    stopped = True
+                    break
+                if max_afford < n_x2:
+                    n_x2 = max_afford
+                    budget_limited = True
+            elif budget < 0:
                 complete = False
                 stopped = True
                 break
 
+            x2_slice = slice(x1_pos + 1, x1_pos + 1 + n_x2)
+            x2_vals = x_arr[x2_slice]
+            ix_span = _floor_idx(Rx, x2_vals - x1)
+
             if cd0 is not None:
-                cd_row0 = cd0[x2_pos]
-                cd_row_opt = cd_opt[x2_pos] if cd_opt is not None else None
+                cd_row0 = cd0[x2_slice]
+                cd_row_opt = cd_opt[x2_slice] if cd_opt is not None else None
             else:
-                ix_lc_x2 = int(ix_lc_arr[x2_pos])
-                ix_x2 = int(ix_arr[x2_pos])
-                cd_row0 = G0[ix_lc_x2, iy_wc_y1] + G0[ix_x2, iy_wc_y2]
-                cd_row_opt = (Gopt[ix_lc_x2, iy_wc_y1] + Gopt[ix_x2, iy_wc_y2]) if Gopt is not None else None
+                cd_row0 = _cd_cache(G0, ix_arr[x2_slice], ix_lc_arr[x2_slice], iy_wc_y1, iy_wc_y2)
+                cd_row_opt = (
+                    _cd_cache(Gopt, ix_arr[x2_slice], ix_lc_arr[x2_slice], iy_wc_y1, iy_wc_y2)
+                    if Gopt is not None
+                    else None
+                )
 
-            ix_span = int(_floor_idx(Rx, x2 - x1))
-
-            masked_pin = ab0 + cd_row0 + G0[ix_span, iy_span] + mask_add
-            idx = int(np.argmax(masked_pin))
-            val = int(masked_pin.flat[idx])
+            span0 = G0[ix_span[:, None, None], iy_span[None, :, :]]
+            val, x2_local, i1, i2 = _best_in_chunk(ab0, cd_row0, span0, mask_add, m)
             if val > best_pin_total:
-                i1, i2 = divmod(idx, m)
                 best_pin_total = val
-                best_pin_cells = (x1, x2, int(ys[i1]), int(ys[i2]))
+                best_pin_cells = (x1, int(x2_vals[x2_local]), int(ys[i1]), int(ys[i2]))
 
             if Gopt is not None:
                 assert ab_opt is not None and cd_row_opt is not None
-                masked_opt = ab_opt + cd_row_opt + Gopt[ix_span, iy_span] + mask_add
-                idx_opt = int(np.argmax(masked_opt))
-                val_opt = int(masked_opt.flat[idx_opt])
+                span_opt = Gopt[ix_span[:, None, None], iy_span[None, :, :]]
+                val_opt, x2_local_opt, j1, j2 = _best_in_chunk(ab_opt, cd_row_opt, span_opt, mask_add, m)
                 if val_opt > best_opt_total:
-                    j1, j2 = divmod(idx_opt, m)
                     best_opt_total = val_opt
-                    best_opt_cells = (x1, x2, int(ys[j1]), int(ys[j2]))
+                    best_opt_cells = (x1, int(x2_vals[x2_local_opt]), int(ys[j1]), int(ys[j2]))
 
-            cells_evaluated += row_cells
+            cells_evaluated += n_x2 * row_cells
+
+            if budget_limited:
+                complete = False
+                stopped = True
+                break
+    else:
+        for x1_pos, x1 in enumerate(x_interior):
+            if stopped:
+                break
+
+            ix_x1 = int(ix_arr[x1_pos])
+            ix_lc_x1 = int(ix_lc_arr[x1_pos])
+            ab0 = G0[ix_x1, iy_y2] + G0[ix_lc_x1, iy_y1]
+            ab_opt = (Gopt[ix_x1, iy_y2] + Gopt[ix_lc_x1, iy_y1]) if Gopt is not None else None
+
+            for x2_pos, x2 in enumerate(x_interior):
+                if x2 <= x1:
+                    continue
+                if cells_evaluated + row_cells > budget:
+                    complete = False
+                    stopped = True
+                    break
+
+                if cd0 is not None:
+                    cd_row0 = cd0[x2_pos]
+                    cd_row_opt = cd_opt[x2_pos] if cd_opt is not None else None
+                else:
+                    ix_lc_x2 = int(ix_lc_arr[x2_pos])
+                    ix_x2 = int(ix_arr[x2_pos])
+                    cd_row0 = G0[ix_lc_x2, iy_wc_y1] + G0[ix_x2, iy_wc_y2]
+                    cd_row_opt = (
+                        (Gopt[ix_lc_x2, iy_wc_y1] + Gopt[ix_x2, iy_wc_y2]) if Gopt is not None else None
+                    )
+
+                ix_span = int(_floor_idx(Rx, x2 - x1))
+
+                masked_pin = ab0 + cd_row0 + G0[ix_span, iy_span] + mask_add
+                idx = int(np.argmax(masked_pin))
+                val = int(masked_pin.flat[idx])
+                if val > best_pin_total:
+                    i1, i2 = divmod(idx, m)
+                    best_pin_total = val
+                    best_pin_cells = (x1, x2, int(ys[i1]), int(ys[i2]))
+
+                if Gopt is not None:
+                    assert ab_opt is not None and cd_row_opt is not None
+                    masked_opt = ab_opt + cd_row_opt + Gopt[ix_span, iy_span] + mask_add
+                    idx_opt = int(np.argmax(masked_opt))
+                    val_opt = int(masked_opt.flat[idx_opt])
+                    if val_opt > best_opt_total:
+                        j1, j2 = divmod(idx_opt, m)
+                        best_opt_total = val_opt
+                        best_opt_cells = (x1, x2, int(ys[j1]), int(ys[j2]))
+
+                cells_evaluated += row_cells
 
     pinwheel = None
     if best_pin_total > 0 and best_pin_cells is not None:

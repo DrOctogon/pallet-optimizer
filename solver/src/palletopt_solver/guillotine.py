@@ -84,11 +84,16 @@ class GuillotineTable:
 
             # Vertical cuts: vectorized over all j, per spec/ruling (e).
             # Integer comparison (2*Rx[k] <= x) rather than Rx[k] <= x / 2,
-            # per the review's note on float precision.
-            ks = [k for k in range(1, i) if 2 * int(Rx[k]) <= x]
-            if ks:
-                ks_arr = np.array(ks, dtype=np.int64)
-                ms_arr = np.array([floor_index(Rx, x - int(Rx[k])) for k in ks], dtype=np.int64)
+            # per the review's note on float precision. `ks` (candidates)
+            # and the matching `ms_arr` (partners, `floor_index(Rx, x -
+            # Rx[k])`) are both computed with one vectorized `nonzero` /
+            # `searchsorted` each instead of a Python list comprehension
+            # calling `floor_index` once per candidate (task F-A's
+            # documented concern #2; same technique as `CS`/`DS` below).
+            ks_arr = np.nonzero(2 * Rx[1:i] <= x)[0] + 1
+            if ks_arr.size:
+                targets = x - Rx[ks_arr]
+                ms_arr = np.searchsorted(Rx, targets, side="right") - 1
                 cand = G[ks_arr, :] + G[ms_arr, :]  # shape (len(ks), ny)
                 best_idx = cand.argmax(axis=0)  # first max wins, per column
                 best_val = cand[best_idx, np.arange(ny)]
