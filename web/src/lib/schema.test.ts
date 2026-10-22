@@ -54,6 +54,24 @@ describe('inputsSchema', () => {
     tooLong.case.length_mm = 20001
     expect(inputsSchema.safeParse(tooLong).success).toBe(false)
   })
+
+  it('rejects case/pallet dimensions below the 1mm minimum (problem-size limits amendment, §4.3)', () => {
+    const tooSmallCase = starterInputs('imperial', gma)
+    tooSmallCase.case.length_mm = 0.5
+    expect(inputsSchema.safeParse(tooSmallCase).success).toBe(false)
+
+    const tooSmallPallet = starterInputs('imperial', gma)
+    tooSmallPallet.pallet.width_mm = 0.9
+    expect(inputsSchema.safeParse(tooSmallPallet).success).toBe(false)
+  })
+
+  it('accepts case/pallet dimensions exactly at the 1mm minimum', () => {
+    const atMin = starterInputs('imperial', gma)
+    atMin.case.length_mm = 1
+    atMin.case.width_mm = 1
+    atMin.case.height_mm = 1
+    expect(inputsSchema.safeParse(atMin).success).toBe(true)
+  })
 })
 
 describe('solveResultSchema', () => {

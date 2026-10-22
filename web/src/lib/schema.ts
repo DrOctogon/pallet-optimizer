@@ -14,7 +14,7 @@ const limitingFactorEnum = z.enum(['height', 'weight', 'max_layers'])
 const infeasibleReasonEnum = z.enum(['NO_FIT', 'CASE_TOO_TALL', 'LAYER_TOO_HEAVY', 'ALL_HIDDEN_BY_UNDERHANG'])
 const layerLabelEnum = z.enum(['A', 'B'])
 
-const positiveLengthMm = z.number().gt(0).lte(20000)
+const positiveLengthMm = z.number().gte(1).lte(20000)
 
 // --- Inputs (§4.2, §4.3) --------------------------------------------------
 

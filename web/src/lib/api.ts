@@ -17,6 +17,19 @@ export class ApiError extends Error {
   }
 }
 
+/** FastAPI's pydantic validation-error shape: `{detail: [{loc, msg, type}, ...]}`. */
+function firstDetailMessage(body: unknown): string | null {
+  if (body === null || typeof body !== 'object' || !('detail' in body)) return null
+  const detail = (body as Record<string, unknown>).detail
+  if (!Array.isArray(detail) || detail.length === 0) return null
+  const first = detail[0]
+  if (first === null || typeof first !== 'object' || typeof (first as Record<string, unknown>).msg !== 'string') return null
+  const msg = (first as Record<string, unknown>).msg as string
+  // pydantic prefixes custom validator messages with "Value error, "; strip it so the
+  // notice reads as plain prose (Notices renders `Couldn't calculate: {message}`).
+  return msg.replace(/^Value error,\s*/, '')
+}
+
 async function throwIfNotOk(res: Response): Promise<void> {
   if (res.ok) return
   let body: unknown = null
@@ -25,10 +38,13 @@ async function throwIfNotOk(res: Response): Promise<void> {
   } catch {
     body = null
   }
-  const message =
-    body !== null && typeof body === 'object' && 'error' in body && typeof (body as Record<string, unknown>).error === 'string'
-      ? ((body as Record<string, unknown>).error as string)
-      : res.statusText
+  let message = res.statusText
+  if (body !== null && typeof body === 'object' && 'error' in body && typeof (body as Record<string, unknown>).error === 'string') {
+    message = (body as Record<string, unknown>).error as string
+  } else {
+    const detailMessage = firstDetailMessage(body)
+    if (detailMessage !== null) message = detailMessage
+  }
   throw new ApiError(res.status, body, message)
 }
 

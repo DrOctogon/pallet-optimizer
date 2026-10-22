@@ -29,7 +29,7 @@ import './App.css'
 type ShareDecodeError = { message: string; seq: number }
 
 function AppBody() {
-  const { data, isFetching, error } = useSolve()
+  const { data, isFetching, error, isCurrent } = useSolve()
   const inputs = useAppStore((s) => s.inputs)
   const selectedKey = useAppStore((s) => s.selectedKey)
   const selectedSolution = data?.solutions.find((s) => s.solution_key === selectedKey)
@@ -59,11 +59,23 @@ function AppBody() {
 
   const clearShareError = () => setShareDecodeError(null)
 
+  // Results live region (review Important #4): announces "Solving…" while an auto-solve
+  // is in flight, and the arrangement count/no-fit message once a *current* (non-
+  // placeholder) result lands — never for a stale keepPreviousData result shown while a
+  // newer solve is still running, which would repeat a count that no longer applies.
+  const liveMessage = isFetching
+    ? 'Solving…'
+    : isCurrent && data
+      ? data.solutions.length > 0
+        ? `${data.solutions.length} arrangements found`
+        : 'No arrangement fits — see the reasons above.'
+      : ''
+
   return (
     <div className="app-layout">
       <header className="app-topbar">
         <h1 className="app-title">Pallet Optimizer</h1>
-        <TopBar result={data} shareDecodeError={shareDecodeError} onDismissShareError={clearShareError} />
+        <TopBar result={data} isCurrent={isCurrent} shareDecodeError={shareDecodeError} onDismissShareError={clearShareError} />
       </header>
       <aside className="app-left-panel">
         <InputPanel />
@@ -71,10 +83,12 @@ function AppBody() {
       <main className="app-centre">
         <Notices result={data} error={error} />
         {data && <CompareStrip result={data} />}
-        {isFetching && !data && <p>Solving…</p>}
+        <p role="status" aria-live="polite" data-testid="solve-live-region">
+          {liveMessage}
+        </p>
         <Viewer3D solution={selectedSolution} inputs={inputs} />
       </main>
-      <footer className="app-bottom">{data && <SolutionTable result={data} />}</footer>
+      <footer className="app-bottom">{data && <SolutionTable result={data} isCurrent={isCurrent} />}</footer>
     </div>
   )
 }

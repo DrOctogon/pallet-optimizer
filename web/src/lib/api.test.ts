@@ -56,6 +56,34 @@ describe('solveRequest', () => {
     await expect(solveRequest(inputs)).rejects.toBeInstanceOf(ApiError)
     await expect(solveRequest(inputs)).rejects.toMatchObject({ status: 422, body: { error: 'validation_error' } })
   })
+
+  it('uses the first FastAPI detail message (stripped of the pydantic prefix) for a 422 body', async () => {
+    const body = {
+      detail: [
+        {
+          loc: ['body', 'case'],
+          msg: 'Value error, Case is too small for this pallet: about 4,128 cases per layer upright — the limit is 2,500. Use larger case dimensions or a smaller pallet.',
+          type: 'value_error',
+        },
+      ],
+    }
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse({ status: 422, body }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const inputs = starterInputs('imperial', FALLBACK_PALLETS[0]!)
+    await expect(solveRequest(inputs)).rejects.toMatchObject({
+      status: 422,
+      message: 'Case is too small for this pallet: about 4,128 cases per layer upright — the limit is 2,500. Use larger case dimensions or a smaller pallet.',
+    })
+  })
+
+  it('falls back to statusText when a FastAPI detail array has no usable msg', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockResponse({ status: 422, body: { detail: [] } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const inputs = starterInputs('imperial', FALLBACK_PALLETS[0]!)
+    await expect(solveRequest(inputs)).rejects.toMatchObject({ status: 422, message: 'Error' })
+  })
 })
 
 describe('getPallets / createPallet / deletePallet', () => {
