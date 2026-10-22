@@ -12,6 +12,12 @@ type CaseDesignState = {
   view: CaseView
   palletSolutionKey: string | null
   compareKeys: string[]
+  // Scoped copy of `useAppStore`'s `fieldErrors` bookkeeping (concerns follow-up, task
+  // W4): Case Designer's `useNumberField` fields store their local syntax/cross-field
+  // errors here instead, so a Case-mode field error can never flip off slice 1's
+  // `useSolve` `enabled` gate (which only reads `useAppStore.fieldErrors`), and a stray
+  // slice-1 field error likewise can never block Case Designer behaviour.
+  fieldErrors: Record<string, string>
 }
 
 type CaseDesignActions = {
@@ -19,9 +25,11 @@ type CaseDesignActions = {
   patchInputs: (patch: Partial<CaseDesignInputs>) => void
   select: (key: string | null) => void
   setView: (view: CaseView) => void
+  setPalletSolutionKey: (key: string | null) => void
   toggleCompare: (key: string) => void
   loadFromShare: (p: SharePayloadV2) => void
   reset: (unit: UnitSystem) => void
+  setFieldError: (path: string, msg: string | null) => void
 }
 
 export type CaseStoreState = CaseDesignState & CaseDesignActions
@@ -36,6 +44,7 @@ function freshCaseState(unit: UnitSystem): CaseDesignState {
     view: 'case',
     palletSolutionKey: null,
     compareKeys: [],
+    fieldErrors: {},
   }
 }
 
@@ -51,6 +60,8 @@ export const useCaseStore = create<CaseStoreState>()((set, get) => ({
   select: (key) => set({ selectedKey: key }),
 
   setView: (view) => set({ view }),
+
+  setPalletSolutionKey: (key) => set({ palletSolutionKey: key }),
 
   toggleCompare: (key) => {
     const current = get().compareKeys
@@ -69,7 +80,15 @@ export const useCaseStore = create<CaseStoreState>()((set, get) => ({
       view: p.view,
       palletSolutionKey: p.pallet_solution_key,
       compareKeys: [],
+      fieldErrors: {},
     }),
 
   reset: (unit) => set(freshCaseState(unit)),
+
+  setFieldError: (path, msg) => {
+    const next = { ...get().fieldErrors }
+    if (msg === null) delete next[path]
+    else next[path] = msg
+    set({ fieldErrors: next })
+  },
 }))

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { useAppStore } from '../state/store.ts'
+import { useCaseStore } from '../state/caseStore.ts'
 import type { Inputs, UnitSystem } from './schema.ts'
 
 export type NumberFieldController = {
@@ -32,6 +33,15 @@ export interface UseNumberFieldOptions {
   onValid: (value: number | null) => void
   /** Cross-field zod check re-run whenever committed `inputs` changes; never overrides a local syntax error. */
   crossCheck?: (inputs: Inputs) => string | null
+  /**
+   * Which store's `fieldErrors` map this field's local syntax/cross-field error lives in.
+   * Defaults to `'app'` (slice 1 / Pallet mode, `useAppStore`). Case Designer fields pass
+   * `'case'` (`useCaseStore`) so a Case-mode field's transient error state can never flip
+   * off slice 1's `useSolve` `enabled` gate (which only reads `useAppStore.fieldErrors`),
+   * and vice versa (concerns follow-up, task W4). `crossCheck` is a slice-1-only feature
+   * and is never evaluated for `store: 'case'` fields — none currently use it.
+   */
+  store?: 'app' | 'case'
 }
 
 /**
@@ -49,10 +59,17 @@ export interface UseNumberFieldOptions {
  * violation.
  */
 export function useNumberField(opts: UseNumberFieldOptions): NumberFieldController {
-  const { id, canonical, unitSystem, format, parse, allowNull = false, blankValue = null, errorMessage, onValid, crossCheck } = opts
+  const { id, canonical, unitSystem, format, parse, allowNull = false, blankValue = null, errorMessage, onValid, crossCheck, store = 'app' } = opts
   const inputs = useAppStore((s) => s.inputs)
-  const setFieldError = useAppStore((s) => s.setFieldError)
-  const fieldErrors = useAppStore((s) => s.fieldErrors)
+  const setAppFieldError = useAppStore((s) => s.setFieldError)
+  const appFieldErrors = useAppStore((s) => s.fieldErrors)
+  const setCaseFieldError = useCaseStore((s) => s.setFieldError)
+  const caseFieldErrors = useCaseStore((s) => s.fieldErrors)
+  const setFieldError = store === 'case' ? setCaseFieldError : setAppFieldError
+  const fieldErrors = store === 'case' ? caseFieldErrors : appFieldErrors
+  // crossCheck is a slice-1-only feature (it needs slice 1's `Inputs` shape); never run it
+  // for a `store: 'case'` field.
+  const runCrossCheck = store === 'case' ? undefined : crossCheck
 
   const [text, setText] = useState(() => (canonical === null ? '' : format(canonical, unitSystem)))
   const lastCanonicalRef = useRef(canonical)
@@ -75,21 +92,21 @@ export function useNumberField(opts: UseNumberFieldOptions): NumberFieldControll
       // cross-check immediately against the current committed inputs and show
       // whatever is actually true, keeping `lastCrossMsgRef` in sync so the other
       // effect below doesn't skip re-applying an identical cached message.
-      const msg = crossCheck ? crossCheck(inputs) : null
+      const msg = runCrossCheck ? runCrossCheck(inputs) : null
       lastCrossMsgRef.current = msg
       setFieldError(id, msg)
     }
-  }, [canonical, unitSystem, format, id, setFieldError, crossCheck, inputs])
+  }, [canonical, unitSystem, format, id, setFieldError, runCrossCheck, inputs])
 
   useEffect(() => {
-    if (!crossCheck) return
+    if (!runCrossCheck) return
     if (localInvalidRef.current) return
-    const msg = crossCheck(inputs)
+    const msg = runCrossCheck(inputs)
     if (msg !== lastCrossMsgRef.current) {
       lastCrossMsgRef.current = msg
       setFieldError(id, msg)
     }
-  }, [inputs, crossCheck, id, setFieldError])
+  }, [inputs, runCrossCheck, id, setFieldError])
 
   function parseOutcome(raw: string): Outcome {
     const v = parse(raw, unitSystem)
@@ -113,7 +130,7 @@ export function useNumberField(opts: UseNumberFieldOptions): NumberFieldControll
     localInvalidRef.current = false
     lastCanonicalRef.current = outcome.value
     onValid(outcome.value)
-    if (!crossCheck) setFieldError(id, null)
+    if (!runCrossCheck) setFieldError(id, null)
   }
 
   function onBlur() {

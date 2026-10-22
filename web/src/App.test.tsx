@@ -165,3 +165,95 @@ describe('App — mode switch and routing (task W4)', () => {
     expect(document.querySelector('[data-slot="notices"]')).toBeInTheDocument()
   })
 })
+
+/**
+ * Concerns follow-up (task W4, controller ruling a): the "Pallet and constraints"
+ * section's `<PalletPicker/>` must read/write `useCaseStore.inputs.pallet` in Case mode,
+ * never `useAppStore.inputs.pallet` — and the reverse must hold in Pallet mode. Both
+ * stores start with the same default GMA pallet (§4.4/4.5), so a change in one store
+ * that leaves the other at its original value is the only way to tell them apart.
+ */
+describe('App — Case mode "Pallet and constraints" binds to the case store, not useAppStore', () => {
+  it('selecting a different pallet in Case mode updates caseStore and leaves useAppStore untouched', () => {
+    render(<App />)
+    const initialAppPallet = useAppStore.getState().inputs.pallet
+    const initialCasePallet = useCaseStore.getState().inputs.pallet
+    expect(initialCasePallet).toEqual(initialAppPallet) // same starter default (GMA), per caseDefaults.ts
+
+    fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
+    const select = screen.getByTestId('case-pallet-section').querySelector('#pallet-select') as HTMLSelectElement
+    const otherOption = Array.from(select.options).find((o) => o.value !== select.value)!
+    fireEvent.change(select, { target: { value: otherOption.value } })
+
+    expect(useCaseStore.getState().inputs.pallet).not.toEqual(initialCasePallet)
+    expect(useAppStore.getState().inputs.pallet).toEqual(initialAppPallet)
+  })
+
+  it('editing a pallet dimension in Case mode updates caseStore and leaves useAppStore untouched', () => {
+    render(<App />)
+    const initialAppPallet = useAppStore.getState().inputs.pallet
+
+    fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
+    const lengthInput = screen.getByTestId('case-pallet-section').querySelector('#pallet-length') as HTMLInputElement
+    fireEvent.change(lengthInput, { target: { value: '55' } })
+
+    expect(useCaseStore.getState().inputs.pallet.length_mm).not.toBe(initialAppPallet.length_mm)
+    expect(useAppStore.getState().inputs.pallet).toEqual(initialAppPallet)
+  })
+
+  it('editing a pallet dimension in Pallet mode updates useAppStore and leaves caseStore untouched (vice versa)', () => {
+    render(<App />)
+    const initialCasePallet = useCaseStore.getState().inputs.pallet
+
+    const lengthInput = screen.getByTestId('pallet-section').querySelector('#pallet-length') as HTMLInputElement
+    fireEvent.change(lengthInput, { target: { value: '55' } })
+
+    expect(useAppStore.getState().inputs.pallet.length_mm).not.toBe(initialCasePallet.length_mm)
+    expect(useCaseStore.getState().inputs.pallet).toEqual(initialCasePallet)
+  })
+})
+
+/**
+ * Concerns follow-up (task W4, controller ruling b): `useSolve`'s `enabled` gate (§8)
+ * reads only `useAppStore.fieldErrors` to decide whether slice 1 may auto-solve. Before
+ * this fix, every `useNumberField` call — including Case Designer's — stored its local
+ * syntax error in that same map, so a bad value typed into a Case-mode field would wedge
+ * Pallet mode's solve gate off even though the Pallet-mode inputs were untouched and
+ * valid. Each store now keeps its own `fieldErrors`.
+ */
+describe('App — Case-mode field errors do not leak into slice 1\'s fieldErrors bookkeeping', () => {
+  it('a bad value in a Case-mode field sets caseStore.fieldErrors, not useAppStore.fieldErrors', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
+    const input = screen.getByLabelText('Max load height') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'abc' } })
+
+    expect(useCaseStore.getState().fieldErrors['case-constraint-max-height']).toBeTruthy()
+    expect(useAppStore.getState().fieldErrors).toEqual({})
+  })
+
+  it('a bad value in a Pallet-mode field sets useAppStore.fieldErrors, not caseStore.fieldErrors (vice versa)', () => {
+    render(<App />)
+    const input = screen.getByTestId('limits-section').querySelector('#limit-max-height') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'abc' } })
+
+    expect(useAppStore.getState().fieldErrors['limit-max-height']).toBeTruthy()
+    expect(useCaseStore.getState().fieldErrors).toEqual({})
+  })
+
+  it('a stray Case-mode field error does not disable slice 1\'s auto-solve', async () => {
+    vi.mocked(api.solveRequest).mockResolvedValueOnce(makeResult([makeSolution()]))
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
+    const input = screen.getByLabelText('Max load height') as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'abc' } })
+    expect(useCaseStore.getState().fieldErrors['case-constraint-max-height']).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pallet' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('solve-live-region')).toHaveTextContent('1 arrangements found'))
+  })
+})

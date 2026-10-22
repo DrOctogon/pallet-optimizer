@@ -95,6 +95,7 @@ function ProductSection({ unitSystem }: { unitSystem: UnitSystem }) {
 
   const length = useNumberField({
     id: 'case-product-length',
+    store: 'case',
     canonical: product.length_mm,
     unitSystem,
     format: formatInputLength,
@@ -104,6 +105,7 @@ function ProductSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const width = useNumberField({
     id: 'case-product-width',
+    store: 'case',
     canonical: product.width_mm,
     unitSystem,
     format: formatInputLength,
@@ -113,6 +115,7 @@ function ProductSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const height = useNumberField({
     id: 'case-product-height',
+    store: 'case',
     canonical: product.height_mm,
     unitSystem,
     format: formatInputLength,
@@ -122,6 +125,7 @@ function ProductSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const weight = useNumberField({
     id: 'case-product-weight',
+    store: 'case',
     canonical: product.weight_kg,
     unitSystem,
     format: formatInputWeight,
@@ -202,6 +206,7 @@ function CaseSpecSection({ unitSystem }: { unitSystem: UnitSystem }) {
 
   const caliper = useNumberField({
     id: 'case-board-caliper',
+    store: 'case',
     canonical: caseSpec.board.caliper_mm,
     unitSystem,
     format: formatCaliper,
@@ -211,6 +216,7 @@ function CaseSpecSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const grammage = useNumberField({
     id: 'case-board-grammage',
+    store: 'case',
     canonical: caseSpec.board.grammage_gsm,
     unitSystem,
     format: formatGrammage,
@@ -220,6 +226,7 @@ function CaseSpecSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const dividerThickness = useNumberField({
     id: 'case-divider-thickness',
+    store: 'case',
     canonical: caseSpec.dividers.thickness_mm,
     unitSystem,
     format: formatInputLength,
@@ -229,6 +236,7 @@ function CaseSpecSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const dividerGrammage = useNumberField({
     id: 'case-divider-grammage',
+    store: 'case',
     canonical: caseSpec.dividers.grammage_gsm,
     unitSystem,
     format: (v) => String(v),
@@ -328,6 +336,7 @@ function AdvancedSection({ unitSystem }: { unitSystem: UnitSystem }) {
 
   const lengthT = useNumberField({
     id: 'case-allow-length-t',
+    store: 'case',
     canonical: allowances.length_t,
     unitSystem,
     format: (v) => String(v),
@@ -337,6 +346,7 @@ function AdvancedSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const widthT = useNumberField({
     id: 'case-allow-width-t',
+    store: 'case',
     canonical: allowances.width_t,
     unitSystem,
     format: (v) => String(v),
@@ -346,6 +356,7 @@ function AdvancedSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const heightT = useNumberField({
     id: 'case-allow-height-t',
+    store: 'case',
     canonical: allowances.height_t,
     unitSystem,
     format: (v) => String(v),
@@ -355,6 +366,7 @@ function AdvancedSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const joint = useNumberField({
     id: 'case-joint',
+    store: 'case',
     canonical: caseSpec.blank.joint_mm,
     unitSystem,
     format: formatInputLength,
@@ -364,6 +376,7 @@ function AdvancedSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const flapGap = useNumberField({
     id: 'case-flap-gap',
+    store: 'case',
     canonical: caseSpec.blank.flap_gap_mm,
     unitSystem,
     format: formatInputLength,
@@ -469,6 +482,7 @@ function FixedSizingTab({ unitSystem }: { unitSystem: UnitSystem }) {
 
   const length = useNumberField({
     id: 'sizing-fixed-length',
+    store: 'case',
     canonical: dims.length,
     unitSystem,
     format: formatInputLength,
@@ -478,6 +492,7 @@ function FixedSizingTab({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const width = useNumberField({
     id: 'sizing-fixed-width',
+    store: 'case',
     canonical: dims.width,
     unitSystem,
     format: formatInputLength,
@@ -487,6 +502,7 @@ function FixedSizingTab({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const height = useNumberField({
     id: 'sizing-fixed-height',
+    store: 'case',
     canonical: dims.height,
     unitSystem,
     format: formatInputLength,
@@ -630,6 +646,7 @@ function CaseLimitsSection({ unitSystem }: { unitSystem: UnitSystem }) {
 
   const maxInsideLength = useNumberField({
     id: 'case-limit-max-inside-length',
+    store: 'case',
     canonical: limits.max_inside_mm.length,
     unitSystem,
     format: formatInputLength,
@@ -640,6 +657,7 @@ function CaseLimitsSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const maxInsideWidth = useNumberField({
     id: 'case-limit-max-inside-width',
+    store: 'case',
     canonical: limits.max_inside_mm.width,
     unitSystem,
     format: formatInputLength,
@@ -650,6 +668,7 @@ function CaseLimitsSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const maxInsideHeight = useNumberField({
     id: 'case-limit-max-inside-height',
+    store: 'case',
     canonical: limits.max_inside_mm.height,
     unitSystem,
     format: formatInputLength,
@@ -660,6 +679,7 @@ function CaseLimitsSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const maxCaseGross = useNumberField({
     id: 'case-limit-max-gross',
+    store: 'case',
     canonical: limits.max_case_gross_kg,
     unitSystem,
     format: formatInputWeight,
@@ -674,6 +694,7 @@ function CaseLimitsSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const warnCaseGross = useNumberField({
     id: 'case-limit-warn-gross',
+    store: 'case',
     canonical: limits.warn_case_gross_kg,
     unitSystem,
     format: formatInputWeight,
@@ -683,6 +704,7 @@ function CaseLimitsSection({ unitSystem }: { unitSystem: UnitSystem }) {
   })
   const maxAspect = useNumberField({
     id: 'case-limit-max-aspect',
+    store: 'case',
     canonical: limits.max_aspect_ratio,
     unitSystem,
     format: (v) => String(v),
@@ -708,10 +730,12 @@ function CaseLimitsSection({ unitSystem }: { unitSystem: UnitSystem }) {
 
 function CasePalletConstraintsSection({ unitSystem }: { unitSystem: UnitSystem }) {
   const constraints = useCaseStore((s) => s.inputs.constraints)
+  const pallet = useCaseStore((s) => s.inputs.pallet)
   const patchInputs = useCaseStore((s) => s.patchInputs)
 
   const maxHeight = useNumberField({
     id: 'case-constraint-max-height',
+    store: 'case',
     canonical: constraints.max_load_height_mm,
     unitSystem,
     format: formatInputLength,
@@ -721,6 +745,7 @@ function CasePalletConstraintsSection({ unitSystem }: { unitSystem: UnitSystem }
   })
   const maxWeight = useNumberField({
     id: 'case-constraint-max-weight',
+    store: 'case',
     canonical: constraints.max_gross_weight_kg,
     unitSystem,
     format: formatInputWeight,
@@ -730,6 +755,7 @@ function CasePalletConstraintsSection({ unitSystem }: { unitSystem: UnitSystem }
   })
   const overhangLength = useNumberField({
     id: 'case-constraint-overhang-length',
+    store: 'case',
     canonical: constraints.max_overhang_mm.length,
     unitSystem,
     format: formatInputLength,
@@ -741,6 +767,7 @@ function CasePalletConstraintsSection({ unitSystem }: { unitSystem: UnitSystem }
   })
   const overhangWidth = useNumberField({
     id: 'case-constraint-overhang-width',
+    store: 'case',
     canonical: constraints.max_overhang_mm.width,
     unitSystem,
     format: formatInputLength,
@@ -752,6 +779,7 @@ function CasePalletConstraintsSection({ unitSystem }: { unitSystem: UnitSystem }
   })
   const underhangLength = useNumberField({
     id: 'case-constraint-underhang-length',
+    store: 'case',
     canonical: constraints.max_underhang_mm.length,
     unitSystem,
     format: formatInputLength,
@@ -762,6 +790,7 @@ function CasePalletConstraintsSection({ unitSystem }: { unitSystem: UnitSystem }
   })
   const underhangWidth = useNumberField({
     id: 'case-constraint-underhang-width',
+    store: 'case',
     canonical: constraints.max_underhang_mm.width,
     unitSystem,
     format: formatInputLength,
@@ -772,6 +801,7 @@ function CasePalletConstraintsSection({ unitSystem }: { unitSystem: UnitSystem }
   })
   const maxLayers = useNumberField({
     id: 'case-constraint-max-layers',
+    store: 'case',
     canonical: constraints.max_layers,
     unitSystem,
     format: (v) => String(v),
@@ -790,7 +820,7 @@ function CasePalletConstraintsSection({ unitSystem }: { unitSystem: UnitSystem }
   return (
     <fieldset data-testid="case-pallet-section">
       <legend>Pallet and constraints</legend>
-      <PalletPicker />
+      <PalletPicker pallet={pallet} onChange={(next) => patchInputs({ pallet: next })} errorScope="case" />
       <NumField id="case-constraint-max-height" label="Max load height" controller={maxHeight} />
       <NumField id="case-constraint-max-weight" label="Max gross weight" controller={maxWeight} />
       <NumField id="case-constraint-overhang-length" label="Overhang (length)" controller={overhangLength} />
