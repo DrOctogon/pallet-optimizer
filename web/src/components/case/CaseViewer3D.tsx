@@ -14,7 +14,8 @@ import { FAMILY_LABELS } from '../SolutionTable.tsx'
 import { buildCaseScene, outsideBoxBounds, toInstanceMatrices } from '../../three/caseScene.ts'
 import type { CaseScene, CaseSpec, Product } from '../../three/caseScene.ts'
 import { useEdgeGeometry } from '../../three/edges.ts'
-import { CAMERA_FILL_FRACTION, CAMERA_FOV_DEG, fitCameraPosition } from '../../three/cameraFit.ts'
+import { CAMERA_FILL_FRACTION, CAMERA_FOV_DEG } from '../../three/cameraFit.ts'
+import { useFittedCameraPosition } from '../../three/useFittedCameraPosition.ts'
 
 type CaseViewMode = 'case' | 'pallet'
 const VIEW_LABELS: { mode: CaseViewMode; label: string }[] = [
@@ -238,13 +239,12 @@ function ProductMesh({ scene, center }: { scene: CaseScene; center: { x_mm: numb
   )
 }
 
+const CASE_TARGET: [number, number, number] = [0, 0, 0]
+const CASE_OBLIQUE_DIRECTION: [number, number, number] = [1.4, 1.2, 1.8]
+
 /** Real-GPU-only canvas: `hasWebGL()` keeps this out of the jsdom test render tree (same
  * gate as slice 1's `Viewer3D`), so it's exercised by manual/browser verification, not unit
- * tests. `preserveDrawingBuffer` matches `Viewer3D.tsx` for PNG capture parity. Camera
- * position is fitted to the case's outer-box bounding sphere (`fitCameraPosition`,
- * `cameraFit.ts`) along the same oblique direction the old fixed `maxDim`-multiplier
- * position used, so the case fills ~75% of the frame height instead of ~25% (V1 fix round
- * 1, controller finding 1) without changing the viewing angle. */
+ * tests. `preserveDrawingBuffer` matches `Viewer3D.tsx` for PNG capture parity. */
 function CaseCanvas({ scene }: { scene: CaseScene }) {
   const bounds = outsideBoxBounds(scene)
   const center = {
@@ -258,19 +258,34 @@ function CaseCanvas({ scene }: { scene: CaseScene }) {
     (bounds.maxZ - bounds.minZ) / 1000 || 1,
   ]
   const maxDim = Math.max(...spans)
-  const cameraPosition = fitCameraPosition([0, 0, 0], [1.4, 1.2, 1.8], spans, CAMERA_FOV_DEG, CAMERA_FILL_FRACTION)
 
   return (
     <div id="case-viewer3d-canvas" className="viewer3d-canvas-wrap">
       <Canvas gl={{ preserveDrawingBuffer: true }}>
         <ambientLight intensity={0.6} />
         <directionalLight position={[maxDim, maxDim * 2, maxDim]} intensity={0.8} />
-        <PerspectiveCamera makeDefault fov={CAMERA_FOV_DEG} position={cameraPosition} />
-        <OrbitControls target={[0, 0, 0]} makeDefault />
+        <FittedCaseCamera spans={spans} />
         <ProductMesh scene={scene} center={center} />
         <BoxMeshes boxes={scene.walls} center={center} color={WALL_COLOR} opacity={0.25} />
         <BoxMeshes boxes={scene.dividers} center={center} color={DIVIDER_COLOR} opacity={0.85} />
       </Canvas>
     </div>
+  )
+}
+
+/** Camera + controls for `CaseCanvas`, fitted to `spans` so every corner of the case's
+ * outer box projects inside the frustum with margin (`useFittedCameraPosition`,
+ * `cameraFit.ts`'s perspective- and aspect-correct corner fit — V1 fix round 2, controller
+ * finding 1: round 1's vertical-only, orthographic-style fit clipped the bottom corner). A
+ * dedicated child of `<Canvas>` (not computed in `CaseCanvas` itself) because the aspect
+ * ratio comes from `useThree().size`, only available inside the canvas's render tree. */
+function FittedCaseCamera({ spans }: { spans: [number, number, number] }) {
+  const camRef = useRef<THREE.PerspectiveCamera>(null)
+  const initialPosition = useFittedCameraPosition(camRef, CASE_TARGET, CASE_OBLIQUE_DIRECTION, spans, CAMERA_FOV_DEG, CAMERA_FILL_FRACTION)
+  return (
+    <>
+      <PerspectiveCamera makeDefault ref={camRef} fov={CAMERA_FOV_DEG} position={initialPosition} />
+      <OrbitControls target={CASE_TARGET} makeDefault />
+    </>
   )
 }

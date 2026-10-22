@@ -7,7 +7,8 @@ import type { InstancedMesh } from 'three'
 import type { Inputs, Solution } from '../lib/schema.ts'
 import { isOverhanging, toInstances, viewBounds, type ViewBounds } from '../three/instances.ts'
 import { useEdgeGeometry } from '../three/edges.ts'
-import { CAMERA_FILL_FRACTION, CAMERA_FOV_DEG, fitCameraPosition } from '../three/cameraFit.ts'
+import { CAMERA_FILL_FRACTION, CAMERA_FOV_DEG } from '../three/cameraFit.ts'
+import { useFittedCameraPosition } from '../three/useFittedCameraPosition.ts'
 
 type ViewMode = '3D' | 'Top' | 'Front' | 'Side'
 const VIEW_MODES: ViewMode[] = ['3D', 'Top', 'Front', 'Side']
@@ -19,6 +20,11 @@ const OVERHANG_COLOR = new THREE.Color('#e0923a')
 // read as noise/solid block at thousands of cases; finding V1).
 const EDGE_COLOR = new THREE.Color('#2a2420')
 const EDGE_OPACITY = 0.9
+
+/** The oblique viewing direction `CameraRig`'s fitted "On pallet" path has always used
+ * (legacy multiplier `[1.4, 1.2, 1.8]`, V1 fix round 1); hoisted to a stable module
+ * constant so `useFittedCameraPosition`'s dependency array sees a stable identity. */
+const OBLIQUE_DIRECTION: [number, number, number] = [1.4, 1.2, 1.8]
 
 /** `?debug=1` mounts the drei `<Stats />` FPS overlay (§8). */
 function isDebugMode(): boolean {
@@ -98,6 +104,7 @@ function LayerMesh({ matrices, overhangFlags }: LayerMeshProps) {
 function CameraRig({ view, bounds, fitContent }: { view: ViewMode; bounds: ViewBounds; fitContent?: boolean }) {
   const { size } = useThree()
   const camRef = useRef<THREE.OrthographicCamera | null>(null)
+  const fittedCamRef = useRef<THREE.PerspectiveCamera | null>(null)
   const lengthSpan = bounds.maxX - bounds.minX
   const widthSpan = bounds.maxZ - bounds.minZ
   const maxDim = Math.max(lengthSpan, widthSpan, bounds.height) || 1
@@ -105,6 +112,12 @@ function CameraRig({ view, bounds, fitContent }: { view: ViewMode; bounds: ViewB
     () => [(bounds.minX + bounds.maxX) / 2, bounds.height / 2, (bounds.minZ + bounds.maxZ) / 2],
     [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, bounds.height],
   )
+  // Always called (rules of hooks): only the fitted "On pallet" path (`fitContent`, view
+  // '3D') ever attaches `fittedCamRef` to a mounted camera, so this is a no-op otherwise.
+  // `useThree().size` makes the fit re-run on canvas resize (V1 fix round 2, controller
+  // finding 1); it never fights `OrbitControls` because it only re-applies on a real
+  // target/spans/aspect change, not on every unrelated re-render.
+  const fittedInitialPosition = useFittedCameraPosition(fittedCamRef, target, OBLIQUE_DIRECTION, [lengthSpan || 1, bounds.height || 1, widthSpan || 1], CAMERA_FOV_DEG, CAMERA_FILL_FRACTION)
 
   useLayoutEffect(() => {
     camRef.current?.lookAt(target[0], target[1], target[2])
@@ -112,20 +125,26 @@ function CameraRig({ view, bounds, fitContent }: { view: ViewMode; bounds: ViewB
 
   if (view === '3D') {
     // `fitContent` opts into the fitted distance (`cameraFit.ts`, V1 fix round 1 finding
-    // 1); the default (unset — every caller except Case Designer's "On pallet" view, task
-    // W6) keeps the original fixed `maxDim`-multiplier position byte-for-byte, so slice
-    // 1's own Pallet mode (`App.tsx`'s direct `<Viewer3D>` usage) is unaffected.
+    // 1; round 2 made the fit perspective- and aspect-correct); the default (unset — every
+    // caller except Case Designer's "On pallet" view, task W6) keeps the original fixed
+    // `maxDim`-multiplier position byte-for-byte, so slice 1's own Pallet mode (`App.tsx`'s
+    // direct `<Viewer3D>` usage) is unaffected.
+    if (fitContent) {
+      return (
+        <>
+          <PerspectiveCamera makeDefault ref={fittedCamRef} fov={CAMERA_FOV_DEG} position={fittedInitialPosition} />
+          <OrbitControls target={target} makeDefault />
+        </>
+      )
+    }
     const legacyPosition: [number, number, number] = [
       target[0] + maxDim * 1.4,
       target[1] + maxDim * 1.2,
       target[2] + maxDim * 1.8,
     ]
-    const position = fitContent
-      ? fitCameraPosition(target, [1.4, 1.2, 1.8], [lengthSpan || 1, bounds.height || 1, widthSpan || 1], CAMERA_FOV_DEG, CAMERA_FILL_FRACTION)
-      : legacyPosition
     return (
       <>
-        <PerspectiveCamera makeDefault fov={CAMERA_FOV_DEG} position={position} />
+        <PerspectiveCamera makeDefault fov={CAMERA_FOV_DEG} position={legacyPosition} />
         <OrbitControls target={target} makeDefault />
       </>
     )
