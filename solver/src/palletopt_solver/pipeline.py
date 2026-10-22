@@ -13,8 +13,9 @@ from typing import Literal
 from palletopt_solver.basic import column_layout, two_block_layout
 from palletopt_solver.exact import ExactResult, exact_layer
 from palletopt_solver.fiveblock import five_block
-from palletopt_solver.geometry import Layout, Rect
+from palletopt_solver.geometry import Layout, Rect, bbox
 from palletopt_solver.guillotine import GuillotineTable
+from palletopt_solver.limits import container_dims, upright_footprint
 from palletopt_solver.models import (
     Case,
     Family,
@@ -52,17 +53,6 @@ _FAMILY_ORDER: dict[Family, int] = {
 _GUILLOTINE_MAX_POINTS = 60_000
 
 
-def _footprint(case: Case, upright: Upright) -> tuple[int, int, int]:
-    """Upright -> (a, b, h) footprint/vertical mapping (spec §4.2):
-    `H` -> (L, W, H); `W` -> (L, H, W); `L` -> (W, H, L)."""
-    length, width, height = q(case.length_mm), q(case.width_mm), q(case.height_mm)
-    if upright == "H":
-        return length, width, height
-    if upright == "W":
-        return length, height, width
-    return width, height, length  # "L"
-
-
 def _quantized_uprights(case: Case) -> list[tuple[Upright, int, int, int]]:
     """Step 1: quantized uprights in H, W, L order, skipping an upright
     whose `(sorted((a, b)), h)` duplicates an earlier one's."""
@@ -71,7 +61,7 @@ def _quantized_uprights(case: Case) -> list[tuple[Upright, int, int, int]]:
     for upright in _UPRIGHTS:
         if upright not in case.allowed_upright:
             continue
-        a, b, h = _footprint(case, upright)
+        a, b, h = upright_footprint(case.length_mm, case.width_mm, case.height_mm, upright)
         sorted_ab = sorted((a, b))
         key = ((sorted_ab[0], sorted_ab[1]), h)
         if key in seen:
@@ -178,10 +168,7 @@ def _placements(rects: Sequence[Rect]) -> list[Placement]:
 
 
 def _bbox_dims(rects: Sequence[Rect]) -> tuple[int, int]:
-    xmin = min(r[0] for r in rects)
-    ymin = min(r[1] for r in rects)
-    xmax = max(r[0] + r[2] for r in rects)
-    ymax = max(r[1] + r[3] for r in rects)
+    xmin, ymin, xmax, ymax = bbox(rects)
     return xmax - xmin, ymax - ymin
 
 
@@ -379,8 +366,12 @@ def solve(request: Inputs, *, exact_phase: bool = True, budget_cells: int = BUDG
     pallet_mg = qw(request.pallet.weight_kg)
     case_mg = qw(request.case.weight_kg)
 
-    Lc = pallet_L + 2 * q(request.constraints.max_overhang_mm.length)
-    Wc = pallet_W + 2 * q(request.constraints.max_overhang_mm.width)
+    Lc, Wc = container_dims(
+        request.pallet.length_mm,
+        request.pallet.width_mm,
+        request.constraints.max_overhang_mm.length,
+        request.constraints.max_overhang_mm.width,
+    )
     avail_h = q(request.constraints.max_load_height_mm) - pallet_h_um
     avail_mg = qw(request.constraints.max_gross_weight_kg) - pallet_mg
 

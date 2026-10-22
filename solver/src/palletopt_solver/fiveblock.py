@@ -55,7 +55,11 @@ import numpy as np
 
 from palletopt_solver.geometry import Layout, Rect, homogeneous_rects
 from palletopt_solver.guillotine import GuillotineTable
-from palletopt_solver.raster import homogeneous_count  # noqa: F401  (see _g0_matrix)
+
+# `_g0_matrix` below reimplements `raster.homogeneous_count`'s formula
+# vectorized (broadcast over the whole raster grid at once); it can't call
+# the scalar version in a loop without losing the vectorization, so there
+# is nothing to import here — the cross-reference is in prose only.
 
 # ~200 MB: the (nx, m, m) int64 x2-only cache is skipped above this
 # footprint and the per-pair gather is used instead (task 12 brief).
