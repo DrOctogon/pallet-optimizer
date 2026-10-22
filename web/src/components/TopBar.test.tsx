@@ -1,0 +1,277 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { TopBar } from './TopBar.tsx'
+import { useAppStore } from '../state/store.ts'
+import { makeResult, makeSolution } from '../test/factories.ts'
+import * as api from '../lib/api.ts'
+import { ApiError } from '../lib/api.ts'
+import { decodeShare } from '../lib/share.ts'
+
+vi.mock('../lib/api.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/api.ts')>()
+  return {
+    ...actual,
+    createProject: vi.fn(),
+    updateProject: vi.fn(),
+    getProject: vi.fn(),
+    listProjects: vi.fn(),
+    downloadReport: vi.fn(),
+  }
+})
+
+vi.mock('./Viewer3D.tsx', () => ({
+  captureCanvasPng: vi.fn(() => 'data:image/png;base64,AAAA'),
+}))
+
+function fakeProject(overrides?: Partial<api.Project>): api.Project {
+  return {
+    id: 'p1',
+    name: 'Untitled project',
+    unit_system: 'imperial',
+    inputs: useAppStore.getState().inputs,
+    selected_solution_key: null,
+    version: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+beforeEach(() => {
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  vi.mocked(api.createProject).mockReset()
+  vi.mocked(api.updateProject).mockReset()
+  vi.mocked(api.getProject).mockReset()
+  vi.mocked(api.listProjects).mockReset()
+  vi.mocked(api.downloadReport).mockReset()
+  Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: vi.fn().mockResolvedValue(undefined) },
+    configurable: true,
+  })
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe('Save — create then update then 409 conflict', () => {
+  it('creates a project on first save (no project yet)', async () => {
+    const user = userEvent.setup()
+    const created = fakeProject({ id: 'new-1', version: 1 })
+    vi.mocked(api.createProject).mockResolvedValue(created)
+
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.createProject).toHaveBeenCalledTimes(1))
+    expect(api.createProject).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Untitled project', unit_system: 'imperial' }),
+    )
+    await waitFor(() => expect(useAppStore.getState().project).toEqual({ id: 'new-1', name: 'Untitled project', version: 1 }))
+    expect(screen.getByRole('status')).toHaveTextContent('Saved')
+  })
+
+  it('updates an existing project with its version on subsequent saves', async () => {
+    const user = userEvent.setup()
+    const project = fakeProject({ id: 'p1', version: 2 })
+    useAppStore.getState().loadProject(project)
+    const updated = fakeProject({ id: 'p1', version: 3 })
+    vi.mocked(api.updateProject).mockResolvedValue(updated)
+
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.updateProject).toHaveBeenCalledTimes(1))
+    expect(api.updateProject).toHaveBeenCalledWith('p1', expect.objectContaining({ version: 2 }))
+    await waitFor(() => expect(useAppStore.getState().project?.version).toBe(3))
+  })
+
+  it('shows a conflict banner with Reload/Save as copy on a 409', async () => {
+    const user = userEvent.setup()
+    const project = fakeProject({ id: 'p1', version: 2 })
+    useAppStore.getState().loadProject(project)
+    vi.mocked(api.updateProject).mockRejectedValue(new ApiError(409, { error: 'version_conflict', current_version: 5 }, 'conflict'))
+
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('This project was changed in another tab.'))
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save as copy' })).toBeInTheDocument()
+  })
+
+  it('Reload refetches the project via getProject', async () => {
+    const user = userEvent.setup()
+    const project = fakeProject({ id: 'p1', version: 2 })
+    useAppStore.getState().loadProject(project)
+    vi.mocked(api.updateProject).mockRejectedValue(new ApiError(409, { error: 'version_conflict', current_version: 5 }, 'conflict'))
+    const reloaded = fakeProject({ id: 'p1', version: 5, name: 'Reloaded' })
+    vi.mocked(api.getProject).mockResolvedValue(reloaded)
+
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => screen.getByRole('button', { name: 'Reload' }))
+    await user.click(screen.getByRole('button', { name: 'Reload' }))
+
+    await waitFor(() => expect(api.getProject).toHaveBeenCalledWith('p1'))
+    await waitFor(() => expect(useAppStore.getState().project?.version).toBe(5))
+  })
+
+  it('Save as copy creates a new project named "<name> (copy)"', async () => {
+    const user = userEvent.setup()
+    const project = fakeProject({ id: 'p1', version: 2, name: 'My project' })
+    useAppStore.getState().loadProject(project)
+    useAppStore.getState().setProjectName('My project')
+    vi.mocked(api.updateProject).mockRejectedValue(new ApiError(409, { error: 'version_conflict', current_version: 5 }, 'conflict'))
+    const copy = fakeProject({ id: 'p2', version: 1, name: 'My project (copy)' })
+    vi.mocked(api.createProject).mockResolvedValue(copy)
+
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => screen.getByRole('button', { name: 'Save as copy' }))
+    await user.click(screen.getByRole('button', { name: 'Save as copy' }))
+
+    await waitFor(() => expect(api.createProject).toHaveBeenCalledWith(expect.objectContaining({ name: 'My project (copy)' })))
+    await waitFor(() => expect(useAppStore.getState().project?.id).toBe('p2'))
+  })
+
+  it('disables Save in read-only (shared) mode', () => {
+    useAppStore.getState().enterShared({
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs: useAppStore.getState().inputs,
+      sel: null,
+    })
+    render(<TopBar result={makeResult()} />)
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+})
+
+describe('Open', () => {
+  it('lists projects newest first and loads the clicked one', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listProjects).mockResolvedValue([
+      { id: 'old', name: 'Old project', updated_at: '2026-01-01T00:00:00Z' },
+      { id: 'new', name: 'New project', updated_at: '2026-02-01T00:00:00Z' },
+    ])
+    const opened = fakeProject({ id: 'new', name: 'New project', version: 4 })
+    vi.mocked(api.getProject).mockResolvedValue(opened)
+
+    render(<TopBar result={undefined} />)
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(within(dialog).getAllByRole('button')).toHaveLength(3)) // close + 2 projects
+    const buttons = within(dialog).getAllByRole('button', { name: /project$/ })
+    expect(buttons.map((b) => b.textContent)).toEqual(['New project', 'Old project'])
+
+    await user.click(screen.getByRole('button', { name: 'New project' }))
+    await waitFor(() => expect(api.getProject).toHaveBeenCalledWith('new'))
+    await waitFor(() => expect(useAppStore.getState().project?.id).toBe('new'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('closes on Escape', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([])
+    render(<TopBar result={undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+    await screen.findByRole('dialog')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe('Share link', () => {
+  it('copies a URL whose hash decodes back to the current state', async () => {
+    // fireEvent, not userEvent: userEvent.setup() installs its own clipboard
+    // polyfill on click, clobbering the vi.fn() stub set up in beforeEach.
+    useAppStore.getState().select('H|column|column')
+    const result = makeResult([makeSolution()])
+
+    render(<TopBar result={result} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Share link' }))
+
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1))
+    const copiedUrl = vi.mocked(navigator.clipboard.writeText).mock.calls[0]![0] as string
+    const hash = copiedUrl.slice(copiedUrl.indexOf('#'))
+    const decoded = decodeShare(hash)
+    expect(decoded.ok).toBe(true)
+    if (decoded.ok) {
+      expect(decoded.payload.solver_version).toBe(result.solver_version)
+      expect(decoded.payload.unit_system).toBe(useAppStore.getState().unitSystem)
+      expect(decoded.payload.inputs).toEqual(useAppStore.getState().inputs)
+      expect(decoded.payload.sel).toBe('H|column|column')
+    }
+    expect(screen.getByRole('status')).toHaveTextContent('Link copied')
+  })
+
+  it('is disabled with no selected solution', () => {
+    render(<TopBar result={makeResult()} />)
+    expect(screen.getByRole('button', { name: 'Share link' })).toBeDisabled()
+  })
+})
+
+describe('PDF export', () => {
+  it('calls downloadReport with the selected solution key', async () => {
+    const user = userEvent.setup()
+    useAppStore.getState().select('H|column|column')
+    vi.mocked(api.downloadReport).mockResolvedValue(new Blob(['%PDF-'], { type: 'application/pdf' }))
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:fake'), revokeObjectURL: vi.fn() })
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'PDF' }))
+
+    await waitFor(() => expect(api.downloadReport).toHaveBeenCalledTimes(1))
+    expect(api.downloadReport).toHaveBeenCalledWith(expect.objectContaining({ solution_key: 'H|column|column' }))
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    clickSpy.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
+  it('is disabled with no selected solution', () => {
+    render(<TopBar result={makeResult()} />)
+    expect(screen.getByRole('button', { name: 'PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PNG' })).toBeDisabled()
+  })
+})
+
+describe('PNG export', () => {
+  it('downloads the captured canvas data URL as pallet.png', async () => {
+    const user = userEvent.setup()
+    useAppStore.getState().select('H|column|column')
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'PNG' }))
+
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    clickSpy.mockRestore()
+  })
+})
+
+describe('Unit toggle', () => {
+  it('is a segmented control with aria-pressed reflecting the store', async () => {
+    const user = userEvent.setup()
+    render(<TopBar result={undefined} />)
+    expect(screen.getByRole('button', { name: 'Imperial' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Metric' })).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(screen.getByRole('button', { name: 'Metric' }))
+    expect(useAppStore.getState().unitSystem).toBe('metric')
+    expect(screen.getByRole('button', { name: 'Metric' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
+describe('New', () => {
+  it('resets to a fresh project and clears the hash', () => {
+    window.history.replaceState(null, '', '/#s=something')
+    useAppStore.getState().setProjectName('Changed')
+    render(<TopBar result={undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: 'New' }))
+    expect(useAppStore.getState().projectName).toBe('Untitled project')
+    expect(window.location.hash).toBe('')
+  })
+})

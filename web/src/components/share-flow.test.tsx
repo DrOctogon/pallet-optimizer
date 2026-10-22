@@ -1,0 +1,148 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import App from '../App.tsx'
+import { useAppStore } from '../state/store.ts'
+import { encodeShare } from '../lib/share.ts'
+import { makeResult, makeSolution } from '../test/factories.ts'
+import * as api from '../lib/api.ts'
+
+vi.mock('../lib/api.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/api.ts')>()
+  return { ...actual, solveRequest: vi.fn(), createProject: vi.fn() }
+})
+
+beforeEach(() => {
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  vi.mocked(api.solveRequest).mockReset()
+  vi.mocked(api.createProject).mockReset()
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  cleanup()
+  window.location.hash = ''
+  vi.useRealTimers()
+})
+
+describe('Share link fallbacks (§8)', () => {
+  it('a malformed hash shows a banner and falls back to a fresh project', async () => {
+    vi.mocked(api.solveRequest).mockResolvedValue(makeResult())
+    window.location.hash = '#s=not-a-valid-payload'
+
+    render(<App />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent("This share link couldn't be read, so a new project was opened.")
+    const s = useAppStore.getState()
+    expect(s.readOnly).toBe(false)
+    expect(s.shared).toBeNull()
+    expect(s.projectName).toBe('Untitled project')
+  })
+
+  it('a valid hash enters read-only shared mode', () => {
+    const inputs = useAppStore.getState().inputs
+    window.location.hash = encodeShare({
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs,
+      sel: 'H|column|column',
+    })
+
+    render(<App />)
+
+    const s = useAppStore.getState()
+    expect(s.readOnly).toBe(true)
+    expect(s.selectedKey).toBe('H|column|column')
+    expect(screen.getByText('Shared view — Duplicate to edit')).toBeInTheDocument()
+  })
+
+  it('notices a solver_version mismatch once the first result arrives', async () => {
+    const solution = makeSolution({ solution_key: 'H|column|column' })
+    vi.mocked(api.solveRequest).mockResolvedValue(makeResult([solution]))
+    const inputs = useAppStore.getState().inputs
+    window.location.hash = encodeShare({
+      schema_version: 1,
+      solver_version: '0.0.9',
+      unit_system: 'imperial',
+      inputs,
+      sel: 'H|column|column',
+    })
+
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() =>
+      expect(screen.getByText('This link was made with solver v0.0.9; results may differ slightly.')).toBeInTheDocument(),
+    )
+    // the requested sel is still honoured — this is purely a version notice.
+    expect(useAppStore.getState().selectedKey).toBe('H|column|column')
+  })
+
+  it('selects the top solution and notices when the requested sel is no longer available', async () => {
+    const top = makeSolution({ solution_key: 'top-key' })
+    const other = makeSolution({ solution_key: 'other-key' })
+    vi.mocked(api.solveRequest).mockResolvedValue(makeResult([top, other]))
+    const inputs = useAppStore.getState().inputs
+    window.location.hash = encodeShare({
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs,
+      sel: 'gone-key',
+    })
+
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() =>
+      expect(
+        screen.getByText('The shared arrangement is no longer available, so the best arrangement is shown.'),
+      ).toBeInTheDocument(),
+    )
+    expect(useAppStore.getState().selectedKey).toBe('top-key')
+  })
+})
+
+describe('Duplicate (§8)', () => {
+  it('posts the shared inputs as a new project, exits read-only and clears the hash', async () => {
+    vi.useRealTimers()
+    const user = userEvent.setup()
+    const solution = makeSolution({ solution_key: 'H|column|column' })
+    vi.mocked(api.solveRequest).mockResolvedValue(makeResult([solution]))
+    const inputs = useAppStore.getState().inputs
+    window.location.hash = encodeShare({
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs,
+      sel: 'H|column|column',
+    })
+    const created: api.Project = {
+      id: 'dup-1',
+      name: 'Copy of shared view',
+      unit_system: 'imperial',
+      inputs,
+      selected_solution_key: 'H|column|column',
+      version: 1,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    }
+    vi.mocked(api.createProject).mockResolvedValue(created)
+
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Duplicate' }))
+
+    await waitFor(() =>
+      expect(api.createProject).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Copy of shared view', unit_system: 'imperial', inputs }),
+      ),
+    )
+    await waitFor(() => expect(useAppStore.getState().readOnly).toBe(false))
+    expect(useAppStore.getState().shared).toBeNull()
+    expect(useAppStore.getState().project?.id).toBe('dup-1')
+    expect(window.location.hash).toBe('')
+  })
+})

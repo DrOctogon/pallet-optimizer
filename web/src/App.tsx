@@ -1,29 +1,59 @@
+import { useEffect, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+
 import { InputPanel } from './components/InputPanel.tsx'
 import { SolutionTable } from './components/SolutionTable.tsx'
 import { CompareStrip } from './components/CompareStrip.tsx'
 import { Notices } from './components/Notices.tsx'
 import { Viewer3D } from './components/Viewer3D.tsx'
+import { TopBar, defaultPalletForUnit } from './components/TopBar.tsx'
 import { useSolve } from './lib/useSolve.ts'
 import { useAppStore } from './state/store.ts'
+import { decodeShare } from './lib/share.ts'
 import './App.css'
-
-const queryClient = new QueryClient()
 
 /**
  * Centre/bottom area: notices, compare strip and the 3D viewer sit above the solution
  * table, all driven by the one `useSolve` call. The viewer gets the currently selected
  * solution (undefined until the table/store picks one) and the current inputs (§8).
+ *
+ * Startup share-link handling (rule d, §8): read `location.hash` once on mount and again
+ * on every `hashchange` (our own `history.replaceState` calls — New, Duplicate, Share —
+ * never fire that event, so they can't re-trigger this). A valid `#s=…` hash enters
+ * read-only shared mode; a malformed one shows a banner and falls back to a new project;
+ * no hash is the normal startup state and does nothing.
  */
 function AppBody() {
   const { data, isFetching, error } = useSolve()
   const inputs = useAppStore((s) => s.inputs)
   const selectedKey = useAppStore((s) => s.selectedKey)
   const selectedSolution = data?.solutions.find((s) => s.solution_key === selectedKey)
+  const [shareDecodeError, setShareDecodeError] = useState(false)
+
+  useEffect(() => {
+    function handleHash() {
+      const result = decodeShare(window.location.hash)
+      if (result.ok) {
+        setShareDecodeError(false)
+        useAppStore.getState().enterShared(result.payload)
+        return
+      }
+      if (result.error === 'malformed') {
+        setShareDecodeError(true)
+        const u = useAppStore.getState().unitSystem
+        useAppStore.getState().newProject(u, defaultPalletForUnit(u))
+      }
+    }
+    handleHash()
+    window.addEventListener('hashchange', handleHash)
+    return () => window.removeEventListener('hashchange', handleHash)
+  }, [])
+
   return (
     <div className="app-layout">
       <header className="app-topbar">
-        <h1>Pallet Optimizer</h1>
+        <h1 className="app-title">Pallet Optimizer</h1>
+        <TopBar result={data} shareDecodeError={shareDecodeError} />
       </header>
       <aside className="app-left-panel">
         <InputPanel />
@@ -40,6 +70,9 @@ function AppBody() {
 }
 
 function App() {
+  // Created per mount (not module-level) so each `<App />` instance — and each test
+  // render — gets its own cache; the production entry point mounts App exactly once.
+  const [queryClient] = useState(() => new QueryClient())
   return (
     <QueryClientProvider client={queryClient}>
       <AppBody />
