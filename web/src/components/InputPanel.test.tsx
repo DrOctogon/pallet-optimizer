@@ -89,6 +89,49 @@ describe('InputPanel — cross-field validation', () => {
     expect(describedBy).toBeTruthy()
     expect(document.getElementById(describedBy!)).toHaveTextContent(/exceed/i)
   })
+
+  it('keeps the max-load-height cross-field error visible after a unit-system toggle', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    const input = screen.getByLabelText('Max load height') as HTMLInputElement
+    // Starter pallet (GMA) height is 152.4mm (~6in); 5in load height is below it.
+    await user.clear(input)
+    await user.type(input, '5')
+
+    const describedBy = input.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!)).toHaveTextContent(/exceed/i)
+
+    // Toggling units does not change the canonical max_load_height_mm (unit-independent
+    // storage) or the still-active violation — the error must stay visible.
+    act(() => {
+      useAppStore.getState().setUnitSystem('metric')
+    })
+
+    const describedByAfter = input.getAttribute('aria-describedby')
+    expect(describedByAfter).toBeTruthy()
+    expect(document.getElementById(describedByAfter!)).toHaveTextContent(/exceed/i)
+  })
+
+  it('clears the max-load-height cross-field error once the violation is fixed, even after a unit toggle', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    const input = screen.getByLabelText('Max load height') as HTMLInputElement
+    await user.clear(input)
+    await user.type(input, '5')
+    expect(document.getElementById(input.getAttribute('aria-describedby')!)).toHaveTextContent(/exceed/i)
+
+    act(() => {
+      useAppStore.getState().setUnitSystem('metric')
+    })
+    expect(input.getAttribute('aria-describedby')).toBeTruthy()
+
+    await user.clear(input)
+    await user.type(input, '2000')
+
+    expect(input.getAttribute('aria-invalid')).not.toBe('true')
+    expect(input.getAttribute('aria-describedby')).toBeFalsy()
+  })
 })
 
 describe('InputPanel — unit system', () => {

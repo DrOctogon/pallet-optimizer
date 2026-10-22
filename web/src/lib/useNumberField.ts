@@ -36,13 +36,17 @@ export interface UseNumberFieldOptions {
 
 /**
  * Shared text-field controller used by `InputPanel` and `PalletPicker` (§8): tracks raw
- * text, parses on change, reformats only on blur, and resyncs text + clears the field's
- * stored error whenever the canonical value changes from *outside* the field itself
- * (e.g. selecting a different pallet preset, loading a project, or a unit-system
- * toggle). Clearing the error on resync matters: an external canonical value is by
- * definition valid, so a leftover syntax error from the field's previous text must not
- * survive the switch — otherwise it can permanently wedge `useSolve`'s `enabled` gate
- * off even though the committed inputs are valid.
+ * text, parses on change, reformats only on blur, and resyncs text + the field's stored
+ * error whenever the canonical value changes from *outside* the field itself (e.g.
+ * selecting a different pallet preset, loading a project, or a unit-system toggle). On
+ * resync, a leftover local *syntax* error from the field's previous text is always
+ * discarded — the new text is by definition valid, so a stale parse error must not
+ * survive the switch, or it can permanently wedge `useSolve`'s `enabled` gate off even
+ * though the committed inputs are valid. A `crossCheck` field's error is different: the
+ * resync recomputes it against the current committed inputs instead of clearing it,
+ * because a unit-system toggle alone (no canonical change for unit-independent fields
+ * like limit-max-height/limit-max-weight) must not hide a still-active cross-field
+ * violation.
  */
 export function useNumberField(opts: UseNumberFieldOptions): NumberFieldController {
   const { id, canonical, unitSystem, format, parse, allowNull = false, blankValue = null, errorMessage, onValid, crossCheck } = opts
@@ -62,9 +66,20 @@ export function useNumberField(opts: UseNumberFieldOptions): NumberFieldControll
       lastCanonicalRef.current = canonical
       lastUnitRef.current = unitSystem
       localInvalidRef.current = false
-      setFieldError(id, null)
+      // Any external resync (a new canonical value, or a unit-system toggle for a
+      // unit-independent field such as limit-max-height/limit-max-weight) only ever
+      // discards a stale *local parse* error, since the new text is by definition
+      // valid. It must NOT blindly clear a crossCheck field's error: the cross-field
+      // violation this field participates in may still be true after the resync (a
+      // unit toggle changes no canonical mm/kg value at all). Recompute the
+      // cross-check immediately against the current committed inputs and show
+      // whatever is actually true, keeping `lastCrossMsgRef` in sync so the other
+      // effect below doesn't skip re-applying an identical cached message.
+      const msg = crossCheck ? crossCheck(inputs) : null
+      lastCrossMsgRef.current = msg
+      setFieldError(id, msg)
     }
-  }, [canonical, unitSystem, format, id, setFieldError])
+  }, [canonical, unitSystem, format, id, setFieldError, crossCheck, inputs])
 
   useEffect(() => {
     if (!crossCheck) return

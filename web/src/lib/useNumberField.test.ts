@@ -102,4 +102,34 @@ describe('useNumberField', () => {
     act(() => result.current.onBlur())
     expect(result.current.text).toBe('0')
   })
+
+  it('keeps a still-violated crossCheck error visible after a unitSystem-only resync', () => {
+    let violated = true
+    const { rerender } = renderHook(
+      (props: { unitSystem: 'imperial' | 'metric' }) =>
+        useNumberField({
+          id: 'test-cross',
+          canonical: 100,
+          unitSystem: props.unitSystem,
+          format: formatInputLength,
+          parse: parseLength,
+          errorMessage: 'bad',
+          onValid: () => {},
+          crossCheck: () => (violated ? 'still violated' : null),
+        }),
+      { initialProps: { unitSystem: 'imperial' } },
+    )
+
+    expect(useAppStore.getState().fieldErrors['test-cross']).toBe('still violated')
+
+    // Only unitSystem changes; canonical is unit-independent (e.g. limit-max-height
+    // stores mm) so this is exactly the resync path a unit toggle takes for those
+    // fields — the still-active cross-field error must survive it.
+    rerender({ unitSystem: 'metric' })
+    expect(useAppStore.getState().fieldErrors['test-cross']).toBe('still violated')
+
+    violated = false
+    rerender({ unitSystem: 'metric' })
+    expect(useAppStore.getState().fieldErrors['test-cross']).toBeUndefined()
+  })
 })
