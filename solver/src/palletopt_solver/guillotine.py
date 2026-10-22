@@ -57,11 +57,35 @@ class GuillotineTable:
         kind = np.zeros((nx, ny), dtype=np.int8)
         pos = np.zeros((nx, ny), dtype=np.int32)
 
+        # Horizontal candidate/partner indices depend only on Ry, not on the
+        # row i being processed (unlike the row *values*, which do depend on
+        # i). Precompute them once, outside the i loop, instead of rebuilding
+        # the same Python lists nx times (the O(nx . ny^2 . log ny) cost the
+        # review flagged). `CS[j]` holds the valid cut indices c (1 <= c < j,
+        # 2*Ry[c] <= Ry[j], integer comparison per the review's note on float
+        # precision); `DS[j]` holds the matching partner indices
+        # floor_index(Ry, Ry[j] - Ry[c]), computed with a single vectorized
+        # searchsorted instead of one floor_index call per candidate.
+        CS: list[np.ndarray | None] = [None] * ny
+        DS: list[np.ndarray | None] = [None] * ny
+        for j in range(1, ny):
+            yj = int(Ry[j])
+            left = Ry[1:j]
+            cs_arr = np.nonzero(2 * left <= yj)[0] + 1
+            if cs_arr.size == 0:
+                continue
+            targets = yj - Ry[cs_arr]
+            ds_arr = np.searchsorted(Ry, targets, side="right") - 1
+            CS[j] = cs_arr
+            DS[j] = ds_arr
+
         for i in range(1, nx):
             x = int(Rx[i])
 
             # Vertical cuts: vectorized over all j, per spec/ruling (e).
-            ks = [k for k in range(1, i) if Rx[k] <= x / 2]
+            # Integer comparison (2*Rx[k] <= x) rather than Rx[k] <= x / 2,
+            # per the review's note on float precision.
+            ks = [k for k in range(1, i) if 2 * int(Rx[k]) <= x]
             if ks:
                 ks_arr = np.array(ks, dtype=np.int64)
                 ms_arr = np.array([floor_index(Rx, x - int(Rx[k])) for k in ks], dtype=np.int64)
@@ -73,20 +97,22 @@ class GuillotineTable:
                 kind[i, mask] = KIND_VERTICAL
                 pos[i, mask] = ks_arr[best_idx[mask]]
 
-            # Horizontal cuts: within row i, j ascending (plain loop, as
-            # in the spike); only considered after vertical cuts so ties
-            # resolve homogeneous < vertical < horizontal.
+            # Horizontal cuts: within row i, j ascending. The candidate and
+            # partner indices (CS[j]/DS[j]) are precomputed above; only the
+            # gather-and-compare against the row's own (loop-carried) values
+            # happens here. j must stay ascending within the row because
+            # row[j] can depend on row[c] for c < j set earlier in this same
+            # pass (floor_index(Ry, Ry[j]-Ry[c]) < j, see task-5-review.md).
+            # Only considered after vertical cuts so ties resolve
+            # homogeneous < vertical < horizontal.
             row = G[i, :]
             krow = kind[i, :]
             prow = pos[i, :]
             for j in range(1, ny):
-                y = int(Ry[j])
-                cs = [c for c in range(1, j) if Ry[c] <= y / 2]
-                if not cs:
+                cs_arr = CS[j]
+                if cs_arr is None:
                     continue
-                cs_arr = np.array(cs, dtype=np.int64)
-                ds_arr = np.array([floor_index(Ry, y - int(Ry[c])) for c in cs], dtype=np.int64)
-                cand = row[cs_arr] + row[ds_arr]
+                cand = row[cs_arr] + row[DS[j]]
                 best_idx = int(np.argmax(cand))
                 best_val = int(cand[best_idx])
                 if best_val > row[j]:

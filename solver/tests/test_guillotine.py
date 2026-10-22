@@ -48,3 +48,15 @@ def test_large_grid_performance():
     table = GuillotineTable.build(1219, 1016, 101, 76)
     assert table.best() == 160
     assert time.perf_counter() - t0 < 2.0
+
+
+def test_build_speed_pathological():
+    # 320x225 raster grid (72,000 cells) -- the horizontal pass used to
+    # rebuild its candidate/partner index lists from scratch on every (i, j)
+    # pair; vectorizing that (see guillotine.py's CS/DS precompute) brought
+    # this from ~5.6s to well under the 1.0s goal. 1.5s leaves margin.
+    t0 = time.perf_counter()
+    table = GuillotineTable.build(1219, 1016, 61, 41)
+    elapsed = time.perf_counter() - t0
+    assert table.best() == 481
+    assert elapsed < 1.5
