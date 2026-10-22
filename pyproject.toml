@@ -1,0 +1,18 @@
+[tool.uv.workspace]
+members = ["solver", "api"]
+
+[dependency-groups]
+dev = ["pytest>=9.1", "hypothesis>=6.170", "ruff>=0.14", "httpx>=0.28"]
+
+[tool.pytest.ini_options]
+testpaths = ["solver/tests", "api/tests"]
+markers = ["bench: performance benchmarks (run with -m bench)"]
+addopts = "-m 'not bench' --import-mode=importlib"
+
+[tool.ruff]
+line-length = 110
+target-version = "py313"
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

@@ -9,3 +9,5 @@ api/data/
 .ruff_cache/
 playwright-report/
 test-results/
+solver/tests/.hypothesis/
+.hypothesis/
