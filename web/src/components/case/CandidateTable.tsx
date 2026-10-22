@@ -58,13 +58,13 @@ type ColumnDef = {
 
 const COLUMNS: ColumnDef[] = [
   { key: 'rank', label: 'Rank', sortValue: (c) => c.rank, render: (c) => String(c.rank) },
-  { key: 'units_per_case', label: 'Units/case', sortValue: (c) => c.units_per_case, render: (c) => String(c.units_per_case) },
   {
     key: 'units_per_pallet',
     label: 'Units/pallet',
     sortValue: (c) => c.units_per_pallet,
     render: (c) => c.units_per_pallet.toLocaleString('en-US'),
   },
+  { key: 'units_per_case', label: 'Units/case', sortValue: (c) => c.units_per_case, render: (c) => String(c.units_per_case) },
   {
     key: 'arrangement',
     label: 'Arrangement',

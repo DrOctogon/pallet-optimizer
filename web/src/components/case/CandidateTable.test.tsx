@@ -31,6 +31,27 @@ describe('CandidateTable — row rendering', () => {
   })
 })
 
+describe('CandidateTable — column order', () => {
+  it('orders units/pallet before units/case per spec §8', () => {
+    const c = makeCandidate()
+    render(<CandidateTable result={makeCaseResult([c])} />)
+
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    const palletIdx = headers.findIndex((h) => h === 'Units/pallet')
+    const caseIdx = headers.findIndex((h) => h === 'Units/case')
+    expect(palletIdx).toBeGreaterThan(-1)
+    expect(caseIdx).toBeGreaterThan(-1)
+    expect(palletIdx).toBeLessThan(caseIdx)
+
+    const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
+    const cells = within(row).getAllByRole('cell')
+    const palletCellIdx = cells.findIndex((td) => td.dataset.testid === 'cell-units_per_pallet')
+    const caseCellIdx = cells.findIndex((td) => td.dataset.testid === 'cell-units_per_case')
+    expect(palletCellIdx).toBeGreaterThan(-1)
+    expect(palletCellIdx).toBeLessThan(caseCellIdx)
+  })
+})
+
 describe('CandidateTable — badges', () => {
   it('shows the best-trade-off star on the Pareto row and no note when rank 1 has it', () => {
     const c = makeCandidate({ rank: 1, best_tradeoff: true })
