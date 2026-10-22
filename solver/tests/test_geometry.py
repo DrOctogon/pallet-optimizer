@@ -4,6 +4,7 @@ import pytest
 from palletopt_solver.geometry import (
     Layout,
     assert_valid_layout,
+    bbox,
     homogeneous_rects,
     overlap_area,
     rects_overlap,
@@ -76,6 +77,16 @@ def test_layout_bbox_and_normalized():
     layout = Layout("column", ((5, 5, 2, 1), (7, 5, 2, 1)))
     assert layout.normalized() == ((0, 0, 2, 1), (2, 0, 2, 1))
     assert layout.bbox() == (5, 5, 9, 6)
+
+
+def test_bbox_matches_layout_bbox():
+    rects = ((5, 5, 2, 1), (7, 5, 2, 1))
+    assert bbox(rects) == Layout("column", rects).bbox() == (5, 5, 9, 6)
+
+
+def test_bbox_raises_on_empty():
+    with pytest.raises(ValueError):
+        bbox(())
 
 
 def test_layout_normalized_sorts_lexicographically():

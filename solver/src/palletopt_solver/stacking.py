@@ -8,20 +8,12 @@ functions accept and return Python ints.
 from dataclasses import dataclass
 from typing import Sequence
 
-from palletopt_solver.geometry import Rect, rects_overlap
+from palletopt_solver.geometry import Rect, bbox, rects_overlap
 from palletopt_solver.models import Limiting, Transform
 
 # Sentinel for an unbounded `max_layers`: larger than any realistic avail_h
 # or avail_mg / case_mg ratio, so it never spuriously becomes the minimum.
 _UNBOUNDED_LAYERS = 10**18
-
-
-def _bbox(rects: Sequence[Rect]) -> tuple[int, int, int, int]:
-    xmin = min(r[0] for r in rects)
-    ymin = min(r[1] for r in rects)
-    xmax = max(r[0] + r[2] for r in rects)
-    ymax = max(r[1] + r[3] for r in rects)
-    return xmin, ymin, xmax, ymax
 
 
 def center_on_pallet(rects: Sequence[Rect], L: int, W: int) -> tuple[Rect, ...]:
@@ -30,7 +22,7 @@ def center_on_pallet(rects: Sequence[Rect], L: int, W: int) -> tuple[Rect, ...]:
     `offset_x = (L - bbox_L) // 2 - xmin` (likewise y). Result sorted
     lexicographically.
     """
-    xmin, ymin, xmax, ymax = _bbox(rects)
+    xmin, ymin, xmax, ymax = bbox(rects)
     bbox_l = xmax - xmin
     bbox_w = ymax - ymin
     offset_x = (L - bbox_l) // 2 - xmin
@@ -53,7 +45,7 @@ def protrusions(rects: Sequence[Rect], L: int, W: int) -> Protrusion:
     `overhang_* = max(left, right)` (negative means the load sits inside the
     pallet edge on both sides). `underhang_* = max(0, -min(left, right))`.
     """
-    xmin, ymin, xmax, ymax = _bbox(rects)
+    xmin, ymin, xmax, ymax = bbox(rects)
     left = -xmin
     right = xmax - L
     bottom = -ymin
@@ -88,9 +80,7 @@ def layer_count(
         return k, "height"
     if k_w == k:
         return k, "weight"
-    if k_m == k:
-        return k, "max_layers"
-    raise AssertionError("unreachable: k is the min of the three candidates")
+    return k, "max_layers"
 
 
 def transform(rects: Sequence[Rect], kind: Transform) -> tuple[Rect, ...]:
@@ -100,7 +90,7 @@ def transform(rects: Sequence[Rect], kind: Transform) -> tuple[Rect, ...]:
     `mirror_width`: `y' = ymin + ymax - (y + dy)`.
     `rotate_180`: both. Result sorted lexicographically.
     """
-    xmin, ymin, xmax, ymax = _bbox(rects)
+    xmin, ymin, xmax, ymax = bbox(rects)
     flip_x = kind in ("mirror_length", "rotate_180")
     flip_y = kind in ("mirror_width", "rotate_180")
     out = []

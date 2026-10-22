@@ -4,11 +4,21 @@ every family search. All lengths are integer units (micrometres); all
 public functions accept and return Python ints.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from palletopt_solver.models import Family
 
 Rect = tuple[int, int, int, int]  # (x, y, dx, dy)
+
+
+def bbox(rects: Sequence[Rect]) -> tuple[int, int, int, int]:
+    """(xmin, ymin, xmax, ymax) of `rects`. Raises ValueError if empty."""
+    xmin = min(r[0] for r in rects)
+    ymin = min(r[1] for r in rects)
+    xmax = max(r[0] + r[2] for r in rects)
+    ymax = max(r[1] + r[3] for r in rects)
+    return (xmin, ymin, xmax, ymax)
 
 
 @dataclass(frozen=True)
@@ -22,11 +32,7 @@ class Layout:
 
     def bbox(self) -> tuple[int, int, int, int]:
         """(xmin, ymin, xmax, ymax) of all rects."""
-        xmin = min(r[0] for r in self.rects)
-        ymin = min(r[1] for r in self.rects)
-        xmax = max(r[0] + r[2] for r in self.rects)
-        ymax = max(r[1] + r[3] for r in self.rects)
-        return (xmin, ymin, xmax, ymax)
+        return bbox(self.rects)
 
     def normalized(self) -> tuple[Rect, ...]:
         """Translated so bbox min is (0, 0), sorted lexicographically by
