@@ -227,11 +227,13 @@ export function SolutionTable({ result, isCurrent = true }: { result: SolveResul
                   </td>
                 ))}
                 <td data-testid="cell-badges" className="badges-cell">
-                  {badges.map((b) => (
-                    <span key={b} className={b === 'Proven optimal' ? 'badge badge-success' : 'badge badge-neutral'}>
-                      {b}
-                    </span>
-                  ))}
+                  <span className="badges-cell-inner">
+                    {badges.map((b) => (
+                      <span key={b} className={b === 'Proven optimal' ? 'badge badge-success' : 'badge badge-neutral'}>
+                        {b}
+                      </span>
+                    ))}
+                  </span>
                 </td>
               </tr>
             )

@@ -74,6 +74,27 @@ export function TopBar({
 
   const evaluatedSharedRef = useRef<AppState['shared']>(null)
   const openButtonRef = useRef<HTMLButtonElement>(null)
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  /** Transient (role="status") toasts — 'Link copied', 'Saved' — auto-dismiss after
+   * 4s so they don't sit indefinitely next to unrelated later errors (finding D3).
+   * `role="alert"` error banners are untouched: they stay until the user dismisses
+   * them or a new action replaces them. Clears any running timer first so a second
+   * toast within the window restarts the clock instead of stacking timers. */
+  function showToast(message: string) {
+    if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
+    setToast(message)
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 4000)
+  }
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
+    }
+  }, [])
 
   // Evaluated once per shared session, after the first *current* solve result arrives
   // (rule e): solver-version drift and a `sel` that doesn't match any current solution.
@@ -127,6 +148,10 @@ export function TopBar({
     setSharedNotices([])
     setErrorMsg(null)
     setConflict(null)
+    if (toastTimerRef.current !== null) {
+      clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = null
+    }
     setToast(null)
     onDismissShareError?.()
   }
@@ -156,7 +181,7 @@ export function TopBar({
         })
         loadProject(updated)
       }
-      setToast('Saved')
+      showToast('Saved')
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         const body = e.body as { current_version?: number } | null
@@ -199,7 +224,7 @@ export function TopBar({
       sel: selectedKey,
     })
     await navigator.clipboard.writeText(window.location.origin + window.location.pathname + hash)
-    setToast('Link copied')
+    showToast('Link copied')
   }
 
   async function handleDuplicate() {

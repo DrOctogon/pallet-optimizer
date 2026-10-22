@@ -14,7 +14,13 @@
     'left centre'
     'left bottom';
   grid-template-columns: 264px 1fr;
-  grid-template-rows: auto minmax(0, 1fr) minmax(0, 40%);
+  /* Centre row (the 3D viewer's pane) gets a definite floor so the viewer never
+     has to fight the table panel for space (finding D1): below this, the table
+     panel (its own `overflow-y: auto`) absorbs the squeeze instead. 460px covers
+     the centre pane's own chrome (notices/compare-strip/live-region/toolbar/
+     slider — ~110px measured at 1024×768) plus the viewer's own ≥320px floor,
+     verified via DOM measurement at both 1440×900 and 1024×768. */
+  grid-template-rows: auto minmax(460px, 1fr) minmax(0, 40%);
   height: 100vh;
   background: var(--color-bg);
   overflow: hidden;
@@ -67,9 +73,13 @@
 }
 
 /* Solve live region: present for assistive tech at all times, visually a quiet
-   status line rather than a banner — it fires on every debounce, not just once. */
+   status line rather than a banner — it fires on every debounce, not just once.
+   Extra `margin-bottom` (on top of `.app-centre`'s flex `gap`) deliberately
+   separates it from the 3D viewer's view-toggle control below: at the default
+   `gap`-only spacing the toggle's own top border sat close enough beneath this
+   text to read as a stray underline on it (finding D4). */
 [data-testid='solve-live-region'] {
-  margin: 0;
+  margin: 0 var(--space-1) var(--space-2);
   padding: 0 var(--space-1);
   font-size: var(--text-xs);
   color: var(--color-text-tertiary);
@@ -516,10 +526,20 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   text-align: right;
 }
 
+/* `min-height: 0` (not a fixed px floor) is required here: a fixed min-height
+   larger than the actually-available flex space forced this box past its flex
+   container's bottom edge, where `.app-centre`'s own `overflow-y: auto` silently
+   clipped it — the canvas (and its frame's bottom border) never painted, cutting
+   off the pallet (finding D1). `flex: 1 1 auto` + `min-height: 0` on every
+   ancestor between the grid row and the canvas (`.app-centre`, `.viewer3d-wrap`,
+   this element) lets r3f's ResizeObserver see — and size the canvas to — the
+   real visible box instead. The floor that keeps the viewer a sensible size at
+   small viewports lives on the grid row (`.app-layout`'s `grid-template-rows`),
+   not here, so it can never force an overflow this deep in the tree. */
 .viewer3d-canvas-wrap {
   position: relative;
   flex: 1 1 auto;
-  min-height: 460px;
+  min-height: 0;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -534,7 +554,7 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
 
 .viewer3d-empty {
   flex: 1 1 auto;
-  min-height: 460px;
+  min-height: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -790,12 +810,20 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   outline-offset: -2px;
 }
 
-/* Badge pills — this cell alone wraps onto a second line when needed. */
+/* Badge pills: the `<td>` itself stays a true table cell (default `display:
+   table-cell`) so its border-bottom always spans the row's full height, even
+   with zero badges (finding D2 — overriding the td's own display to flex
+   dropped it out of table layout, so an empty badges cell rendered ~20px
+   short of the row's real height and its border stopped short of the last
+   column). The flex/wrap layout lives on `.badges-cell-inner` instead. */
 .badges-cell {
+  white-space: normal !important;
+}
+
+.badges-cell-inner {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  white-space: normal !important;
 }
 
 .badge {

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { TopBar } from './TopBar.tsx'
 import { useAppStore } from '../state/store.ts'
@@ -568,5 +568,77 @@ describe('Shared mode notices — isCurrent gating (regression: stale placeholde
 
     expect(screen.getByText('The shared arrangement is no longer available, so the best arrangement is shown.')).toBeInTheDocument()
     expect(useAppStore.getState().selectedKey).toBe('top-key')
+  })
+})
+
+describe('Toast auto-dismiss (finding D3: role="status" toasts must not persist indefinitely)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('dismisses the toast 4000ms after it appears', async () => {
+    useAppStore.getState().select('H|column|column')
+    render(<TopBar result={makeResult([makeSolution()])} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share link' }))
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('Link copied')
+
+    act(() => {
+      vi.advanceTimersByTime(3999)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('Link copied')
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.queryByText('Link copied')).not.toBeInTheDocument()
+  })
+
+  it('a second toast within the window resets the 4s timer instead of stacking', async () => {
+    const created = fakeProject({ id: 'new-1', version: 1 })
+    vi.mocked(api.createProject).mockResolvedValue(created)
+    useAppStore.getState().select('H|column|column')
+    render(<TopBar result={makeResult([makeSolution()])} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share link' }))
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('Link copied')
+
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('Link copied')
+
+    // A second toast ('Saved') fires before the first one's 4s window elapses.
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('Saved')
+
+    // Without a reset, the original timer would fire here (3000 + 1000 = 4000ms
+    // after the first toast) and wrongly clear the second toast early.
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('Saved')
+
+    // The reset timer (started when 'Saved' appeared) completes its own 4s.
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
   })
 })
