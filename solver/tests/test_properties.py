@@ -69,6 +69,33 @@ def solver_inputs(draw: st.DrawFn) -> Inputs:
     )
 
 
+def _assert_valid_layer(
+    placements: list,
+    oh_l_um: int,
+    oh_w_um: int,
+    pallet_l_um: int,
+    pallet_w_um: int,
+    cases_per_layer: int,
+) -> None:
+    """Shared per-layer check (review finding #1, task-11-review.md): pairwise
+    non-overlap, inside the overhang-extended container (integer
+    micrometres), and placement count matches `cases_per_layer`. Applied to
+    both `layer_a` and `layer_b` so interlock's second layer gets the same
+    overlap coverage as column's single layer.
+    """
+    rects = [(q(p.x_mm), q(p.y_mm), q(p.dx_mm), q(p.dy_mm)) for p in placements]
+
+    for i, r in enumerate(rects):
+        for s in rects[i + 1 :]:
+            assert not rects_overlap(r, s)
+
+    for x, y, dx, dy in rects:
+        assert x >= -oh_l_um and x + dx <= pallet_l_um + oh_l_um
+        assert y >= -oh_w_um and y + dy <= pallet_w_um + oh_w_um
+
+    assert len(rects) == cases_per_layer
+
+
 def _footprint(req: Inputs, upright: str) -> tuple[int, int, int]:
     """Upright -> (a, b, h) in micrometres, computed independently of the
     solver's internal `_footprint` (spec §4.2): H -> (L, W, H); W -> (L, H,
@@ -82,6 +109,10 @@ def _footprint(req: Inputs, upright: str) -> tuple[int, int, int]:
 
 
 @given(req=solver_inputs())
+# suppress_health_check: not in the controller ruling (max_examples=60,
+# deadline=None, derandomize=True) but accepted per task-11-review.md minor
+# finding #2 — strategy construction (building a cross-field-valid Inputs)
+# is itself slow enough to otherwise trip Hypothesis's too_slow health check.
 @settings(max_examples=60, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
 def test_solutions_satisfy_geometry_and_metric_invariants(req: Inputs) -> None:
     result = solve(req)
@@ -94,26 +125,11 @@ def test_solutions_satisfy_geometry_and_metric_invariants(req: Inputs) -> None:
     best_per_upright: dict[str, int] = {}
 
     for sol in result.solutions:
-        rects_a = [(q(p.x_mm), q(p.y_mm), q(p.dx_mm), q(p.dy_mm)) for p in sol.layer_a]
-
-        # Pairwise non-overlap.
-        for i, r in enumerate(rects_a):
-            for s in rects_a[i + 1 :]:
-                assert not rects_overlap(r, s)
-
-        # Inside the overhang-extended container, in integer micrometres.
-        for x, y, dx, dy in rects_a:
-            assert x >= -oh_l_um and x + dx <= pallet_l_um + oh_l_um
-            assert y >= -oh_w_um and y + dy <= pallet_w_um + oh_w_um
-
-        # cases_per_layer matches both layers of a layout.
-        assert sol.cases_per_layer == len(sol.layer_a)
+        # layer_a: pairwise non-overlap, in-bounds, count == cases_per_layer.
+        _assert_valid_layer(sol.layer_a, oh_l_um, oh_w_um, pallet_l_um, pallet_w_um, sol.cases_per_layer)
+        # layer_b (interlock only): same checks — review finding #1.
         if sol.layer_b is not None:
-            assert sol.cases_per_layer == len(sol.layer_b)
-            rects_b = [(q(p.x_mm), q(p.y_mm), q(p.dx_mm), q(p.dy_mm)) for p in sol.layer_b]
-            for x, y, dx, dy in rects_b:
-                assert x >= -oh_l_um and x + dx <= pallet_l_um + oh_l_um
-                assert y >= -oh_w_um and y + dy <= pallet_w_um + oh_w_um
+            _assert_valid_layer(sol.layer_b, oh_l_um, oh_w_um, pallet_l_um, pallet_w_um, sol.cases_per_layer)
 
         assert sol.cases_per_layer <= sol.layer_upper_bound
         assert sol.load_height_mm <= req.constraints.max_load_height_mm
@@ -147,6 +163,7 @@ def test_solutions_satisfy_geometry_and_metric_invariants(req: Inputs) -> None:
 
 
 @given(req=solver_inputs())
+# suppress_health_check: see comment on the first @settings above.
 @settings(max_examples=60, deadline=None, derandomize=True, suppress_health_check=[HealthCheck.too_slow])
 def test_solve_is_deterministic(req: Inputs) -> None:
     a = solve(req).model_dump()
@@ -154,3 +171,33 @@ def test_solve_is_deterministic(req: Inputs) -> None:
     a["meta"].pop("timings_ms")
     b["meta"].pop("timings_ms")
     assert a == b
+
+
+def test_interlock_solutions_satisfy_layer_invariants() -> None:
+    """Deterministic (non-Hypothesis) coverage check for review finding #1's
+    fix: solves the criterion-1 inputs (conftest.make_inputs, task-10-brief.md)
+    with all three uprights allowed, runs `_assert_valid_layer` against
+    layer_a and layer_b of every returned solution, and asserts at least one
+    solution is a genuine interlock (stack_mode == "interlock") so the
+    layer_b branch of the helper is actually exercised here — not just by
+    whichever Hypothesis examples happen to land on interlock.
+
+    test_acceptance.test_criterion3a_interlock already shows these criterion-1
+    inputs produce an "H|two_block|interlock" solution with upright H alone,
+    so allowing H/W/L here is expected to retain at least that one.
+    """
+    req = make_inputs(**{"case.allowed_upright": ["H", "W", "L"]})
+    result = solve(req)
+    assert result.solutions, "expected at least one solution"
+
+    oh_l_um = q(req.constraints.max_overhang_mm.length)
+    oh_w_um = q(req.constraints.max_overhang_mm.width)
+    pallet_l_um = q(req.pallet.length_mm)
+    pallet_w_um = q(req.pallet.width_mm)
+
+    for sol in result.solutions:
+        _assert_valid_layer(sol.layer_a, oh_l_um, oh_w_um, pallet_l_um, pallet_w_um, sol.cases_per_layer)
+        if sol.layer_b is not None:
+            _assert_valid_layer(sol.layer_b, oh_l_um, oh_w_um, pallet_l_um, pallet_w_um, sol.cases_per_layer)
+
+    assert any(sol.stack_mode == "interlock" for sol in result.solutions)
