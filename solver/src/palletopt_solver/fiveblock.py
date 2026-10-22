@@ -83,6 +83,13 @@ def _five_rects(block, Lc: int, Wc: int, x1: int, x2: int, y1: int, y2: int) -> 
     )
 
 
+def _row_total(G: np.ndarray, cols: tuple[int, int, int, int, int], iy: tuple) -> np.ndarray:
+    """Sum of the five block values for one (x1, x2) pair over every (y1, y2) cell."""
+    c_x1, c_lc_x1, c_lc_x2, c_x2, c_span = cols
+    iy_y2, iy_y1, iy_wc_y1, iy_wc_y2, iy_span = iy
+    return G[c_x1, iy_y2] + G[c_lc_x1, iy_y1] + G[c_lc_x2, iy_wc_y1] + G[c_x2, iy_wc_y2] + G[c_span, iy_span]
+
+
 def five_block(
     Lc: int,
     Wc: int,
@@ -111,6 +118,7 @@ def five_block(
     iy_wc_y1 = _floor_idx(Ry, Wc - Y1)
     iy_wc_y2 = _floor_idx(Ry, Wc - Y2)
     iy_span = _floor_idx(Ry, y_span)
+    iy = (iy_y2, iy_y1, iy_wc_y1, iy_wc_y2, iy_span)
 
     G0 = _g0_matrix(Rx, Ry, a, b)
     Gopt = _table_value_matrix(table, Rx, Ry) if table is not None else None
@@ -141,16 +149,8 @@ def five_block(
             ix_x2 = int(_floor_idx(Rx, x2))
             ix_span = int(_floor_idx(Rx, x2 - x1))
 
-            def _row_total(G: np.ndarray) -> np.ndarray:
-                return (
-                    G[ix_x1, iy_y2]
-                    + G[ix_lc_x1, iy_y1]
-                    + G[ix_lc_x2, iy_wc_y1]
-                    + G[ix_x2, iy_wc_y2]
-                    + G[ix_span, iy_span]
-                )
-
-            masked_pin = np.where(mask, _row_total(G0), -1)
+            cols = (ix_x1, ix_lc_x1, ix_lc_x2, ix_x2, ix_span)
+            masked_pin = np.where(mask, _row_total(G0, cols, iy), -1)
             idx = int(np.argmax(masked_pin))
             val = int(masked_pin.flat[idx])
             if val > best_pin_total:
@@ -159,7 +159,7 @@ def five_block(
                 best_pin_cells = (x1, x2, int(ys[i1]), int(ys[i2]))
 
             if Gopt is not None:
-                masked_opt = np.where(mask, _row_total(Gopt), -1)
+                masked_opt = np.where(mask, _row_total(Gopt, cols, iy), -1)
                 idx_opt = int(np.argmax(masked_opt))
                 val_opt = int(masked_opt.flat[idx_opt])
                 if val_opt > best_opt_total:
@@ -180,9 +180,7 @@ def five_block(
     optimized = None
     if table is not None and best_opt_total > 0 and best_opt_cells is not None:
         x1, x2, y1, y2 = best_opt_cells
-        rects = _five_rects(
-            lambda w, h, ox, oy: table.rects(w, h, ox, oy), Lc, Wc, x1, x2, y1, y2
-        )
+        rects = _five_rects(lambda w, h, ox, oy: table.rects(w, h, ox, oy), Lc, Wc, x1, x2, y1, y2)
         optimized = Layout("optimized", tuple(rects))
 
     return FiveBlockResult(pinwheel, optimized, cells_evaluated, complete)

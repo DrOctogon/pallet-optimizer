@@ -9,9 +9,7 @@ from palletopt_solver.raster import raster_points
 
 def run(L, W, a, b, budget=10**12, with_table=True):
     Rx, Ry = raster_points(L, a, b), raster_points(W, a, b)
-    return five_block(
-        L, W, a, b, Rx, Ry, GuillotineTable.build(L, W, a, b) if with_table else None, budget
-    )
+    return five_block(L, W, a, b, Rx, Ry, GuillotineTable.build(L, W, a, b) if with_table else None, budget)
 
 
 def test_classic_pinwheel():

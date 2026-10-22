@@ -5,8 +5,8 @@ bridging ratio. All lengths are integer units (micrometres); all public
 functions accept and return Python ints.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 from palletopt_solver.geometry import Rect, bbox, rects_overlap
 from palletopt_solver.models import Limiting, Transform

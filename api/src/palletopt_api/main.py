@@ -60,8 +60,9 @@ def create_app(db_path: str | os.PathLike | None = None) -> FastAPI:
 
     @app.exception_handler(Exception)
     async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
-        logger.error("Unhandled exception in %s %s\n%s", request.method, request.url.path,
-                     traceback.format_exc())
+        logger.error(
+            "Unhandled exception in %s %s\n%s", request.method, request.url.path, traceback.format_exc()
+        )
         return JSONResponse(status_code=500, content={"error": "internal_error"})
 
     return app

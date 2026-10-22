@@ -9,11 +9,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from conftest import make_inputs  # noqa: E402
-
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-
-from palletopt_solver import Inputs, SolveResult, solve  # noqa: E402
+from palletopt_solver import Inputs, solve  # noqa: E402
 from palletopt_solver.geometry import rects_overlap  # noqa: E402
 from palletopt_solver.units import q  # noqa: E402
 

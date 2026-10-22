@@ -46,9 +46,10 @@ def test_protrusion_overhang():
 
 def test_criterion1_layers():
     # 48x40 GMA in um/mg: h=254_000, avail_h=1_524_000-152_400, case 9_979_032 mg, n=10
-    assert layer_count(
-        254_000, 9_979_032, 10, 1_371_600, qw(997.9032) - qw(21.77243376), None
-    ) == (5, "height")
+    assert layer_count(254_000, 9_979_032, 10, 1_371_600, qw(997.9032) - qw(21.77243376), None) == (
+        5,
+        "height",
+    )
 
 
 def test_weight_exact_multiple():

@@ -1,5 +1,3 @@
-import numpy as np
-
 from palletopt_solver.basic import column_layout, two_block_layout
 from palletopt_solver.geometry import assert_valid_layout
 from palletopt_solver.raster import raster_points
@@ -32,12 +30,7 @@ def test_two_block_layout_48_40_16_12():
 
 
 def test_two_block_layout_returns_none_when_every_cut_is_empty_or_zero():
-    assert (
-        two_block_layout(
-            16, 12, 16, 12, raster_points(16, 16, 12), raster_points(12, 16, 12)
-        )
-        is None
-    )
+    assert two_block_layout(16, 12, 16, 12, raster_points(16, 16, 12), raster_points(12, 16, 12)) is None
 
 
 def test_two_block_layout_rects_are_python_ints():

@@ -32,8 +32,13 @@ def test_preset_names_use_multiplication_sign(client):
 
 
 def test_custom_pallet_crud(client):
-    payload = {"name": "My dock pallet", "length_mm": 1200.0, "width_mm": 800.0,
-               "height_mm": 150.0, "weight_kg": 25.0}
+    payload = {
+        "name": "My dock pallet",
+        "length_mm": 1200.0,
+        "width_mm": 800.0,
+        "height_mm": 150.0,
+        "weight_kg": 25.0,
+    }
     create_resp = client.post("/api/pallets", json=payload)
     assert create_resp.status_code == 201
     created = create_resp.json()
@@ -53,7 +58,6 @@ def test_custom_pallet_crud(client):
 
 
 def test_custom_pallet_422(client):
-    payload = {"name": "Bad pallet", "length_mm": 0, "width_mm": 800.0,
-               "height_mm": 150.0, "weight_kg": 25.0}
+    payload = {"name": "Bad pallet", "length_mm": 0, "width_mm": 800.0, "height_mm": 150.0, "weight_kg": 25.0}
     resp = client.post("/api/pallets", json=payload)
     assert resp.status_code == 422

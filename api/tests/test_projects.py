@@ -100,11 +100,15 @@ def test_project_rejects_schema_version_2(client, valid_inputs):
 
 
 def test_stored_unsupported_schema_500(client, db_path):
-    bad_inputs_json = json.dumps({
-        "schema_version": 2,
-        "mode": "single_sku_case",
-        "case": {}, "pallet": {}, "constraints": {},
-    })
+    bad_inputs_json = json.dumps(
+        {
+            "schema_version": 2,
+            "mode": "single_sku_case",
+            "case": {},
+            "pallet": {},
+            "constraints": {},
+        }
+    )
     project_id = uuid.uuid4().hex
     now = "2024-01-01T00:00:00+00:00"
     conn = sqlite3.connect(db_path)

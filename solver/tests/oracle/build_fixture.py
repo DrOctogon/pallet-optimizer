@@ -59,7 +59,7 @@ def solve_unit_cell_model(L: int, W: int, a: int, b: int, time_limit_s: float):
     # cell_covers[(x, y)] -> list of BoolVars of placements covering that cell
     cell_covers: dict[tuple[int, int], list] = {}
 
-    for (w, h) in orientations:
+    for w, h in orientations:
         if w > L or h > W:
             continue
         for i in range(L - w + 1):
@@ -119,7 +119,7 @@ def main():
     retried_count = 0
 
     print(f"Building pinned instances ({len(PINNED_INSTANCES)})...")
-    for (L, W, a, b, expected_optimum) in PINNED_INSTANCES:
+    for L, W, a, b, expected_optimum in PINNED_INSTANCES:
         status, count = solve_unit_cell_model(L, W, a, b, time_limit_s=32.0)
         if status != cp_model.OPTIMAL:
             raise SystemExit(
@@ -160,7 +160,10 @@ def main():
         instances.append({"L": L, "W": W, "a": a, "b": b, "optimum": count})
         seen_keys.add((L, W, a, b))
         accepted += 1
-        print(f"  attempt {attempt}: ({L},{W},{a},{b}) -> optimum {count} [{accepted}/{TARGET_RANDOM_INSTANCES}]")
+        print(
+            f"  attempt {attempt}: ({L},{W},{a},{b}) -> optimum {count} "
+            f"[{accepted}/{TARGET_RANDOM_INSTANCES}]"
+        )
 
     data = {
         "generator": "unit-cell CP-SAT",

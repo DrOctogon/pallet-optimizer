@@ -19,9 +19,7 @@ def column_layout(Lc: int, Wc: int, a: int, b: int) -> Layout | None:
     return Layout("column", tuple(rects))
 
 
-def two_block_layout(
-    Lc: int, Wc: int, a: int, b: int, Rx: np.ndarray, Ry: np.ndarray
-) -> Layout | None:
+def two_block_layout(Lc: int, Wc: int, a: int, b: int, Rx: np.ndarray, Ry: np.ndarray) -> Layout | None:
     """Family 2: one straight cut at a raster position, each side filled
     homogeneously. Evaluates all interior vertical cuts (`Rx` ascending)
     then all interior horizontal cuts (`Ry` ascending); the best total

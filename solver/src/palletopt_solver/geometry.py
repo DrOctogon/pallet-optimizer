@@ -75,9 +75,7 @@ def assert_valid_layout(rects: list[Rect] | tuple[Rect, ...], Lc: int, Wc: int) 
     n = len(rects)
     for i in range(n):
         for j in range(i + 1, n):
-            assert not rects_overlap(rects[i], rects[j]), (
-                f"rects overlap: {rects[i]} and {rects[j]}"
-            )
+            assert not rects_overlap(rects[i], rects[j]), f"rects overlap: {rects[i]} and {rects[j]}"
 
 
 def homogeneous_rects(x: int, y: int, a: int, b: int, ox: int = 0, oy: int = 0) -> list[Rect]:

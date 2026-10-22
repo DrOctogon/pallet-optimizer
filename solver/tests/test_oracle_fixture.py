@@ -38,10 +38,7 @@ def test_fixture_has_at_least_65_instances():
 
 def test_pinned_instances_present_with_expected_optima():
     data = _load()
-    by_key = {
-        (inst["L"], inst["W"], inst["a"], inst["b"]): inst["optimum"]
-        for inst in data["instances"]
-    }
+    by_key = {(inst["L"], inst["W"], inst["a"], inst["b"]): inst["optimum"] for inst in data["instances"]}
     for key, expected_optimum in PINNED.items():
         assert key in by_key, f"pinned instance {key} missing from fixture"
         assert by_key[key] == expected_optimum, (

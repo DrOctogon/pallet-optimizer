@@ -146,9 +146,7 @@ def exact_layer(
     status_name: Status = "OPTIMAL" if status == cp_model.OPTIMAL else "FEASIBLE"
     rects = tuple(
         sorted(
-            (x, y, dx, dy)
-            for lit, (x, y, dx, dy) in zip(lits, candidates, strict=True)
-            if solver.value(lit)
+            (x, y, dx, dy) for lit, (x, y, dx, dy) in zip(lits, candidates, strict=True) if solver.value(lit)
         )
     )
     return ExactResult(status_name, len(rects), Layout("optimized", rects))

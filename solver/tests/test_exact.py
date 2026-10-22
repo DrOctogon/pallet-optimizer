@@ -20,9 +20,7 @@ def test_closes_gap_with_hint():
     five-block hint biasing the search.
     """
     Rx, Ry = raster_points(42, 9, 4), raster_points(26, 9, 4)
-    hint = five_block(
-        42, 26, 9, 4, Rx, Ry, GuillotineTable.build(42, 26, 9, 4), 10**12
-    ).optimized
+    hint = five_block(42, 26, 9, 4, Rx, Ry, GuillotineTable.build(42, 26, 9, 4), 10**12).optimized
     r = exact_layer(42, 26, 9, 4, Rx, Ry, ub=upper_bound(42, 26, 9, 4), hint=hint)
     assert r.status == "OPTIMAL"
     assert r.count == 30
@@ -74,9 +72,7 @@ def test_ub_caps_objective():
     objective at ub; a hint matching that exact count lets the solver
     prove it near-instantly."""
     Rx, Ry = raster_points(42, 9, 4), raster_points(26, 9, 4)
-    hint = five_block(
-        42, 26, 9, 4, Rx, Ry, GuillotineTable.build(42, 26, 9, 4), 10**12
-    ).optimized
+    hint = five_block(42, 26, 9, 4, Rx, Ry, GuillotineTable.build(42, 26, 9, 4), 10**12).optimized
     r = exact_layer(42, 26, 9, 4, Rx, Ry, ub=29, hint=hint)
     assert r.status == "OPTIMAL"
     assert r.count == 29
@@ -91,9 +87,7 @@ def test_timing_heuristic_already_optimal():
     on the 42x26 case, which drove this amendment)."""
     Rx, Ry = raster_points(1200, 250, 160), raster_points(1000, 250, 160)
     t0 = time.perf_counter()
-    r = exact_layer(
-        1200, 1000, 250, 160, Rx, Ry, ub=upper_bound(1200, 1000, 250, 160), hint=None
-    )
+    r = exact_layer(1200, 1000, 250, 160, Rx, Ry, ub=upper_bound(1200, 1000, 250, 160), hint=None)
     elapsed = time.perf_counter() - t0
     assert r.status == "OPTIMAL"
     assert r.count == 28
