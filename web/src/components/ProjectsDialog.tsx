@@ -71,27 +71,29 @@ export function ProjectsDialog({ onClose, onOpenProject }: ProjectsDialogProps) 
   const sorted = projects ? [...projects].sort((a, b) => b.updated_at.localeCompare(a.updated_at)) : null
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Open project" ref={dialogRef} tabIndex={-1} className="projects-dialog">
-      <div className="projects-dialog-header">
-        <h2>Open project</h2>
-        <button type="button" aria-label="Close" onClick={onClose}>
-          ×
-        </button>
+    <div className="dialog-backdrop">
+      <div role="dialog" aria-modal="true" aria-label="Open project" ref={dialogRef} tabIndex={-1} className="projects-dialog">
+        <div className="projects-dialog-header">
+          <h2>Open project</h2>
+          <button type="button" aria-label="Close" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {!error && sorted === null && <p>Loading…</p>}
+        {sorted && sorted.length === 0 && <p>No projects yet.</p>}
+        {sorted && sorted.length > 0 && (
+          <ul>
+            {sorted.map((p) => (
+              <li key={p.id}>
+                <button type="button" onClick={() => onOpenProject(p.id)}>
+                  {p.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
-      {error && <p role="alert">{error}</p>}
-      {!error && sorted === null && <p>Loading…</p>}
-      {sorted && sorted.length === 0 && <p>No projects yet.</p>}
-      {sorted && sorted.length > 0 && (
-        <ul>
-          {sorted.map((p) => (
-            <li key={p.id}>
-              <button type="button" onClick={() => onOpenProject(p.id)}>
-                {p.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   )
 }

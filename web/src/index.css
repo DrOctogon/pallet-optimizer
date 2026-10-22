@@ -1,8 +1,138 @@
+/*
+ * Design tokens (Operate mode — calm, precise, professional tool UI).
+ * Light theme only: a half-finished dark variant is worse than none, and this
+ * surface's use scene (laptops/desktops, task-focused work) does not call for it.
+ * System font stack only — no external fonts/CDN assets (app runs offline).
+ */
 :root {
-  color-scheme: light dark;
-  font: 18px/145% system-ui, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light;
+
+  /* ---- Color: neutral scale ---- */
+  --color-bg: #f3f4f6; /* page / app background */
+  --color-surface: #ffffff; /* panels, cards, inputs */
+  --color-surface-raised: #ffffff; /* dialogs, popovers */
+  --color-surface-sunken: #f8f9fb; /* table header, well-like regions */
+  --color-border: #dde1e7; /* default hairline */
+  --color-border-strong: #b9c0cb; /* emphasized hairline (focus-adjacent, toggles) */
+  --color-text: #1a2130; /* primary text */
+  --color-text-secondary: #5b6472; /* labels, metadata, dt */
+  --color-text-tertiary: #8991a0; /* placeholders, disabled text */
+  --color-backdrop: rgb(23 28 38 / 48%);
+
+  /* ---- Color: accent (primary actions, selection, current state) ---- */
+  --color-accent: #2f5fd6;
+  --color-accent-hover: #2850b8;
+  --color-accent-active: #203f93;
+  --color-accent-contrast: #ffffff;
+  --color-accent-soft: #e8eefb;
+  --color-accent-soft-border: #c4d3f3;
+
+  /* ---- Color: semantic states ---- */
+  --color-success: #1a7f37;
+  --color-success-soft: #e8f5ea;
+  --color-success-border: #bfe3c6;
+  --color-warning: #8a5a00;
+  --color-warning-soft: #fdf1d9;
+  --color-warning-border: #f0d394;
+  --color-danger: #c22a2a;
+  --color-danger-soft: #fbeaea;
+  --color-danger-border: #f0c2c2;
+  --color-info: #2f5fd6;
+  --color-info-soft: #e8eefb;
+  --color-info-border: #c4d3f3;
+
+  --color-focus-ring: #2f5fd6;
+
+  /* ---- Spacing scale (4px base) ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  /* ---- Radius ---- */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 999px;
+
+  /* ---- Elevation ---- */
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / 7%);
+  --shadow-md: 0 4px 14px rgb(16 24 40 / 11%);
+  --shadow-lg: 0 16px 40px rgb(16 24 40 / 18%);
+
+  /* ---- Type ----
+     Operate mode: one system sans for everything, fixed rem scale (not fluid),
+     tight ~1.125–1.15 ratio — more roles live on this surface than on a brand page,
+     so exaggerated contrast between steps would read as noise. */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, Roboto, Helvetica, Arial, sans-serif;
+  --text-xs: 0.75rem; /* 12px — micro metadata, pill labels */
+  --text-sm: 0.8125rem; /* 13px — dense data, table body */
+  --text-base: 0.875rem; /* 14px — UI body default */
+  --text-md: 1rem; /* 16px — section legends, dialog titles */
+  --text-lg: 1.125rem; /* 18px — app title */
+  --leading-tight: 1.25;
+  --leading-normal: 1.45;
+
+  /* ---- Motion ---- */
+  --transition-fast: 120ms ease;
+  --transition-base: 160ms ease;
+
+  /* Fixed 16px rem baseline (not itself expressed in rem — avoids a circular
+     reference on the root element). All type tokens above are relative to this. */
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
 }
 
 body {
   margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: var(--text-base) / var(--leading-normal) var(--font-sans);
+}
+
+#root {
+  height: 100%;
+}
+
+/* Theme the browser-default surfaces that belong to no design system otherwise. */
+::selection {
+  background: var(--color-accent-soft-border);
+  color: var(--color-text);
+}
+
+/* Single, consistent focus treatment used everywhere via :focus-visible. */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+table {
+  font-variant-numeric: tabular-nums;
 }

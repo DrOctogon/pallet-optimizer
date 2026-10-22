@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { RefObject } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls, OrthographicCamera, PerspectiveCamera, Stats } from '@react-three/drei'
 import * as THREE from 'three'
@@ -176,6 +177,9 @@ type Viewer3DCanvasProps = {
 function Viewer3DCanvas({ solution, inputs, view, setView, visibleLayers, setVisibleLayers }: Viewer3DCanvasProps) {
   const pallet = inputs.pallet
   const caseHeightMm = inputs.case.height_mm
+  // Stats overlay anchors inside the viewer frame (via `parent`), not the page
+  // body, so `?debug=1` never covers the app title (finding V2).
+  const canvasWrapRef = useRef<HTMLDivElement>(null)
 
   const { a, b } = useMemo(
     () => toInstances(solution, pallet, caseHeightMm, visibleLayers),
@@ -228,7 +232,7 @@ function Viewer3DCanvas({ solution, inputs, view, setView, visibleLayers, setVis
           {visibleLayers} / {solution.layers}
         </span>
       </label>
-      <div id="viewer3d" data-instances={totalInstances} className="viewer3d-canvas-wrap">
+      <div id="viewer3d" data-instances={totalInstances} className="viewer3d-canvas-wrap" ref={canvasWrapRef}>
         <Canvas gl={{ preserveDrawingBuffer: true }}>
           <ambientLight intensity={0.6} />
           <directionalLight position={[lengthM, heightM * 2, widthM]} intensity={0.8} />
@@ -239,7 +243,7 @@ function Viewer3DCanvas({ solution, inputs, view, setView, visibleLayers, setVis
           </mesh>
           <LayerMesh matrices={a} overhangFlags={aFlags} />
           <LayerMesh matrices={b} overhangFlags={bFlags} />
-          {debug && <Stats />}
+          {debug && <Stats className="viewer3d-stats" parent={canvasWrapRef as RefObject<HTMLElement>} />}
         </Canvas>
       </div>
     </div>

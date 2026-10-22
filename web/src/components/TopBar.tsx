@@ -275,7 +275,11 @@ export function TopBar({
         </div>
       </div>
 
-      {toast && <p role="status">{toast}</p>}
+      {toast && (
+        <p role="status" className="top-bar-toast">
+          {toast}
+        </p>
+      )}
       {errorMsg && <p role="alert">{errorMsg}</p>}
       {shareDecodeError && <p role="alert">{shareDecodeError.message}</p>}
       {conflict && (
@@ -302,7 +306,7 @@ export function TopBar({
         </div>
       )}
       {sharedNotices.map((n) => (
-        <p key={n} role="status">
+        <p key={n} role="status" className="top-bar-info">
           {n}
         </p>
       ))}
