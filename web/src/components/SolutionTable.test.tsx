@@ -1,9 +1,16 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { SolutionTable } from './SolutionTable.tsx'
+import App from '../App.tsx'
 import { useAppStore } from '../state/store.ts'
 import { makeResult, makeSolution } from '../test/factories.ts'
+import * as api from '../lib/api.ts'
+
+vi.mock('../lib/api.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/api.ts')>()
+  return { ...actual, solveRequest: vi.fn() }
+})
 
 beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState(), true)
@@ -238,5 +245,65 @@ describe('SolutionTable — isCurrent gating (regression: stale placeholder data
 
     rerender(<SolutionTable result={makeResult([a])} isCurrent={true} />)
     expect(useAppStore.getState().selectedKey).toBe('A')
+  })
+})
+
+describe('SolutionTable — real debounce integration (regression: isCurrent true during debounce reopens Critical #2)', () => {
+  // These drive the real `useSolve` hook (via `<App/>`) through an actual 300ms
+  // debounce window, instead of hand-setting `isCurrent` as a prop — the gap the
+  // round-1 fix review found: hand-set-prop tests never exercise the real timing
+  // where `isCurrent` must flip to `false` the instant inputs change.
+  beforeEach(() => {
+    vi.mocked(api.solveRequest).mockReset()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('keeps a loadProject-restored selectedKey (absent from the previous result) across the debounce window and through the placeholder-data render', async () => {
+    const stale = makeSolution({ solution_key: 'stale-a' })
+    vi.mocked(api.solveRequest).mockResolvedValueOnce(makeResult([stale]))
+
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(useAppStore.getState().selectedKey).toBe('stale-a'))
+
+    const restored = makeSolution({ solution_key: 'restored-z' })
+    vi.mocked(api.solveRequest).mockResolvedValueOnce(makeResult([restored]))
+
+    const inputs = useAppStore.getState().inputs
+    act(() => {
+      useAppStore.getState().loadProject({
+        id: 'p1',
+        name: 'Loaded project',
+        unit_system: 'imperial',
+        inputs: { ...inputs, case: { ...inputs.case, weight_kg: inputs.case.weight_kg + 5 } },
+        selected_solution_key: 'restored-z',
+        version: 1,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      })
+    })
+
+    // Right after loadProject, the stale result ('stale-a') is still shown as
+    // keepPreviousData during the debounce window for the new inputs. SolutionTable's
+    // reselect-on-filter effect must not run against it and overwrite the restored
+    // selection with that stale row.
+    expect(useAppStore.getState().selectedKey).toBe('restored-z')
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150)
+    })
+    expect(useAppStore.getState().selectedKey).toBe('restored-z')
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150)
+    })
+    await vi.waitFor(() => expect(api.solveRequest).toHaveBeenCalledTimes(2))
+    expect(useAppStore.getState().selectedKey).toBe('restored-z')
   })
 })

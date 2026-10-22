@@ -50,11 +50,27 @@ export function useSolve(): UseSolveResult {
     staleTime: Infinity,
   })
 
+  // isCurrent must also require the debounce to have settled to *these* raw inputs
+  // (review Critical #1 round 2): `isPlaceholderData` only flips once the query *key*
+  // itself changes 300ms later, so `data !== undefined && !isPlaceholderData` alone
+  // stays true for the entire debounce window after `inputs` changes — the old,
+  // pre-change data is genuinely "current" for the still-active old key, which is not
+  // what callers mean by "current". `settled` closes most of that window, but the
+  // `[inputs]` effect that resets it to `false` runs *after* the render in which
+  // `inputs` changed, so there's one intervening render where `settled` is still
+  // (stale) `true` with the new `inputs` — the `stableKey` equality guards exactly
+  // that render, since `debouncedInputs` hasn't moved yet either.
+  const isCurrent =
+    settled &&
+    query.data !== undefined &&
+    !query.isPlaceholderData &&
+    stableKey(debouncedInputs) === stableKey(inputs)
+
   return {
     data: query.data,
     isFetching: query.isFetching,
     error: (query.error as ApiError | null) ?? null,
     enabled,
-    isCurrent: query.data !== undefined && !query.isPlaceholderData,
+    isCurrent,
   }
 }

@@ -166,3 +166,60 @@ describe('Duplicate (§8)', () => {
     expect(window.location.hash).toBe('')
   })
 })
+
+describe('enterShared mid-session — isCurrent gating (regression: isCurrent true during debounce reopens Critical #1)', () => {
+  it('shows no notice while the shown result is placeholder data, and notices only once the real result (without the requested sel) arrives', async () => {
+    const onscreen = makeSolution({ solution_key: 'onscreen-key' })
+    vi.mocked(api.solveRequest).mockResolvedValueOnce(makeResult([onscreen]))
+
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(useAppStore.getState().selectedKey).toBe('onscreen-key'))
+
+    const afterShare = makeSolution({ solution_key: 'top-after-share' })
+    vi.mocked(api.solveRequest).mockResolvedValueOnce(makeResult([afterShare]))
+
+    const inputs = useAppStore.getState().inputs
+    window.location.hash = encodeShare({
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs: { ...inputs, case: { ...inputs.case, weight_kg: inputs.case.weight_kg + 5 } },
+      sel: 'gone-key',
+    })
+    act(() => {
+      fireEvent(window, new Event('hashchange'))
+    })
+
+    // enterShared sets selectedKey='gone-key' directly; the stale on-screen result
+    // ('onscreen-key') is still shown via keepPreviousData for the full debounce
+    // window. The shared-mode notice effect must not evaluate "sel missing" against
+    // that stale result (isCurrent=false): no notice yet, and no overwrite of the
+    // requested selection.
+    expect(useAppStore.getState().selectedKey).toBe('gone-key')
+    expect(
+      screen.queryByText('The shared arrangement is no longer available, so the best arrangement is shown.'),
+    ).not.toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150)
+    })
+    expect(useAppStore.getState().selectedKey).toBe('gone-key')
+    expect(
+      screen.queryByText('The shared arrangement is no longer available, so the best arrangement is shown.'),
+    ).not.toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150)
+    })
+    await vi.waitFor(() => expect(api.solveRequest).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() =>
+      expect(
+        screen.getByText('The shared arrangement is no longer available, so the best arrangement is shown.'),
+      ).toBeInTheDocument(),
+    )
+    expect(useAppStore.getState().selectedKey).toBe('top-after-share')
+  })
+})

@@ -162,4 +162,59 @@ describe('useSolve', () => {
     })
     await vi.waitFor(() => expect(result.current.isCurrent).toBe(true))
   })
+
+  it('isCurrent is false immediately when inputs change (same render), and stays false until the new result arrives (review round-2 regression: isCurrent during debounce)', async () => {
+    vi.mocked(api.solveRequest).mockResolvedValueOnce(makeResult(undefined, { timings_ms: { total: 1 } }))
+    const observed: boolean[] = []
+    const { result } = renderHook(
+      () => {
+        const r = useSolve()
+        observed.push(r.isCurrent)
+        return r
+      },
+      { wrapper: makeWrapper() },
+    )
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(result.current.isCurrent).toBe(true))
+
+    let resolveSecond!: (v: SolveResult) => void
+    const second = new Promise<SolveResult>((resolve) => {
+      resolveSecond = resolve
+    })
+    vi.mocked(api.solveRequest).mockImplementationOnce(() => second)
+
+    // Clear history so we only inspect renders from the input change onward.
+    observed.length = 0
+    act(() => {
+      useAppStore.getState().setInputs((i) => ({ ...i, case: { ...i.case, weight_kg: 20 } }))
+    })
+
+    // Every render that happened synchronously as a result of the input change
+    // (the store-driven re-render, and the one the `settled`-reset effect causes)
+    // must already report isCurrent=false — never a stale "true" for the old result
+    // under the new inputs, even for the single render before `settled` itself flips.
+    expect(observed.length).toBeGreaterThan(0)
+    expect(observed.every((v) => v === false)).toBe(true)
+    expect(result.current.isCurrent).toBe(false)
+
+    // Stays false through the rest of the debounce window, right up to the new result.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150)
+    })
+    expect(result.current.isCurrent).toBe(false)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150)
+    })
+    await vi.waitFor(() => expect(api.solveRequest).toHaveBeenCalledTimes(2))
+    expect(result.current.isCurrent).toBe(false)
+
+    resolveSecond(makeResult(undefined, { timings_ms: { total: 2 } }))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    await vi.waitFor(() => expect(result.current.isCurrent).toBe(true))
+  })
 })
