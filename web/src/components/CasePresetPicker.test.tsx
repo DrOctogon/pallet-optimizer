@@ -127,6 +127,29 @@ describe('CasePresetPicker', () => {
     expect(await screen.findByText('Widget box (outside)')).toBeInTheDocument()
   })
 
+  it('target="inside": picking an inside-basis US preset fills dims unconverted', async () => {
+    const user = userEvent.setup()
+    const { onApply } = renderPicker({ target: 'inside', currentDims: { length_mm: 1, width_mm: 1, height_mm: 1 } })
+    const select = screen.getByLabelText('Standard case size')
+
+    await user.selectOptions(select, 'us-16x12x12')
+
+    expect(onApply).toHaveBeenCalledWith({ length_mm: 406.4, width_mm: 304.8, height_mm: 304.8 }, null)
+  })
+
+  it('target="inside": picking an outside-basis ISO preset converts length/width down by RSC C, keeps height null', async () => {
+    const user = userEvent.setup()
+    const { onApply } = renderPicker({ target: 'inside', currentDims: { length_mm: 1, width_mm: 1, height_mm: 1 } })
+    const select = screen.getByLabelText('Standard case size')
+
+    await user.selectOptions(select, 'iso-600x400')
+
+    expect(onApply).toHaveBeenCalledWith(
+      { length_mm: 592, width_mm: 392, height_mm: null },
+      'ISO sizes set length and width only; height kept',
+    )
+  })
+
   it('applies a "My cases" inside-basis entry converted with the same RSC C defaults', async () => {
     const myCase: CustomCase = {
       id: 'case-2',

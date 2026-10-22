@@ -8,12 +8,14 @@ import type { UnitSystem } from '../lib/schema.ts'
  * means "a plan-only size was picked — leave the current height as-is". */
 export type CasePresetDims = { length_mm: number; width_mm: number; height_mm: number | null }
 
+type Basis = 'inside' | 'outside'
+
 type Group = 'ISO modular' | 'Common US stock sizes' | 'My cases'
 
 type Option = { key: string; label: string; group: Group; dims: CasePresetDims; note: string | null }
 
 // RSC C flute default allowances (2t, 2t, 4t at a 4mm caliper): §4.3's defaultAllowances('rsc')
-// applied to BOARD_C, used only to *estimate* an outside size from a nominal inside one.
+// applied to BOARD_C, used only to *estimate* the other basis from a nominal one.
 const RSC_C_MM = { length: 8, width: 8, height: 16 }
 const RSC_C_NOTE = 'Outside estimated from the nominal inside size (RSC, C flute); edit to match your box'
 const PLAN_ONLY_NOTE = 'ISO sizes set length and width only; height kept'
@@ -22,10 +24,28 @@ function toOutside(dims: { length: number; width: number; height: number }): Cas
   return { length_mm: dims.length + RSC_C_MM.length, width_mm: dims.width + RSC_C_MM.width, height_mm: dims.height + RSC_C_MM.height }
 }
 
-function standardOptions(target: 'outside'): Option[] {
+function toInside(dims: { length: number; width: number; height: number }): CasePresetDims {
+  return { length_mm: dims.length - RSC_C_MM.length, width_mm: dims.width - RSC_C_MM.width, height_mm: dims.height - RSC_C_MM.height }
+}
+
+/** Converts a known-basis dims triple to `target`'s basis; a no-op when they already match. */
+function convertTo(target: Basis, from: Basis, dims: { length: number; width: number; height: number }): CasePresetDims {
+  if (from === target) return { length_mm: dims.length, width_mm: dims.width, height_mm: dims.height }
+  return from === 'inside' ? toOutside(dims) : toInside(dims)
+}
+
+/** Like `convertTo`, but for a plan-only (height-less) preset: converts length/width only. */
+function convertLengthWidth(target: Basis, from: Basis, length: number, width: number): { length_mm: number; width_mm: number } {
+  if (from === target) return { length_mm: length, width_mm: width }
+  const sign = from === 'inside' ? 1 : -1
+  return { length_mm: length + sign * RSC_C_MM.length, width_mm: width + sign * RSC_C_MM.width }
+}
+
+function standardOptions(target: Basis): Option[] {
   return CASE_PRESETS.map((p) => {
     if (p.height_mm === null) {
-      return { key: p.key, label: p.name, group: 'ISO modular', dims: { length_mm: p.length_mm, width_mm: p.width_mm, height_mm: null }, note: PLAN_ONLY_NOTE }
+      const { length_mm, width_mm } = convertLengthWidth(target, p.basis, p.length_mm, p.width_mm)
+      return { key: p.key, label: p.name, group: 'ISO modular', dims: { length_mm, width_mm, height_mm: null }, note: PLAN_ONLY_NOTE }
     }
     if (p.basis === target) {
       return { key: p.key, label: p.name, group: 'Common US stock sizes', dims: { length_mm: p.length_mm, width_mm: p.width_mm, height_mm: p.height_mm }, note: null }
@@ -34,18 +54,18 @@ function standardOptions(target: 'outside'): Option[] {
       key: p.key,
       label: p.name,
       group: 'Common US stock sizes',
-      dims: toOutside({ length: p.length_mm, width: p.width_mm, height: p.height_mm }),
+      dims: convertTo(target, p.basis, { length: p.length_mm, width: p.width_mm, height: p.height_mm }),
       note: RSC_C_NOTE,
     }
   })
 }
 
-function myCaseOptions(cases: CustomCase[], target: 'outside'): Option[] {
+function myCaseOptions(cases: CustomCase[], target: Basis): Option[] {
   return cases.map((c) => ({
     key: `case-${c.id}`,
     label: `${c.name} (${c.basis})`,
     group: 'My cases',
-    dims: c.basis === target ? { length_mm: c.dims_mm.length, width_mm: c.dims_mm.width, height_mm: c.dims_mm.height } : toOutside(c.dims_mm),
+    dims: c.basis === target ? { length_mm: c.dims_mm.length, width_mm: c.dims_mm.width, height_mm: c.dims_mm.height } : convertTo(target, c.basis, c.dims_mm),
     note: c.basis === target ? null : RSC_C_NOTE,
   }))
 }
@@ -54,13 +74,15 @@ function matchesCurrent(dims: CasePresetDims, current: { length_mm: number; widt
   return dims.length_mm === current.length_mm && dims.width_mm === current.width_mm && (dims.height_mm === null || dims.height_mm === current.height_mm)
 }
 
-/** Standard case-size dropdown (§4.3a, §8): ISO modular, US stock, and "My cases" groups. */
+/** Standard case-size dropdown (§4.3a, §8): ISO modular, US stock, and "My cases" groups.
+ * `target="outside"` is the slice 1 pallet tool's usage; `target="inside"` is the Case
+ * Designer's Fixed sizing (task W4), which lets the user size by either basis. */
 export function CasePresetPicker({
   target,
   onApply,
   currentDims,
 }: {
-  target: 'outside'
+  target: Basis
   onApply: (dims: CasePresetDims, note: string | null) => void
   currentDims: { length_mm: number; width_mm: number; height_mm: number }
   unitSystem: UnitSystem
