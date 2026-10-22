@@ -87,7 +87,11 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   setFamilyFilter: (f) => set({ familyFilter: f }),
 
-  loadProject: (p) =>
+  // `Project.inputs` is `Inputs | CaseDesignInputs` (api.ts, §7 union); a v2 (case-design)
+  // project is routed to `useCaseStore` instead (see `lib/projectDispatch.ts`), so this is a
+  // defensive no-op for that shape rather than a reachable path — same pattern as `enterShared`.
+  loadProject: (p) => {
+    if (p.inputs.mode !== 'single_sku_case') return
     set({
       unitSystem: p.unit_system,
       inputs: p.inputs,
@@ -98,7 +102,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       familyFilter: [],
       readOnly: false,
       shared: null,
-    }),
+    })
+  },
 
   newProject: (u, pallet) => set(freshProjectState(u, pallet)),
 

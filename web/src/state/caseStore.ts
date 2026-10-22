@@ -6,6 +6,19 @@ import type { SharePayloadV2 } from '../lib/share.ts'
 
 export type CaseView = 'case' | 'pallet'
 
+type CaseProjectRef = { id: string; name: string; version: number }
+
+/** The fields a v2 (`case_design`) `api.Project` carries, narrowed for `loadProject` (task
+ * W7, §7); kept structural (not imported from `lib/api.ts`) so this store never depends on
+ * the API client module. */
+export type CaseProjectLike = {
+  id: string
+  name: string
+  version: number
+  inputs: CaseDesignInputs
+  selected_solution_key: string | null
+}
+
 type CaseDesignState = {
   inputs: CaseDesignInputs
   selectedKey: string | null
@@ -18,6 +31,13 @@ type CaseDesignState = {
   // `useSolve` `enabled` gate (which only reads `useAppStore.fieldErrors`), and a stray
   // slice-1 field error likewise can never block Case Designer behaviour.
   fieldErrors: Record<string, string>
+  // Project identity for Save/Open (task W7, §7, mirrors `store.ts`'s `ProjectRef`).
+  project: CaseProjectRef | null
+  projectName: string
+  // Lifted out of `CaseInputPanel`'s local component state (task W7, controller addition):
+  // `CaseNotices`'s "Open Limits" button needs to expand the real Limits disclosure, which
+  // only `caseStore` can reach from outside `CaseInputPanel.tsx`.
+  limitsOpen: boolean
 }
 
 type CaseDesignActions = {
@@ -30,6 +50,9 @@ type CaseDesignActions = {
   loadFromShare: (p: SharePayloadV2) => void
   reset: (unit: UnitSystem) => void
   setFieldError: (path: string, msg: string | null) => void
+  setProjectName: (name: string) => void
+  loadProject: (p: CaseProjectLike) => void
+  setLimitsOpen: (open: boolean) => void
 }
 
 export type CaseStoreState = CaseDesignState & CaseDesignActions
@@ -45,6 +68,9 @@ function freshCaseState(unit: UnitSystem): CaseDesignState {
     palletSolutionKey: null,
     compareKeys: [],
     fieldErrors: {},
+    project: null,
+    projectName: 'Untitled project',
+    limitsOpen: false,
   }
 }
 
@@ -91,4 +117,20 @@ export const useCaseStore = create<CaseStoreState>()((set, get) => ({
     else next[path] = msg
     set({ fieldErrors: next })
   },
+
+  setProjectName: (name) => set({ projectName: name }),
+
+  loadProject: (p) =>
+    set({
+      inputs: p.inputs,
+      project: { id: p.id, name: p.name, version: p.version },
+      projectName: p.name,
+      selectedKey: p.selected_solution_key,
+      compareKeys: [],
+      view: 'case',
+      palletSolutionKey: null,
+      limitsOpen: false,
+    }),
+
+  setLimitsOpen: (open) => set({ limitsOpen: open }),
 }))

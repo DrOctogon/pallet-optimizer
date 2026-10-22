@@ -74,12 +74,34 @@ function UprightCheckboxes({ idPrefix, value, onToggle }: { idPrefix: string; va
 }
 
 /** Accessible disclosure (§8: Advanced and Limits sit collapsed by default). Children are
- * not rendered until expanded, so "collapsed" is a real DOM/testing fact, not just CSS. */
-function Disclosure({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  const [open, setOpen] = useState(false)
+ * not rendered until expanded, so "collapsed" is a real DOM/testing fact, not just CSS.
+ * `open`/`onOpenChange` optionally make it controlled (task W7, controller addition): the
+ * Limits disclosure is driven by `useCaseStore.limitsOpen` so `CaseNotices`'s "Open Limits"
+ * button can expand it from outside this file; omitted, it falls back to local state
+ * (Advanced's usage), unchanged from before. */
+function Disclosure({
+  id,
+  title,
+  children,
+  open: openProp,
+  onOpenChange,
+}: {
+  id: string
+  title: string
+  children: ReactNode
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}) {
+  const [localOpen, setLocalOpen] = useState(false)
+  const controlled = openProp !== undefined
+  const open = controlled ? openProp : localOpen
+  function toggle() {
+    if (controlled) onOpenChange?.(!open)
+    else setLocalOpen((o) => !o)
+  }
   return (
     <div className="disclosure">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={toggle}>
         {title}
       </button>
       {open && <div id={id}>{children}</div>}
@@ -604,13 +626,17 @@ function LibrarySizingTab() {
   )
 }
 
+/**
+ * Sizing tabs (§8): the active tab is derived directly from `inputs.sizing.kind`, not a
+ * separate local state (task W7 fix) — `sizingKind` is the single source of truth, so an
+ * external patch to `sizing.kind` (e.g. `CaseNotices`'s "Switch to Search"/"Fixed" buttons,
+ * wired in `App.tsx`) is reflected immediately instead of leaving the visible tab stale.
+ */
 function SizingSection({ unitSystem, designError }: { unitSystem: UnitSystem; designError: ApiError | null | undefined }) {
   const sizingKind = useCaseStore((s) => s.inputs.sizing.kind)
   const patchInputs = useCaseStore((s) => s.patchInputs)
-  const [tab, setTab] = useState<SizingTab>(sizingKind)
 
   function selectTab(next: SizingTab) {
-    setTab(next)
     if (next === sizingKind) return
     if (next === 'search') patchInputs({ sizing: { kind: 'search', counts: [12] } })
     if (next === 'fixed') patchInputs({ sizing: { kind: 'fixed', basis: 'inside', dims_mm: { length: 100, width: 100, height: 100 } } })
@@ -621,19 +647,19 @@ function SizingSection({ unitSystem, designError }: { unitSystem: UnitSystem; de
     <fieldset data-testid="case-sizing-section">
       <legend>Sizing</legend>
       <div role="tablist" aria-label="Sizing mode">
-        <button type="button" role="tab" aria-selected={tab === 'search'} onClick={() => selectTab('search')}>
+        <button type="button" role="tab" aria-selected={sizingKind === 'search'} onClick={() => selectTab('search')}>
           Search
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'fixed'} onClick={() => selectTab('fixed')}>
+        <button type="button" role="tab" aria-selected={sizingKind === 'fixed'} onClick={() => selectTab('fixed')}>
           Fixed
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'library'} onClick={() => selectTab('library')}>
+        <button type="button" role="tab" aria-selected={sizingKind === 'library'} onClick={() => selectTab('library')}>
           My cases
         </button>
       </div>
-      {tab === 'search' && <SearchSizingTab designError={designError} />}
-      {tab === 'fixed' && <FixedSizingTab unitSystem={unitSystem} />}
-      {tab === 'library' && <LibrarySizingTab />}
+      {sizingKind === 'search' && <SearchSizingTab designError={designError} />}
+      {sizingKind === 'fixed' && <FixedSizingTab unitSystem={unitSystem} />}
+      {sizingKind === 'library' && <LibrarySizingTab />}
     </fieldset>
   )
 }
@@ -843,6 +869,8 @@ function CasePalletConstraintsSection({ unitSystem }: { unitSystem: UnitSystem }
  */
 export function CaseInputPanel({ designError }: { designError?: ApiError | null }) {
   const unitSystem = useAppStore((s) => s.unitSystem)
+  const limitsOpen = useCaseStore((s) => s.limitsOpen)
+  const setLimitsOpen = useCaseStore((s) => s.setLimitsOpen)
   return (
     <div className="input-panel case-input-panel" data-testid="case-input-panel">
       <ProductSection unitSystem={unitSystem} />
@@ -851,7 +879,7 @@ export function CaseInputPanel({ designError }: { designError?: ApiError | null 
         <AdvancedSection unitSystem={unitSystem} />
       </Disclosure>
       <SizingSection unitSystem={unitSystem} designError={designError} />
-      <Disclosure id="case-limits-fields" title="Limits">
+      <Disclosure id="case-limits-fields" title="Limits" open={limitsOpen} onOpenChange={setLimitsOpen}>
         <CaseLimitsSection unitSystem={unitSystem} />
       </Disclosure>
       <CasePalletConstraintsSection unitSystem={unitSystem} />

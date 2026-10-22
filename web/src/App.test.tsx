@@ -4,6 +4,7 @@ import App from './App.tsx'
 import { useAppStore } from './state/store.ts'
 import { useCaseStore } from './state/caseStore.ts'
 import { makeCaseDesignResult, makeResult, makeSolution } from './test/factories.ts'
+import { makeCandidate } from './test/caseFactories.ts'
 import type { SolveResult } from './lib/schema.ts'
 import * as api from './lib/api.ts'
 import * as caseApi from './lib/caseApi.ts'
@@ -156,13 +157,23 @@ describe('App — mode switch and routing (task W4)', () => {
     expect(restoredInput.value).toBe('33')
   })
 
-  it('Case design layout exposes placeholder slots for candidates, viewer and notices', async () => {
+  it('Case design layout renders the real candidate table/notices/viewer (not W4 placeholders)', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
 
-    expect(document.querySelector('[data-slot="candidates"]')).toBeInTheDocument()
-    expect(document.querySelector('[data-slot="viewer"]')).toBeInTheDocument()
-    expect(document.querySelector('[data-slot="notices"]')).toBeInTheDocument()
+    // W5/W6/W7 wiring: CaseViewer3D's empty state, CaseNotices' "nothing ranked" state
+    // (the default starter inputs' search sizing has no mocked candidates), and the
+    // candidate table area (rendered only once a result exists) all replace W4's
+    // `data-slot` placeholders.
+    expect(document.querySelector('[data-slot="candidates"]')).not.toBeInTheDocument()
+    expect(document.querySelector('[data-slot="viewer"]')).not.toBeInTheDocument()
+    expect(document.querySelector('[data-slot="notices"]')).not.toBeInTheDocument()
+    expect(screen.getByText('Select a candidate to see it in 3D.')).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('notice-nothing-ranked')).toBeInTheDocument())
   })
 })
 
@@ -255,5 +266,62 @@ describe('App — Case-mode field errors do not leak into slice 1\'s fieldErrors
       await vi.advanceTimersByTimeAsync(300)
     })
     await vi.waitFor(() => expect(screen.getByTestId('solve-live-region')).toHaveTextContent('1 arrangements found'))
+  })
+})
+
+/**
+ * App wiring — CaseNotices' buttons reach CaseInputPanel's real state (task W7, controller
+ * addition): "Open Limits" expands the Limits disclosure, and "Switch to Search" (from the
+ * empty-library notice) flips the visible Sizing tab back to Search — both via
+ * `useCaseStore`, not a local fallback that can't reach another component's state.
+ */
+describe('App — CaseNotices buttons wire into CaseInputPanel\'s real disclosure/tab state', () => {
+  it('"Open Limits" (nothing-ranked notice) expands the Limits disclosure', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('notice-nothing-ranked')).toBeInTheDocument())
+
+    expect(screen.queryByLabelText('Max case gross weight')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Limits' }))
+
+    expect(screen.getByLabelText('Max case gross weight')).toBeInTheDocument()
+    expect(useCaseStore.getState().limitsOpen).toBe(true)
+  })
+
+  it('"Search" (empty-library notice) switches the visible Sizing tab back to Search', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'My cases' }))
+    await vi.waitFor(() => expect(screen.getByTestId('notice-empty-library')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+
+    expect(useCaseStore.getState().inputs.sizing.kind).toBe('search')
+    expect(screen.getByRole('tab', { name: 'Search' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('sizing-search')).toBeInTheDocument()
+  })
+})
+
+/**
+ * App wiring — the selected candidate feeds `CaseViewer3D` (task W7): once a design
+ * result with candidates lands and one is selected, `CaseViewer3D` receives the real
+ * candidate/product/case spec instead of its "no candidate" empty state.
+ */
+describe('App — CaseViewer3D receives the selected candidate from the design result', () => {
+  it('shows the 3D empty state before any result, then the toolbar once a candidate is selected', async () => {
+    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult({ candidates: [makeCandidate()] }))
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
+
+    expect(screen.getByText('Select a candidate to see it in 3D.')).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('case-viewer3d')).toBeInTheDocument())
+    expect(useCaseStore.getState().selectedKey).toBe('rsc|c|4000|2,2,4|0|408000x158000x216000|12|H')
   })
 })

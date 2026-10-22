@@ -8,6 +8,8 @@ import type { AppState } from '../state/store.ts'
 import type { SolveResult, UnitSystem } from '../lib/schema.ts'
 import { captureCanvasPng } from './Viewer3D.tsx'
 import { ProjectsDialog } from './ProjectsDialog.tsx'
+import { CaseActions } from './case/CaseActions.tsx'
+import { dispatchProjectLoad } from '../lib/projectDispatch.ts'
 
 /** New-project pallet default (rule a): GMA for imperial, EUR-1 for metric, from FALLBACK_PALLETS. */
 export function defaultPalletForUnit(u: UnitSystem): PalletLike {
@@ -15,7 +17,7 @@ export function defaultPalletForUnit(u: UnitSystem): PalletLike {
 }
 
 /** Clears the `#s=…` share hash without a `hashchange` event (replaceState doesn't fire one). */
-function clearHash() {
+export function clearHash() {
   window.history.replaceState(null, '', window.location.pathname + window.location.search)
 }
 
@@ -32,26 +34,40 @@ type ConflictState = { currentVersion: number | undefined }
 
 type ShareDecodeError = { message: string; seq: number }
 
+type TopBarProps = {
+  result: SolveResult | undefined
+  isCurrent?: boolean
+  shareDecodeError?: ShareDecodeError | null
+  onDismissShareError?: () => void
+}
+
 /**
- * Top bar (§6, §8): project name, New/Open/Save with optimistic concurrency, Share link,
- * PDF/PNG export and the unit toggle. `result` is the latest solve result (for the
- * share payload's `solver_version` and to gate Share/PDF/PNG on a real selection).
+ * Top bar (§6, §8): dispatches on `mode` (task W7, controller addition) — in Case mode it
+ * renders `CaseActions` instead of the pallet-specific action row below (New/Open/Save/
+ * Share/PDF/PNG), leaving Pallet mode byte-for-byte unchanged. A thin wrapper, not an early
+ * return inside `PalletTopBar`, so each branch's hooks stay unconditional (rules of hooks).
+ */
+export function TopBar(props: TopBarProps) {
+  const mode = useAppStore((s) => s.mode)
+  if (mode === 'case') return <CaseActions />
+  return <PalletTopBar {...props} />
+}
+
+/**
+ * Pallet-mode top bar (§6, §8): project name, New/Open/Save with optimistic concurrency,
+ * Share link, PDF/PNG export and the unit toggle. `result` is the latest solve result (for
+ * the share payload's `solver_version` and to gate Share/PDF/PNG on a real selection).
  * `shareDecodeError` is owned by App (not mirrored into local state): App sets a new
  * `{message, seq}` value on every failed decode — never the same value twice — so React
  * never bails out of a same-value setState and a repeat malformed link always re-renders
  * the banner. New/Duplicate call `onDismissShareError` to tell App to clear it.
  */
-export function TopBar({
+function PalletTopBar({
   result,
   isCurrent = true,
   shareDecodeError,
   onDismissShareError,
-}: {
-  result: SolveResult | undefined
-  isCurrent?: boolean
-  shareDecodeError?: ShareDecodeError | null
-  onDismissShareError?: () => void
-}) {
+}: TopBarProps) {
   const unitSystem = useAppStore((s) => s.unitSystem)
   const setUnitSystem = useAppStore((s) => s.setUnitSystem)
   const inputs = useAppStore((s) => s.inputs)
@@ -159,7 +175,7 @@ export function TopBar({
   async function handleOpenProject(id: string) {
     await runAction("Couldn't open project.", async () => {
       const p = await getProject(id)
-      loadProject(p)
+      dispatchProjectLoad(p)
       closeDialog()
     })
   }
