@@ -19,6 +19,8 @@ Research (internal): `docs/research/phase2/1-feature-surface.md` … `5-competit
 | P4 | Case styles & board | RSC (FEFCO 0201), FOL (0203) and wrap-around; a board table (E, B, C, EB, BC) with editable caliper, grammage and allowances; optional cell dividers. |
 | P5 | Sustainability | Board area and board weight per unit now. CO₂ later, once a cited emission factor is chosen. |
 | P6 | Branching | Merge question unanswered (timed out); the reversible choice was taken: Phase 2 on its own branch from `feat/slice-1`. |
+| P7 | Standard case sizes (Tyler, 2026-10-22 mid-planning) | A **standard case-size dropdown, like the pallet presets**, wherever a case size is entered: the slice 1 pallet tool's case input and the Case Designer's Fixed sizing. Standard sizes also appear in My cases as a read-only "Standard sizes" group, so a library run can compare them. Your saved cases are listed in the same dropdown. (Placement chosen by the controller; the question timed out.) |
+| P8 | Mixed case sizes (Tyler, 2026-10-22) | "Accept and account for mixed case sizes" means several different case sizes on one pallet, which is roadmap Phase 3 (mixed-SKU pallets, a new solver). The clarifying question timed out. Phase 3 research started in parallel on 2026-10-22, and Phase 3 gets its own spec and plan right after this one. Phase 2 does not change for it, except that the case presets (P7) and saved cases become the SKU catalogue Phase 3 will reuse. |
 
 ### 0.2 Controller decisions (from research; reversible, listed for review)
 
@@ -53,7 +55,7 @@ Research (internal): `docs/research/phase2/1-feature-surface.md` … `5-competit
 
      No candidate is lost or duplicated. Both figures were computed 2026-10-22 and confirmed by the solver reviewer.
    - **Oracle test:** a brute-force enumerator in the tests checks this on random products and counts, plus products chosen to cause coincidences (L = 2W, L = 3W, and rounding ties).
-4. **Fixed case.** Given a case inside size, the result is the maximum grid count over the allowed product orientations, cross-checked against a brute-force test oracle. Ties list every orientation that reaches the maximum.
+4. **Fixed case.** Given a case size (inside, or outside converted per §4.3a), the result is the maximum grid count over the allowed product orientations, cross-checked against a brute-force test oracle. Ties list every orientation that reaches the maximum.
 5. **Ranking.**
    - **Sort order:** units per pallet descending, then case fill descending, then board area per unit ascending, then the canonical case key.
    - **Badge:** the best-trade-off badge is exactly the Pareto-non-dominated set over (units per pallet ↑, case fill ↑, board area per unit ↓), checked against a brute-force oracle.
@@ -65,7 +67,8 @@ Research (internal): `docs/research/phase2/1-feature-surface.md` … `5-competit
    - open it on the pallet;
    - share-link round trip;
    - PDF download;
-   - add a case to My cases and run My cases mode.
+   - add a case to My cases and run My cases mode with one standard size included;
+   - in the pallet tool, pick the "16×12×12 in" standard size and see the converted outside dims and a result.
 9. **Visual quality.** Real-GPU screenshots at 1440 and 1024 px for each new screen pass a controller visual check before the final review (slice 1 Task 25 lesson).
 
 ---
@@ -74,7 +77,7 @@ Research (internal): `docs/research/phase2/1-feature-surface.md` … `5-competit
 
 **In:** box products; grid arrangements; product orientation rules; per-axis clearance; RSC, FOL and wrap-around cases; board table; dividers; inside→outside conversion; rounding; three sizing modes; case library CRUD; case-to-pallet via `solve()`; ranking, badges, metrics; 3D of products in the case; compare; PDF; share links; projects (v2 inputs); imperial/metric.
 
-**Not in Phase 2:**
+**Not in Phase 2:** (mixed case sizes on one pallet is Phase 3, next; see P8)
 - cylinders and staggered patterns;
 - nesting;
 - mixed orientations or non-grid layouts inside a case;
@@ -116,10 +119,10 @@ SearchLimits     max_inside_mm {length, width, height} (each null or >0),
                  max_case_gross_kg (null or >0; hard limit), warn_case_gross_kg (default 23.0),
                  max_aspect_ratio (null or ≥1; case outside length ÷ width, both horizontal)
 Sizing           one of:
-                 {"kind":"fixed",  "inside_mm": {length,width,height}}
+                 {"kind":"fixed",  "basis": "inside"|"outside", "dims_mm": {length,width,height}}
                  {"kind":"search", "counts": list[int] (1..500, ≤ 60 entries) }   (a range in the UI expands to a list)
                  {"kind":"library","case_ids": list[str] (1..200)}               (cases are sent resolved, see below)
-LibraryCase      id, name, inside_mm {length,width,height}, style, board (resolved Board), allowances,
+LibraryCase      id, name, basis ("inside"|"outside"), dims_mm {length,width,height}, style, board (resolved Board), allowances,
                  blank, dividers, rounding_mm
 CaseDesignInputs schema_version (=2), mode ("case_design"), product, clearance, case (CaseSpec),
                  sizing, limits (SearchLimits), library_cases (list[LibraryCase]; required iff sizing.kind=="library"),
@@ -176,6 +179,22 @@ A unit test pins this for wrap: a case whose inside width exceeds its inside len
 
 **Case gross weight** = units × product weight + board weight.
 
+### 4.3a Standard case sizes (presets)
+
+These are read-only presets, served by `GET /api/case-presets` and listed in a dropdown like the pallet presets. Every preset value is editable once applied. Each preset has `key`, `name`, `group`, `basis` (`"outside"` or `"inside"`), `length_mm`, `width_mm`, `height_mm` (null for plan-only presets) and `source`.
+
+| Group | Presets | Basis | Source |
+|---|---|---|---|
+| ISO modular (plan only) | 600×400, 600×200, 400×300, 300×200, 300×400, 200×150 mm | outside, height null | ISO 3394:2012 module 600×400 and sub-multiples (iso.org/standard/50990; DIN 55510 selection series via tis-gdv.de/tis_e/verpack/normung/normung.htm) |
+| US stock RSC | 8×8×8, 10×10×10, 12×9×6, 12×12×12, 14×14×14, 16×12×8, 16×12×12, 18×12×12, 18×18×16, 20×16×12, 24×18×16, 24×18×18 in | inside | Common stock sizes listed by box sellers (freightclasscheck.com/shipping-box-sizes, from Uline's catalogue; atlaspalletsllc.com). These are catalogue facts, not a standard: the UI labels the group "Common US stock sizes". |
+
+**Applying a preset:**
+- **Pallet tool** (case dims are outside dims): an `outside` preset sets length and width, plus height when it isn't null; a plan-only preset keeps the current height and says so. An `inside` preset is converted to outside with the Phase 2 RSC rule on default board C: +2t, +2t, +4t with t = 4.0 mm, rounded up to the active unit's rounding. A note says "outside estimated from the nominal inside size (RSC, C flute); edit to match your box".
+- **Case Designer Fixed sizing:** `Sizing.fixed` gains `basis: "inside" | "outside"` (default `"inside"`). With `outside`, the solver derives `inside = outside − allowance × caliper` per axis, with no rounding, before counting. A plan-only preset needs a height before the request is valid; the field is highlighted.
+- **My cases:** standard presets appear as a read-only group. A library run may include them; they're sent resolved (as `LibraryCase` with the current case spec's style and board, and the preset's basis).
+
+**Saved cases in the dropdown:** the user's saved cases (`/api/cases`) appear in the same dropdown under "My cases", in both places, like custom pallets.
+
 ### 4.4 Validation and problem-size limits
 
 - Product dims: 1 ≤ x ≤ 5,000 mm; product weight > 0 and ≤ 1,000 kg.
@@ -199,7 +218,7 @@ A unit test pins this for wrap: a case whose inside width exceeds its inside len
 
 ## 5. Solver design (`palletopt_solver.casedesign`)
 
-New package `solver/src/palletopt_solver/casedesign/`. The slice 1 modules are imported, not changed. `raster.upper_bound`, `limits.check_problem_size`, `limits.container_dims` and `limits.upright_footprint` are imported from their modules, or re-exported from `palletopt_solver/__init__.py`. None of their behaviour changes. Every slice 1 test and the slice 1 contract example must stay green and byte-identical.
+New package `solver/src/palletopt_solver/casedesign/`. The slice 1 modules are imported, not changed. `limits.check_problem_size`, `limits.container_dims` and `limits.upright_footprint` are imported from their modules, or re-exported from `palletopt_solver/__init__.py`. None of their behaviour changes. Every slice 1 test and the slice 1 contract example must stay green and byte-identical.
 
 ```
 casedesign/
@@ -221,15 +240,16 @@ casedesign/
      - keep every orientation reaching the maximum product `nx·ny·nz`, as long as it's ≥ 1;
      - if none reaches 1, return no candidates with `meta.reason = "PRODUCT_DOES_NOT_FIT"`.
    - **Library:** fixed-case enumeration for each library case, with that case's own style, board, allowances and dividers.
+   - **Outside basis** (fixed or library): first derive inside = outside − allowance × caliper per axis. If any axis is ≤ 0, that case gets `PRODUCT_DOES_NOT_FIT`.
 3. **Derive** each candidate's case (§4.3): fix the axes on inside dims, then compute outside (rounded), blank, board area and weight, gross weight, and allowed case uprights (§4.2).
 4. **Canonicalize and dedup** (§5.3). Candidates with equal canonical keys merge. The first arrangement in deterministic enumeration order is kept (count ↑, nx ↑, ny ↑, nz ↑, orientation index ↑) and the rest are counted in `meta.duplicates`.
 5. **Request-level filters.** Drop cases over `max_inside_mm`, `max_aspect_ratio` (outside length ÷ outside width) or `max_case_gross_kg`, and those with no allowed case upright (§4.2). They're counted in `meta.filtered` by reason.
 6. **Bound.** For each remaining candidate:
-   - `upper_bound_units = units × max over u in allowed case uprights of (raster.upper_bound(Lc, Wc, p_u, q_u) × layers_u)`;
+   - `upper_bound_units = units × max over u in allowed case uprights of (⌊Lc·Wc / (p_u·q_u)⌋ × layers_u)`. This is the plain area bound. It's deliberately **not** `raster.upper_bound`, which generates raster points and isn't O(1) for small footprints: a tiny candidate case would be a denial-of-service vector before the lazy limits run.
    - `(Lc, Wc)` is the slice 1 container (`limits.container_dims`), `(p_u, q_u, h_u)` is the footprint and height for upright u (`limits.upright_footprint`);
    - `layers_u = min(⌊(max_load_height − pallet.height) / h_u⌋, ⌊(max_gross − pallet.weight) / case_gross⌋, max_layers or ∞)`. The middle term is a weight bound on layers when every layer holds at least one case, so it's valid and closed-form.
 
-   Arithmetic is on the slice 1 integer µm/mg values. Cost is O(1) per candidate (0.03 ms measured).
+   Arithmetic is on the slice 1 integer µm/mg values. Cost is O(1) per candidate, with no array allocation.
 7. **Pallet solve, no exact phase, on a static set.**
    - **Which set:** sort candidates by `upper_bound_units` ↓, then canonical key ↑. Walk that order, applying the lazy per-candidate pallet limits (§4.4), until `MAX_PALLET_SOLVES = 200` candidates have passed. Those 200 make the solve set.
    - **Determinism:** the set depends only on bounds and keys, never on any solve result. Pool and serial runs therefore solve the same set.
@@ -297,6 +317,7 @@ These inputs are what the web sends to `/api/solve` to show the full pallet solu
 | `POST /api/case-design` | `CaseDesignInputs` → `CaseDesignResult` |
 | `POST /api/case-design/report.pdf` | `{inputs: CaseDesignInputs, candidate_key, pallet_solution_key?, unit_system}` → PDF |
 | `GET /api/boards` | board table defaults |
+| `GET /api/case-presets` | standard case sizes (§4.3a) |
 | `GET/POST /api/cases`, `PUT/DELETE /api/cases/{id}` | case library CRUD (`LibraryCase` minus resolution; optimistic `version` as projects) |
 
 `POST /api/solve` (v1) is used unchanged for the selected candidate's full pallet solution list.
@@ -339,12 +360,16 @@ Candidate         candidate_key (canonical, stable string), rank, source ("searc
 
 ## 8. Web app
 
+- **Standard case-size dropdown** (§4.3a), styled and behaving like `PalletPicker`:
+  - **Pallet tool:** added above the slice 1 case dimension fields. This is the only slice 1 UI change; the slice 1 solve, contract and tests are unchanged.
+  - **Case Designer:** in Fixed sizing.
+  - **Grouping:** ISO modular, Common US stock sizes, My cases. Selecting an entry fills the fields, then the fields stay editable. Editing a field shows "Custom" in the dropdown.
 - **Mode switch** in the top bar: **Pallet** (slice 1, unchanged) | **Case design**. The URL and share link carry the mode.
 - **Case design layout:**
   - **Left panel:**
     - Product;
     - Case (style, board picker with editable values, allowances behind an "Advanced" disclosure, dividers, rounding, case uprights);
-    - Sizing as tabs: Search (count field accepting `12`, `6-24`, `6, 12, 24`), Fixed (inside dims), My cases (pick from the library);
+    - Sizing as tabs: Search (count field accepting `12`, `6-24`, `6, 12, 24`), Fixed (standard-size dropdown plus dims, with an inside/outside toggle), My cases (pick from the library and the standard sizes);
     - Limits;
     - Pallet and constraints (reuses the slice 1 components).
   - **Centre:** 3D, with a toggle between **In case** (products in a translucent case with walls drawn at caliper thickness; dividers shown) and **On pallet** (the slice 1 viewer fed by `/api/solve` for the candidate's `pallet_case`).
