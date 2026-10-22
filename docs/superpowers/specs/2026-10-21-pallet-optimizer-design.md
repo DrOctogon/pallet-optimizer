@@ -43,7 +43,7 @@
 
 **Slice 1 success criteria (all must hold):**
 1. Worked example: pallet 48×40 in, 6 in tall, 48 lb; case 16×12×10 in, 22 lb, upright only; max load height 60 in; max gross 2200 lb; zero overhang → top solution is **10 cases/layer × 5 layers = 50 cases**, load height 56 in, gross 1148 lb, two-block pattern, column-stacked, `proven_optimal=true` (10 = UB). (Hand-verifiable: 40 = 16+12+12 → one row of 4 rotated + two rows of 3.)
-2. Non-guillotine instances (proven optimal by CP-SAT in §13): container 41×41 / case 13×7 → **18**; 45×34 / 12×3 → **41**; 41×31 / 13×3 → **32**; 42×26 / 9×4 → **30** (needs the exact phase) cases per layer.
+2. Non-guillotine instances (dimensions in mm; pallet = container, overhang 0, height/weight limits non-binding; proven optimal by CP-SAT in §13): container 41×41 / case 13×7 → **18**; 45×34 / 12×3 → **41**; 41×31 / 13×3 → **32**; 42×26 / 9×4 → **30** (needs the exact phase) cases per layer.
 3. The full solver never returns a layer count above the exact optimum and matches it on 100% of the committed oracle fixture (§11.1).
 3a. Interlock: for the criterion-1 input, the solver also returns a `two_block`/`interlock` solution with 50 cases whose layer B ≠ layer A and whose `bridging_ratio` > 0.
 4. Benchmarks on Tyler's Mac (M-series), all three uprights allowed, warm process: **standard** set (footprint dims ≥150 mm on any preset) ≤ 1.0 s per solve; **small** set (101×76×80 mm on GMA 48×40) ≤ 2.0 s; **pathological** (61×41×30 mm on GMA 48×40) ≤ 3.0 s with `search_complete=false` allowed. If an implementation misses a target, stop and report; don't loosen the target silently.
@@ -103,9 +103,6 @@ Project         id (uuid4), name, unit_system ("imperial"|"metric"), inputs: Inp
 
 `SolveRequest` = `Inputs`. The API rejects (422) any `schema_version`/`mode` pair it doesn't recognise, both on requests and when loading stored rows (stored-row mismatch → 500 `{error: "unsupported_project_schema"}`, logged). It never silently coerces. Later phases add new `mode` values and/or bump `schema_version`.
 
-```
-```
-
 Upright → footprint mapping (footprint `a × b`, vertical `h`): `H` → (L, W, H); `W` → (L, H, W); `L` → (W, H, L).
 
 ### 4.3 Validation (both API and solver)
@@ -163,7 +160,7 @@ Families (each returns its best layout, or **no layout** if its candidate set is
 3. **pinwheel** — five-block partition with homogeneous blocks (centre may be empty → classic 4-block pinwheel). Partition for `0 < x1 < x2 < Lc`, `0 < y1 < y2 < Wc`, all raster points:
    `B1=[0,x1]×[0,y2]`, `B2=[x1,Lc]×[0,y1]`, `B3=[x2,Lc]×[y1,Wc]`, `B4=[0,x2]×[y2,Wc]`, `B5=[x1,x2]×[y1,y2]`. Iterate x1 asc, x2 asc, y1 asc, y2 asc. **No symmetry reduction** (raster sets are not symmetric about the centre, so mirrored partitions are not equivalent). If either axis has fewer than 2 strictly-interior raster points, the family returns no layout (never an error; e.g. container 13×8 with a 4×4 footprint). A partition whose total is 0 is never emitted.
 4. **guillotine** — exact guillotine DP over the raster grid: `G[i,j] = max(g0, max over vertical cuts x' ≤ x/2 of G[x'] + G[floor_idx(x−x')], same for horizontal)`; store the argmax for reconstruction. Vectorize over j (vertical cuts) as in the spike.
-5. **optimized** — the same five-block partition as (3) with each block valued by `G` (guillotine-optimal sub-blocks); plus the exact phase (§5.3). Emitted only if strictly better than every other family's count.
+5. **optimized** — the best of (i) the same five-block partition as (3) with each block valued by `G` (guillotine-optimal sub-blocks, reconstructed via the stored argmaxes) and (ii) the exact-phase layout (§5.3), preferring (i) on equal counts. Emitted only if its count is strictly greater than every one of families 1–4.
 
 Families 3 and 5 share **one five-block enumeration pass** that evaluates both block valuations (g0-sum and G-sum) on the same (x1, x2, y1, y2) cells.
 
@@ -173,12 +170,12 @@ Families 3 and 5 share **one five-block enumeration pass** that evaluates both b
 - No wall-clock limits affect results; `timings_ms` is informational.
 
 ### 5.3 Exact phase (CP-SAT)
-Run only when best count < UB and candidate placements (`Σ over both orientations of positions on the raster grid that fit`) ≤ 2,500. Model: one optional fixed-size interval pair per candidate placement, `AddNoOverlap2D`, maximize count, constraint count ≤ UB, hint = best heuristic layout. Parameters: `num_workers=1`, `random_seed=0`, `max_deterministic_time=2.0` (deterministic). If status OPTIMAL → `proven_optimal=true` for layouts of that footprint with that count. A strictly better result becomes an `optimized` layout. Layers whose best count = UB are also `proven_optimal=true`.
+Run only when best count < UB and candidate placements (`Σ over both orientations of positions on the raster grid that fit`) ≤ 2,500. Model: one optional fixed-size interval pair per candidate placement, `AddNoOverlap2D`, maximize count, constraint count ≤ UB, hint = best heuristic layout. Parameters: `num_workers=1`, `random_seed=0`, `max_deterministic_time=2.0` (deterministic). If status OPTIMAL → `proven_optimal=true` on every solution of that upright whose `cases_per_layer` equals the proven optimum. A strictly better CP-SAT result is candidate (ii) of the `optimized` family. Solutions whose `cases_per_layer` = UB are also `proven_optimal=true`. Otherwise (exact phase disabled, skipped, or not OPTIMAL) `proven_optimal=false`.
 
 ### 5.4 Stacking
 - Placements are reported relative to the pallet: the layout bounding box is centred on the pallet (pallet occupies `[0, L] × [0, W]`; overhanging placements have negative or > L/W coordinates). Integer centring: `offset_x = (L − bbox_L) // 2` in µm (likewise y).
 - Per-side protrusion: `left = −x_min`, `right = x_max − L` (likewise width). Reported `overhang_mm.length = max(left, right)` (negative ⇒ the load sits inside the pallet edge). `underhang_mm.length = max(0, −min(left, right))`. Because `bbox_L ≤ Lc`, `max(left, right) = ceil((bbox_L − L)/2) ≤ oh.length` always holds.
-- `layers k = min(⌊(H_max − H_pallet) / h⌋, ⌊(W_max − W_pallet) / (n · w_case)⌋, max_layers or ∞)`; full layers only in slice 1. If k = 0 → no solution for that layout; record the reason.
+- `layers k = min(⌊(H_max − H_pallet) / h⌋, ⌊(W_max − W_pallet) / (n · w_case)⌋, max_layers or ∞)` in integer µm/mg; full layers only in slice 1. If k = 0 → no solution for that layout (see §5.7 reasons).
 - `limiting_factor` ∈ {`height`, `weight`, `max_layers`} = the term achieving the min (ties: height > weight > max_layers).
 - **Stack modes:** `column` (all layers identical) is always produced. `interlock` is produced for a layout when at least one of the transforms about the layout's bounding-box centre — `rotate_180`, `mirror_length`, `mirror_width`, evaluated in that order — yields a placement set different from the untransformed layer. Among those differing transforms, pick the one with the highest **bridging ratio** (fraction of layer-B cases whose footprint overlaps ≥2 layer-A cases by positive area); ties are broken by first-found in the order above. If every transform yields an identical placement set, no `interlock` solution is emitted for that layout. Layer sequence: A, B, A, B, … from the bottom (layer 1 = A). With 1 layer an interlock solution is not emitted.
 
@@ -191,7 +188,7 @@ Run only when best count < UB and candidate placements (`Σ over both orientatio
 - **Rank** (default order; UI may re-sort): cases_per_pallet desc → load_height asc → family simplicity asc → stack_mode (column before interlock) → upright order (H, W, L). Truncate to 50.
 
 ### 5.7 Result envelope
-`SolveResult { solver_version, solutions[], meta { search_complete, hidden_by_underhang, infeasible: [{upright, reason}], timings_ms (informational only; excluded from determinism comparisons) } }`. Infeasibility reasons: `CASE_TOO_TALL`, `CASE_TOO_HEAVY`, `NO_FIT` (footprint doesn't fit the container), `MAX_LAYERS_ZERO`. Zero solutions is a 200 response, not an error.
+`SolveResult { solver_version, solutions[], meta { search_complete, hidden_by_underhang, infeasible: [{upright, reason}], timings_ms (informational only; excluded from determinism comparisons) } }`. An `infeasible` entry is recorded for each upright that yields zero solutions, with the first applicable reason in this order: `NO_FIT` (footprint doesn't fit the container in either rotation), `CASE_TOO_TALL` (`h > H_max − H_pallet`), `LAYER_TOO_HEAVY` (even the best layout's single full layer exceeds the weight allowance; slice 1 builds full layers only), `ALL_HIDDEN_BY_UNDERHANG`. Zero solutions is a 200 response, not an error.
 
 ---
 
@@ -313,6 +310,8 @@ Vitest + React Testing Library: unit parsing/conversion, share codec round-trip 
 | 1219×1016 / 61×41 | 320×225 | 481 | 481 | 485 | 557 ms / 15.8 s ⇒ budget required |
 
 60 random small instances, all solved to OPTIMAL by CP-SAT: guillotine alone matched the optimum on 56/60; guillotine + five-block matched on **60/60**; the heuristic exceeded the exact optimum on **0** instances. Five-block beat guillotine on (41,31,13,3) 31→32, (45,34,12,3) 39→41, (41,41,13,7) 17→18.
+
+Solver review re-test (110 new instances, seed 4242, incl. square and multiple-of-width items): 106 OPTIMAL; heuristic above exact **0**; heuristic below exact **1** (42×26/9×4: 29 vs 30, which the exact phase closes: 480 candidate placements ≤ 2,500 and 29 < UB 30). CP-SAT did not reach OPTIMAL in 8 s on 4/110, which is why the fixture builder requires OPTIMAL.
 
 ---
 
