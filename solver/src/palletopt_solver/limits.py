@@ -46,36 +46,17 @@ smaller; lowering the cap below that would reject a bench input the task
 requires to stay legal. This naive estimate is a loose, not tight, upper
 bound — a genuine spec trade-off, not an oversight.
 
-`MAX_RASTER_POINTS_PER_AXIS` was the hardest of the three, and is the
-one with a real, documented residual gap (see Concerns below). The spec
-formula `min((D//a+1)*(D//b+1), D//gcd(a,b)+1)` is a valid but *loose*
-upper bound on `len(raster.raster_points(D, a, b))` — the gap between the
-estimate and the true count varies a lot by shape:
-
-- The bench "pathological" case's worst upright (L: footprint 41x30 µm
-  on GMA) has an estimate of 1,220 points but a *real* raster-point count
-  of only 640 (ratio ~1.9) — the estimate is loose here, and 640 points
-  with a non-degenerate orthogonal axis solves in well under 1 s.
-- A specifically-shaped elongated-pallet footprint (e.g. 85x34 mm on a
-  20,000x200 mm custom pallet) can get the estimate and the *real* count
-  to coincide almost exactly (1,177 estimated, 1,175 real) — and at that
-  real point count, `GuillotineTable.build`'s unvectorized per-candidate
-  `floor_index` loop (`guillotine.py`, out of this task's file scope) and
-  `fiveblock.five_block`'s `(x1, x2)` double loop (whose cell budget only
-  bites when the *orthogonal* axis also has enough interior raster
-  points that `row_cells = m*(m-1)//2` is large — not true for a long,
-  narrow pallet) together cost **4.5 s**, over the 3.0 s target, even
-  though the input's `cases_per_layer` (1,176) is far under
-  `MAX_CASES_PER_LAYER`.
-
-`MAX_RASTER_POINTS_PER_AXIS` is therefore set to 1,220 — the minimum
-value that keeps the bench pathological case legal (its estimate is
-exactly 1,220) — rather than lower, because the task's bench-legality
-requirement is a hard MUST and this estimate/real-count mismatch means
-no single per-axis threshold can satisfy both "bench legal" and "every
-legal input <=3.0 s" against the *current* `fiveblock.py`/`guillotine.py`
-implementation. See Concerns in the report for the follow-up this
-implies (out of this task's touched-file scope).
+`MAX_RASTER_POINTS_PER_AXIS` is set to 1,220 — the minimum value that
+keeps the bench "pathological" case legal (its naive estimate is exactly
+1,220, though its real raster-point count is only 640). The spec formula
+`min((D//a+1)*(D//b+1), D//gcd(a,b)+1)` is a valid but *loose* upper
+bound on `len(raster.raster_points(D, a, b))`; for some elongated
+footprints estimate and real count coincide (e.g. 85x34 mm on a
+20,000x200 mm pallet: 1,177 vs 1,175). Those inputs originally took up to
+4.5 s; the five-block vectorized pair path and the guillotine
+reconstruction vectorization (task F-D and its fix round) brought every
+limit-legal input measured under the 3.0 s target — worst found 2.2-2.3 s
+(1x37 mm on 1219x36 mm), guarded by the `threshold worst` bench case.
 
 Probe table (final constants; wall time, warm, this Mac, min of 3 timed
 runs after 1 warm-up, `solve()` with every allowed upright the input
@@ -92,7 +73,8 @@ closed-form numbers, not necessarily the real achieved count:
     1 case/layer x 19,800 layers, GMA, H only                        1     19,800   <0.01
     20,000x200/100 mm, case 84x63mm, overhang 0mm and 50mm        714-317    same    2.0-2.1
     odd dims 23.3x17.9x10 mm on GMA, all uprights             2,970-6,920   400k+   rejected (layer)
-    KNOWN GAP: 85x34 mm on 20,000x200mm, H only (legal, est 1,177)  1,176   1,176    4.49  (>3.0s)
+    85x34 mm on 20,000x200mm, H only (legal, est 1,177)       1,176      1,176    0.07-0.82 (4.49 before F-D)
+    1x37 mm on 1219x36 mm, H only (worst legal found)         1,152      1,152    2.2-2.3
 
 (See `.hermes/cache/scratch/limits_probe*.py`, not committed per
 global-constraints.md, for the full sweep this table summarizes.)

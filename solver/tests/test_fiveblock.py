@@ -101,3 +101,23 @@ def test_vectorized_chunking_matches_unchunked(monkeypatch):
     monkeypatch.setattr(fb, "_CHUNK_ELEMS", 12 * 12 * 3)  # 3 x2 values per chunk
     chunked = fb.five_block(81, 13, 1, 1, Rx, Ry, table, 10**12)
     assert _fb_key(whole) == _fb_key(chunked)
+
+
+@pytest.mark.parametrize(
+    "L,W,a,b",
+    [(1417, 393, 31, 31), (2093, 314, 119, 70), (620, 140, 47, 13), (42, 26, 9, 4)],
+)
+@pytest.mark.parametrize("budget", [10**12, 20_000])
+def test_chunk_offsets_with_real_rasters(monkeypatch, L, W, a, b, budget):
+    """Non-unit rasters with tiny chunks (1-2 x2 values per chunk) so the winning
+    (x2, y1, y2) usually lies beyond the first chunk: the vectorized path must
+    still equal the per-pair path (guards the `c0 +` offsets and per-chunk slices)."""
+    Rx, Ry = raster_points(L, a, b), raster_points(W, a, b)
+    table = GuillotineTable.build(L, W, a, b)
+    m = int(((Ry > 0) & (Ry < W)).sum())
+    monkeypatch.setattr(fb, "_M_VECTORIZE_THRESHOLD", -1)
+    pair = fb.five_block(L, W, a, b, Rx, Ry, table, budget)
+    monkeypatch.setattr(fb, "_M_VECTORIZE_THRESHOLD", 10**9)
+    monkeypatch.setattr(fb, "_CHUNK_ELEMS", max(1, m * m))
+    vec = fb.five_block(L, W, a, b, Rx, Ry, table, budget)
+    assert _fb_key(vec) == _fb_key(pair)

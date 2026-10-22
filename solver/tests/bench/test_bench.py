@@ -135,3 +135,24 @@ def test_bench_elongated() -> None:
     assert elapsed <= PATHOLOGICAL_TARGET_S, (
         f"elongated target ({PATHOLOGICAL_TARGET_S}s) missed: {elapsed:.4f}s"
     )
+
+
+@pytest.mark.bench
+def test_bench_vectorize_threshold_worst() -> None:
+    # Worst limit-legal input found by the second merge-gate review and the
+    # controller's sweep: max legal long axis with the short axis's interior
+    # raster count at the five-block path threshold (m around 36), whole
+    # budget share, guillotine table present. Measured 2.2-2.3 s on the
+    # build Mac - this guards the 3.0 s target where its margin is smallest.
+    inputs = Inputs(
+        schema_version=1,
+        mode="single_sku_case",
+        case=Case(length_mm=1.0, width_mm=37.0, height_mm=10.0, weight_kg=0.01, allowed_upright=["H"]),
+        pallet=Pallet(name="narrow 1219x36", length_mm=1219.0, width_mm=36.0, height_mm=50.0, weight_kg=5.0),
+        constraints=Constraints(max_load_height_mm=200.0, max_gross_weight_kg=50000.0),
+    )
+    elapsed = _min_timing(inputs)
+    _print_row([("threshold worst 1x37x10 on 1219x36 (H)", elapsed, PATHOLOGICAL_TARGET_S)])
+    assert elapsed <= PATHOLOGICAL_TARGET_S, (
+        f"threshold-worst target ({PATHOLOGICAL_TARGET_S}s) missed: {elapsed:.4f}s"
+    )
