@@ -64,7 +64,7 @@ function UprightCheckboxes({ idPrefix, value, onToggle }: { idPrefix: string; va
   return (
     <>
       {UPRIGHT_OPTIONS.map((o) => (
-        <label key={o.value} htmlFor={`${idPrefix}-${o.value}`}>
+        <label key={o.value} htmlFor={`${idPrefix}-${o.value}`} className="checkbox-label">
           <input id={`${idPrefix}-${o.value}`} type="checkbox" checked={value.includes(o.value)} onChange={() => onToggle(o.value)} />
           {o.label}
         </label>
@@ -335,7 +335,7 @@ function CaseSpecSection({ unitSystem }: { unitSystem: UnitSystem }) {
       <NumField id="case-board-caliper" label="Caliper" controller={caliper} />
       <NumField id="case-board-grammage" label="Grammage (basis weight)" controller={grammage} />
       <div className="field">
-        <label htmlFor="case-dividers-enabled">
+        <label htmlFor="case-dividers-enabled" className="checkbox-label">
           <input
             id="case-dividers-enabled"
             type="checkbox"
@@ -639,7 +639,7 @@ function LibrarySizingTab() {
     <div data-testid="sizing-library">
       {entries.length === 0 && <p>You haven&apos;t saved any cases yet.</p>}
       {entries.map((entry) => (
-        <label key={entry.id} htmlFor={`library-case-${entry.id}`}>
+        <label key={entry.id} htmlFor={`library-case-${entry.id}`} className="checkbox-label">
           <input
             id={`library-case-${entry.id}`}
             type="checkbox"

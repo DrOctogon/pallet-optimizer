@@ -106,7 +106,7 @@ export function CaseNotices({ result, error, mode, onSwitchToSearch, onSwitchToF
 
   if (isSizingTooLargeError(error)) {
     return (
-      <div data-testid="notice-search-too-large">
+      <div className="case-notice case-notice-warning" data-testid="notice-search-too-large">
         <p>This search would check over 20,000 case shapes; narrow the counts.</p>
       </div>
     )
@@ -116,7 +116,7 @@ export function CaseNotices({ result, error, mode, onSwitchToSearch, onSwitchToF
     const caseDims = sizing.kind === 'fixed' ? sizing.dims_mm : null
     const insideDims = sizing.kind === 'fixed' && caseDims ? insideDimsFor(caseDims, sizing.basis, caseSpec) : null
     return (
-      <div data-testid="notice-product-does-not-fit">
+      <div className="case-notice" data-testid="notice-product-does-not-fit">
         <p>This product doesn&apos;t fit inside the case you entered.</p>
         <p>
           Product: {product.length_mm} × {product.width_mm} × {product.height_mm} mm
@@ -135,7 +135,7 @@ export function CaseNotices({ result, error, mode, onSwitchToSearch, onSwitchToF
 
   if (mode === 'library' && savedCases !== undefined && savedCases.length === 0) {
     return (
-      <div data-testid="notice-empty-library">
+      <div className="case-notice" data-testid="notice-empty-library">
         <p>You haven&apos;t saved any cases yet.</p>
         <button type="button" onClick={() => switchToSearch(onSwitchToSearch)}>
           Search
@@ -151,7 +151,7 @@ export function CaseNotices({ result, error, mode, onSwitchToSearch, onSwitchToF
     const reasons = topReasons(result)
     const count = result.meta.distinct_candidates
     return (
-      <div data-testid="notice-nothing-ranked">
+      <div className="case-notice" data-testid="notice-nothing-ranked">
         <p>
           {count} candidate{count === 1 ? '' : 's'} found, but none made it through{reasons.length > 0 ? `: ${reasons.join(', ')}` : '.'}
         </p>
