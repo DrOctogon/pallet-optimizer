@@ -107,6 +107,16 @@ def fmt_pct(fraction: float) -> str:
     return f"{fraction * 100:.1f}%"
 
 
+def _clamp_overhang_display(value_mm: float) -> float:
+    """Solutions carry *signed* overhang (spec §5.4: negative means the load
+    sits inside the pallet edge), but every user-facing display shows
+    `max(0, value)` — a negative overhang is not a meaningful "amount the
+    load sticks out" to show a reader (I3). Underhang is already >= 0 and
+    is unaffected.
+    """
+    return max(0.0, value_mm)
+
+
 def human_solution_label(solution: Solution) -> str:
     """'Two-block · Column stack · Upright (H)' (M1) — matches the web
     app's FAMILY_LABELS/STACK_LABELS/UPRIGHT_LABELS dictionaries, with the
@@ -150,8 +160,8 @@ def _solution_detail_lines(solution: Solution, unit_system: str) -> list[str]:
         f"{fmt_length(solution.load_width_mm, unit_system)} {TIMES} "
         f"{fmt_length(solution.load_height_mm, unit_system)}",
         f"Gross weight: {fmt_weight(solution.gross_weight_kg, unit_system)}",
-        f"Overhang: {fmt_length(solution.overhang_mm.length, unit_system)} {TIMES} "
-        f"{fmt_length(solution.overhang_mm.width, unit_system)}; "
+        f"Overhang: {fmt_length(_clamp_overhang_display(solution.overhang_mm.length), unit_system)} "
+        f"{TIMES} {fmt_length(_clamp_overhang_display(solution.overhang_mm.width), unit_system)}; "
         f"Underhang: {fmt_length(solution.underhang_mm.length, unit_system)} {TIMES} "
         f"{fmt_length(solution.underhang_mm.width, unit_system)}",
         f"Area efficiency: {fmt_pct(solution.area_efficiency)}; "
@@ -290,7 +300,7 @@ def _hatch_lines(x: float, y: float, w: float, h: float, spacing: float = 6.0) -
 
 def _vertical_dim(x: float, y0: float, y1: float, label: str, label_offset: float) -> list:
     """A vertical dimension line with tick ends and a centred, rotated
-    (reads bottom-to-top) label (I2).
+    (reads bottom-to-top) label (I2). 7pt minimum font size (M4).
     """
     tick = 3.0
     items: list = [
@@ -300,7 +310,13 @@ def _vertical_dim(x: float, y0: float, y1: float, label: str, label_offset: floa
     ]
     mid_y = (y0 + y1) / 2.0
     text = String(
-        0, 0, label, fontName="Helvetica", fontSize=5.5, fillColor=colors.black, textAnchor="middle"
+        0,
+        0,
+        label,
+        fontName="Helvetica",
+        fontSize=7.0,
+        fillColor=colors.black,
+        textAnchor="middle",
     )
     group = Group(text)
     group.transform = (0, 1, -1, 0, x + label_offset, mid_y)
@@ -310,7 +326,7 @@ def _vertical_dim(x: float, y0: float, y1: float, label: str, label_offset: floa
 
 def _horizontal_dim(y: float, x0: float, x1: float, label: str) -> list:
     """A horizontal dimension line with tick ends and a centred label
-    below it (I2)."""
+    below it (I2). 7pt minimum font size (M4)."""
     tick = 3.0
     return [
         Line(x0, y, x1, y, strokeColor=colors.black, strokeWidth=0.5),
@@ -318,10 +334,10 @@ def _horizontal_dim(y: float, x0: float, x1: float, label: str) -> list:
         Line(x1, y - tick, x1, y + tick, strokeColor=colors.black, strokeWidth=0.5),
         String(
             (x0 + x1) / 2.0,
-            max(y - 9.0, 1.0),
+            max(y - 11.0, 1.0),
             label,
             fontName="Helvetica",
-            fontSize=5.5,
+            fontSize=7.0,
             fillColor=colors.black,
             textAnchor="middle",
         ),
@@ -343,8 +359,10 @@ def _side_elevation_drawing(
     span_x = max(max_x - min_x, 1.0)
     total_h = max(solution.load_height_mm, 1.0)
 
-    dim_left_w = 54.0  # two vertical dimension columns (overall height, pallet height)
-    dim_bottom_h = 20.0  # horizontal (length) dimension row
+    dim_left_w = (
+        62.0  # two vertical dimension columns (overall height, pallet height) — widened for 7pt labels (M4)
+    )
+    dim_bottom_h = 24.0  # horizontal (length) dimension row — heightened for 7pt labels (M4)
     top_pad = 8.0
     right_pad = 8.0
 
@@ -394,11 +412,11 @@ def _side_elevation_drawing(
         )
 
     labels = _side_elevation_labels(pallet, solution, unit_system)
-    for item in _vertical_dim(16.0, y0, ty(total_h), labels["height"], label_offset=-9.0):
+    for item in _vertical_dim(18.0, y0, ty(total_h), labels["height"], label_offset=-10.0):
         drawing.add(item)
-    for item in _vertical_dim(36.0, y0, ty(pallet.height_mm), labels["pallet_height"], label_offset=-9.0):
+    for item in _vertical_dim(42.0, y0, ty(pallet.height_mm), labels["pallet_height"], label_offset=-10.0):
         drawing.add(item)
-    for item in _horizontal_dim(10.0, tx(min_x), tx(max_x), labels["length"]):
+    for item in _horizontal_dim(12.0, tx(min_x), tx(max_x), labels["length"]):
         drawing.add(item)
 
     return drawing
@@ -454,9 +472,16 @@ def build_report(
     c.setFont("Helvetica-Bold", 11)
     c.drawString(margin, y, human_solution_label(solution))
     y -= 13
+    # M5: "|" in small grey Helvetica reads like "l" ("L|pinwheel|interlock"
+    # becomes "Llpinwheellinterlock"); render the key *value* in Courier
+    # (monospace, unambiguous pipes) at the same size, prefix stays Helvetica.
     c.setFont("Helvetica", 7)
     c.setFillColor(colors.grey)
-    c.drawString(margin, y, key_line(solution))
+    key_prefix = "Key: "
+    c.drawString(margin, y, key_prefix)
+    prefix_w = c.stringWidth(key_prefix, "Helvetica", 7)
+    c.setFont("Courier", 7)
+    c.drawString(margin + prefix_w, y, solution.solution_key)
     c.setFillColor(colors.black)
     y -= 12
     c.setFont("Helvetica", 9)

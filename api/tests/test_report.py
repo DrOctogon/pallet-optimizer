@@ -6,12 +6,15 @@ human solution labels (M1), the '×' convention (M2), and the Layer
 A/B-vs-column-stack layout (M3).
 """
 
+import ast
 import base64
 import copy
+import inspect
 import re
 import struct
 import zlib
 
+import palletopt_api.report as report_module
 import palletopt_api.routes_solve as routes_solve
 import pytest
 from palletopt_api.models import ReportRequest
@@ -21,7 +24,7 @@ from palletopt_api.report import (
     human_solution_label,
     report_lines,
 )
-from palletopt_solver import solve
+from palletopt_solver import LengthWidth, solve
 
 MEDIABOX_RE = re.compile(rb"/MediaBox \[\s*0 0 ([\d.]+) ([\d.]+)\s*\]")
 
@@ -274,6 +277,71 @@ def test_report_lines_column_stack_shows_note(valid_inputs):
     lines = report_lines(req, result, solution)
     assert "All layers identical (column stack)" in lines
     assert "Layer B \u2014 top view" not in lines
+
+
+# --- I3: overhang display is clamped to zero (never a sign) ---------------
+
+
+def test_report_lines_overhang_clamped_imperial(valid_inputs):
+    req, result, solution = _solve_result_and_solution(valid_inputs, "imperial")
+    clamped = solution.model_copy(update={"overhang_mm": LengthWidth(length=-100.6, width=2.0)})
+    lines = report_lines(req, result, clamped)
+    overhang_line = next(line for line in lines if line.startswith("Overhang:"))
+    assert overhang_line.startswith("Overhang: 0.00 in \u00d7 0.08 in;")
+    assert "-" not in overhang_line
+
+
+def test_report_lines_overhang_clamped_metric(valid_inputs):
+    req, result, solution = _solve_result_and_solution(valid_inputs, "metric")
+    clamped = solution.model_copy(update={"overhang_mm": LengthWidth(length=-100.6, width=2.0)})
+    lines = report_lines(req, result, clamped)
+    overhang_line = next(line for line in lines if line.startswith("Overhang:"))
+    assert overhang_line.startswith("Overhang: 0.0 mm \u00d7 2.0 mm;")
+    assert "-" not in overhang_line
+
+
+def test_report_lines_overhang_never_negative_when_both_axes_negative(valid_inputs):
+    req, result, solution = _solve_result_and_solution(valid_inputs, "imperial")
+    clamped = solution.model_copy(update={"overhang_mm": LengthWidth(length=-5.0, width=-0.01)})
+    lines = report_lines(req, result, clamped)
+    overhang_line = next(line for line in lines if line.startswith("Overhang:"))
+    assert "-" not in overhang_line
+
+
+# --- M4: graphics String() text is at least 7pt -----------------------------
+
+
+def test_report_dimension_label_strings_are_at_least_7pt(valid_inputs):
+    """ReportLab graphics `String`s drawn for the side-elevation dimension
+    labels were 5.5pt (illegible in print). Checked at the AST level, same
+    rationale as the fontName= check above.
+    """
+    tree = ast.parse(inspect.getsource(report_module))
+    sizes = [
+        kw.value.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "String"
+        for kw in node.keywords
+        if kw.arg == "fontSize" and isinstance(kw.value, ast.Constant)
+    ]
+    assert sizes, "expected at least one fontSize= on a String() call"
+    assert all(size >= 7 for size in sizes), sizes
+
+
+# --- M5: the raw solution key renders in a monospace font ------------------
+
+
+def test_report_pdf_declares_courier_font_for_key_value(client, valid_inputs):
+    """'|' in Helvetica at small sizes reads like 'l'; the key value must be
+    drawn in Courier so pipes stay unambiguous. Font *declarations* (unlike
+    reportlab.graphics' always-present Times-Roman resource) only appear in
+    the PDF's resource dictionary when a font is actually selected via
+    `canvas.setFont`, so this is a reliable usage check.
+    """
+    key = _solve_and_get_key(client, valid_inputs)
+    resp = client.post("/api/report.pdf", json=_report_request(valid_inputs, key, "imperial"))
+    assert resp.status_code == 200
+    assert b"/Courier" in resp.content
 
 
 def test_report_strings_all_set_helvetica_font(valid_inputs):
