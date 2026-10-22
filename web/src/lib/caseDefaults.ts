@@ -67,6 +67,15 @@ export function defaultAllowances(style: CaseStyle): Allowances {
 
 const BOARD_C = BOARDS[2]!
 
+/** RSC C flute default allowances (§4.3's `defaultAllowances('rsc')`) applied to `BOARD_C`'s
+ * caliper, in mm. `CasePresetPicker` uses this to *estimate* a preset's other basis (inside↔
+ * outside) from its nominal one; kept here so it can't drift from the allowances/board tables. */
+export const RSC_C_MM = {
+  length: defaultAllowances('rsc').length_t * BOARD_C.caliper_mm,
+  width: defaultAllowances('rsc').width_t * BOARD_C.caliper_mm,
+  height: defaultAllowances('rsc').height_t * BOARD_C.caliper_mm,
+}
+
 /** New-project defaults for the Case Designer: starter v2 inputs pre-filled per unit system. */
 export function newCaseDesignInputs(unit: UnitSystem): CaseDesignInputs {
   const pallet = unit === 'imperial' ? FALLBACK_PALLETS[0]! : FALLBACK_PALLETS[1]!

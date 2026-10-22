@@ -136,6 +136,28 @@ describe('caseDesignInputsSchema', () => {
     expect(caseDesignInputsSchema.safeParse(newCaseDesignInputs('metric')).success).toBe(true)
     expect(caseDesignInputsSchema.safeParse(newCaseDesignInputs('imperial')).success).toBe(true)
   })
+
+  it('accepts a library_cases entry with allowances: null (null = style default, §11a)', () => {
+    const withLibraryCase = {
+      ...WIRE_V2_REQUEST,
+      sizing: { kind: 'library', case_ids: ['lib-1'] },
+      library_cases: [
+        {
+          id: 'lib-1',
+          name: 'Saved box',
+          basis: 'outside',
+          dims_mm: { length: 400, width: 150, height: 200 },
+          style: 'rsc',
+          board: { key: 'c', name: 'C flute single wall', caliper_mm: 4.0, grammage_gsm: 481.6 },
+          allowances: null,
+          blank: { joint_mm: 35, flap_gap_mm: 3 },
+          dividers: { enabled: false, thickness_mm: 2, grammage_gsm: 400 },
+          rounding_mm: 1,
+        },
+      ],
+    }
+    expect(caseDesignInputsSchema.safeParse(withLibraryCase).success).toBe(true)
+  })
 })
 
 describe('caseDesignResultSchema', () => {
@@ -153,6 +175,36 @@ describe('caseDesignResultSchema', () => {
   it('rejects pallet_case.weight_kg above slice-1 Case bound (10000 kg)', () => {
     const bad = structuredClone(WIRE_V2_RESULT)
     bad.candidates[0].pallet_case.weight_kg = 10000.1
+    expect(caseDesignResultSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('accepts an excluded entry with reason NO_PALLET_FIT (§11a)', () => {
+    const withExcluded = {
+      ...WIRE_V2_RESULT,
+      excluded: [
+        {
+          candidate_key: 'k',
+          arrangement: { nx: 1, ny: 1, nz: 1, product_axes: ['H', 'W', 'L'] },
+          outside_mm: { length: 1, width: 1, height: 1 },
+          reason: 'NO_PALLET_FIT',
+        },
+      ],
+    }
+    expect(caseDesignResultSchema.safeParse(withExcluded).success).toBe(true)
+  })
+
+  it('rejects an excluded entry with an unknown reason', () => {
+    const bad = {
+      ...WIRE_V2_RESULT,
+      excluded: [
+        {
+          candidate_key: 'k',
+          arrangement: { nx: 1, ny: 1, nz: 1, product_axes: ['H', 'W', 'L'] },
+          outside_mm: { length: 1, width: 1, height: 1 },
+          reason: 'BOGUS_REASON',
+        },
+      ],
+    }
     expect(caseDesignResultSchema.safeParse(bad).success).toBe(false)
   })
 })

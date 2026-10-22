@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAppStore } from '../state/store.ts'
 import { inputsSchema } from '../lib/schema.ts'
 import type { Inputs, Upright } from '../lib/schema.ts'
 import { formatInputLength, formatInputWeight, parseLength, parseOptionalLength, parseWeight } from '../lib/units.ts'
 import { useNumberField } from '../lib/useNumberField.ts'
 import { PalletPicker } from './PalletPicker.tsx'
-import { CasePresetPicker, type CasePresetDims } from './CasePresetPicker.tsx'
+import { CasePresetPicker, matchesCurrent, type CasePresetDims } from './CasePresetPicker.tsx'
 
 /** Combined zod issue message for a given field's dot-path in the current committed `inputs`. */
 function zodIssueFor(inputs: Inputs, path: string): string | null {
@@ -60,12 +60,19 @@ function CaseSection({ disabled }: { disabled: boolean }) {
   const unitSystem = useAppStore((s) => s.unitSystem)
   const caseData = useAppStore((s) => s.inputs.case)
   const setInputs = useAppStore((s) => s.setInputs)
-  const [presetNote, setPresetNote] = useState<string | null>(null)
+  const [preset, setPreset] = useState<{ dims: CasePresetDims; note: string } | null>(null)
 
   function applyPreset(dims: CasePresetDims, note: string | null) {
     setInputs((i) => ({ ...i, case: { ...i.case, length_mm: dims.length_mm, width_mm: dims.width_mm, height_mm: dims.height_mm ?? i.case.height_mm } }))
-    setPresetNote(note)
+    setPreset(note ? { dims, note } : null)
   }
+
+  // A manual field edit moves the case dims off the applied preset; the note should go with
+  // it rather than keep describing a preset that's no longer selected (picker reverts to
+  // "Custom" the same way via `matchesCurrent`).
+  useEffect(() => {
+    if (preset && !matchesCurrent(preset.dims, caseData)) setPreset(null)
+  }, [caseData, preset])
 
   const length = useNumberField({
     id: 'case-length',
@@ -117,8 +124,8 @@ function CaseSection({ disabled }: { disabled: boolean }) {
   return (
     <fieldset data-testid="case-section">
       <legend>Case</legend>
-      <CasePresetPicker target="outside" unitSystem={unitSystem} currentDims={caseData} onApply={applyPreset} />
-      {presetNote && <p role="note">{presetNote}</p>}
+      <CasePresetPicker target="outside" unitSystem={unitSystem} currentDims={caseData} disabled={disabled} onApply={applyPreset} />
+      {preset && <p role="note">{preset.note}</p>}
       <TextField id="case-length" label="Length" disabled={disabled} controller={length} />
       <TextField id="case-width" label="Width" disabled={disabled} controller={width} />
       <TextField id="case-height" label="Height" disabled={disabled} controller={height} />

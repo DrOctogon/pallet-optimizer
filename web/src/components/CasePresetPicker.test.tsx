@@ -40,6 +40,18 @@ describe('CasePresetPicker', () => {
     expect(select.tagName).toBe('SELECT')
   })
 
+  it('disables the select when disabled (read-only/shared mode, like PalletPicker)', () => {
+    renderPicker({ disabled: true })
+    const select = screen.getByLabelText('Standard case size') as HTMLSelectElement
+    expect(select).toBeDisabled()
+  })
+
+  it('is not disabled by default', () => {
+    renderPicker()
+    const select = screen.getByLabelText('Standard case size') as HTMLSelectElement
+    expect(select).not.toBeDisabled()
+  })
+
   it('picking "16×12×12 in" fills outside dims exactly (RSC C: +8, +8, +16mm)', async () => {
     const user = userEvent.setup()
     const { onApply } = renderPicker()
