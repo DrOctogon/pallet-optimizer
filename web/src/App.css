@@ -923,19 +923,16 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   overflow-x: auto;
 }
 
-/* `table-layout: fixed` with explicit per-column widths (below), rather than the
-   browser's auto layout: auto-layout only treats `max-width`/`white-space` as soft
-   hints it's free to override once a sticky-positioned neighbour's opaque background
-   paints over the surplus, which clipped header text instead of wrapping it. Fixed
-   widths are what actually gets every column — Actions included — to fit at 1440px
-   without a horizontal scrollbar (finding V1-b), while still scrolling internally at
-   1024px (`.candidate-table`'s own `overflow-x`) per the brief. Column widths sum to
-   just over 1000px, comfortably under the ~1144px available at 1440×900 with the
-   sticky left panel open; `width: 100%` distributes the remaining space across
-   columns proportionally rather than leaving it as dead space on the right. */
+/* Column widths sum to just over 1000px, comfortably under the ~1144px available at
+   1440×900 with the sticky left panel open; `width: 100%` distributes the remaining
+   space across columns proportionally rather than leaving it as dead space on the
+   right. Compare(1), Units/pallet(3), Units/case(4), Arrangement(5) and Badges(12) are
+   widened past their original value so their header text / the "Best trade-off" badge
+   pill fit without a mid-word break or bleeding into the next column (V1 fix round 1
+   findings 2/3) — see the per-column comments below. */
 .candidate-table table {
   width: 100%;
-  min-width: 1000px;
+  min-width: 1090px;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--text-xs);
@@ -948,6 +945,20 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   white-space: normal;
   overflow-wrap: break-word;
   border-bottom: 1px solid var(--color-border);
+}
+
+/* Headers wrap only at real word/slash boundaries (never mid-word): `overflow-wrap:
+   break-word` on the base rule above is right for numeric/short cell values, but on a
+   header like "Units/pallet" or "Arrangement" at these column widths it was free to
+   split anywhere that fit — "COMPAR E", "UNITS/PALLE T", "ARRANGEMEN T" (V1 fix round 1
+   finding 2). `overflow-wrap: normal` restores normal line-breaking (only at spaces and
+   — per the Unicode line-breaking rules browsers implement — after "/"), and the widened
+   nth-child widths below give the slash-free single-word headers ("Compare",
+   "Arrangement") enough room to sit on one line instead of overflowing unbroken. */
+.candidate-table th,
+.candidate-table th button[type='button'] {
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .candidate-table thead th {
@@ -968,7 +979,7 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
    Badges(12) Actions(13) — fixed column order from `CandidateTable.tsx`'s `COLUMNS`. */
 .candidate-table th:nth-child(1),
 .candidate-table td:nth-child(1) {
-  width: 64px;
+  width: 84px;
   text-align: center;
   padding-right: 4px;
 }
@@ -980,17 +991,17 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
 
 .candidate-table th:nth-child(3),
 .candidate-table td:nth-child(3) {
-  width: 92px;
+  width: 100px;
 }
 
 .candidate-table th:nth-child(4),
 .candidate-table td:nth-child(4) {
-  width: 80px;
+  width: 88px;
 }
 
 .candidate-table th:nth-child(5),
 .candidate-table td:nth-child(5) {
-  width: 98px;
+  width: 124px;
 }
 
 .candidate-table th:nth-child(6),
@@ -1023,9 +1034,15 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   width: 56px;
 }
 
+/* Widened from 100px: the "★ Best trade-off" pill alone needs ~125px at this
+   font-size/padding (DOM-measured), so at the un-widened 100px it bled ~20px into the
+   Actions column at 1440 (V1 fix round 1 finding 3). `.badges-cell-inner`'s existing
+   `flex-wrap` still stacks a second badge onto its own line within this column when
+   both don't fit side by side — this only had to grow enough for the single widest
+   pill, not for every badge combination at once. */
 .candidate-table th:nth-child(12),
 .candidate-table td:nth-child(12) {
-  width: 100px;
+  width: 150px;
 }
 
 .candidate-table th:nth-child(13),
