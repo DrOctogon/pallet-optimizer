@@ -1,0 +1,120 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { SolutionTable } from './SolutionTable.tsx'
+import { useAppStore } from '../state/store.ts'
+import { makeResult, makeSolution } from '../test/factories.ts'
+
+beforeEach(() => {
+  useAppStore.setState(useAppStore.getInitialState(), true)
+})
+
+describe('SolutionTable — sorting', () => {
+  it('sorts by cube % descending on first click, ascending on second', () => {
+    const low = makeSolution({ solution_key: 'low', cube_efficiency: 0.3 })
+    const mid = makeSolution({ solution_key: 'mid', cube_efficiency: 0.6 })
+    const high = makeSolution({ solution_key: 'high', cube_efficiency: 0.9 })
+    render(<SolutionTable result={makeResult([low, mid, high])} />)
+
+    const header = screen.getByRole('button', { name: 'Cube %' })
+    fireEvent.click(header)
+    expect(screen.getAllByRole('row').slice(1).map((r) => within(r).getByTestId('cell-cube_efficiency').textContent)).toEqual([
+      '90.0%',
+      '60.0%',
+      '30.0%',
+    ])
+    expect(screen.getByRole('columnheader', { name: 'Cube %' })).toHaveAttribute('aria-sort', 'descending')
+
+    fireEvent.click(header)
+    expect(screen.getAllByRole('row').slice(1).map((r) => within(r).getByTestId('cell-cube_efficiency').textContent)).toEqual([
+      '30.0%',
+      '60.0%',
+      '90.0%',
+    ])
+    expect(screen.getByRole('columnheader', { name: 'Cube %' })).toHaveAttribute('aria-sort', 'ascending')
+  })
+})
+
+describe('SolutionTable — keyboard selection', () => {
+  it('ArrowDown moves aria-selected to the next row', () => {
+    const a = makeSolution({ solution_key: 'a' })
+    const b = makeSolution({ solution_key: 'b' })
+    render(<SolutionTable result={makeResult([a, b])} />)
+
+    const rowA = screen.getByTestId('solution-row-a')
+    expect(rowA).toHaveAttribute('aria-selected', 'true')
+
+    fireEvent.keyDown(rowA, { key: 'ArrowDown' })
+
+    expect(screen.getByTestId('solution-row-b')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('solution-row-a')).toHaveAttribute('aria-selected', 'false')
+  })
+
+  it('ArrowUp does not move past the first row', () => {
+    const a = makeSolution({ solution_key: 'a' })
+    const b = makeSolution({ solution_key: 'b' })
+    render(<SolutionTable result={makeResult([a, b])} />)
+
+    const rowA = screen.getByTestId('solution-row-a')
+    fireEvent.keyDown(rowA, { key: 'ArrowUp' })
+
+    expect(screen.getByTestId('solution-row-a')).toHaveAttribute('aria-selected', 'true')
+  })
+})
+
+describe('SolutionTable — pattern filter', () => {
+  it('hides pinwheel rows when the column chip is selected, and reselects the first visible row', () => {
+    const pin = makeSolution({ solution_key: 'pin', family: 'pinwheel' })
+    const col = makeSolution({ solution_key: 'col', family: 'column' })
+    render(<SolutionTable result={makeResult([pin, col])} />)
+    expect(useAppStore.getState().selectedKey).toBe('pin')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Column' }))
+
+    expect(screen.queryByTestId('solution-row-pin')).not.toBeInTheDocument()
+    expect(screen.getByTestId('solution-row-col')).toBeInTheDocument()
+    expect(useAppStore.getState().selectedKey).toBe('col')
+    expect(screen.getByRole('button', { name: 'Column' })).toHaveAttribute('aria-pressed', 'true')
+  })
+})
+
+describe('SolutionTable — compare checkboxes', () => {
+  it('disables the 4th compare checkbox with the limit tooltip', () => {
+    const sols = ['a', 'b', 'c', 'd'].map((k) => makeSolution({ solution_key: k }))
+    render(<SolutionTable result={makeResult(sols)} />)
+
+    fireEvent.click(screen.getByTestId('compare-a'))
+    fireEvent.click(screen.getByTestId('compare-b'))
+    fireEvent.click(screen.getByTestId('compare-c'))
+
+    const fourth = screen.getByTestId('compare-d')
+    expect(fourth).toBeDisabled()
+    expect(fourth).toHaveAttribute('title', 'Compare up to 3 solutions')
+    expect(useAppStore.getState().compareKeys).toEqual(['a', 'b', 'c'])
+  })
+})
+
+describe('SolutionTable — default selection', () => {
+  it('selects the first solution when selectedKey is absent', () => {
+    const a = makeSolution({ solution_key: 'a' })
+    const b = makeSolution({ solution_key: 'b' })
+    render(<SolutionTable result={makeResult([a, b])} />)
+    expect(useAppStore.getState().selectedKey).toBe('a')
+  })
+})
+
+describe('SolutionTable — badges', () => {
+  it('shows Proven optimal and Search incomplete badges', () => {
+    const s = makeSolution({ solution_key: 'a', proven_optimal: true })
+    render(<SolutionTable result={makeResult([s], { search_complete: false })} />)
+    const row = screen.getByTestId('solution-row-a')
+    expect(within(row).getByTestId('cell-badges')).toHaveTextContent('Proven optimal')
+    expect(within(row).getByTestId('cell-badges')).toHaveTextContent('Search incomplete')
+  })
+})
+
+describe('SolutionTable — zero solutions', () => {
+  it('renders nothing when there are no solutions', () => {
+    const { container } = render(<SolutionTable result={makeResult([], { infeasible: [{ upright: 'H', reason: 'CASE_TOO_TALL' }] })} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+})

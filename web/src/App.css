@@ -21,10 +21,13 @@
 
 .app-centre {
   grid-area: centre;
+  overflow-y: auto;
 }
 
 .app-bottom {
   grid-area: bottom;
+  overflow-y: auto;
+  max-height: 40vh;
   border-top: 1px solid light-dark(#ddd, #333);
 }
 
@@ -38,4 +41,63 @@
   color: light-dark(#b00020, #ff6b6b);
   margin: 0.2rem 0 0;
   font-size: 0.85em;
+}
+
+#viewer-slot {
+  min-height: 200px;
+}
+
+.pattern-filter {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.pattern-filter button[aria-pressed='true'] {
+  font-weight: 700;
+  border-color: light-dark(#333, #ccc);
+}
+
+.solution-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.solution-table th,
+.solution-table td {
+  padding: 0.3rem 0.5rem;
+  text-align: left;
+  border-bottom: 1px solid light-dark(#eee, #333);
+}
+
+.solution-table tr[aria-selected='true'] {
+  background: light-dark(#e6f0ff, #1a2a44);
+}
+
+.compare-strip {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.compare-card {
+  border: 1px solid light-dark(#ddd, #333);
+  border-radius: 4px;
+  padding: 0.5rem;
+}
+
+.compare-card dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 0.1rem 0.5rem;
+  margin: 0.3rem 0 0;
+}
+
+.compare-card dt {
+  color: light-dark(#666, #999);
+}
+
+.notices p[role='alert'] {
+  color: light-dark(#b00020, #ff6b6b);
 }
