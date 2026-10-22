@@ -4,7 +4,7 @@ import { OrbitControls, OrthographicCamera, PerspectiveCamera, Stats } from '@re
 import * as THREE from 'three'
 import type { InstancedMesh } from 'three'
 import type { Inputs, Solution } from '../lib/schema.ts'
-import { isOverhanging, toInstances } from '../three/instances.ts'
+import { isOverhanging, toInstances, viewBounds, type ViewBounds } from '../three/instances.ts'
 
 type ViewMode = '3D' | 'Top' | 'Front' | 'Side'
 const VIEW_MODES: ViewMode[] = ['3D', 'Top', 'Front', 'Side']
@@ -78,13 +78,23 @@ function LayerMesh({ matrices, overhangFlags }: LayerMeshProps) {
   )
 }
 
-type Bounds = { lengthM: number; widthM: number; heightM: number }
-
-/** Perspective + OrbitControls for '3D'; a bounds-fitted orthographic camera for the presets. */
-function CameraRig({ view, target, bounds }: { view: ViewMode; target: [number, number, number]; bounds: Bounds }) {
+/**
+ * Perspective + OrbitControls for '3D'; a bounds-fitted orthographic camera for the
+ * presets. `bounds` is the union of the pallet and load footprints (`viewBounds`,
+ * instances.ts) so overhanging — including negative-coordinate — cases aren't cropped
+ * out of Top/Front/Side; the camera is centred on the bounds' own centroid (not the
+ * pallet's) so asymmetric overhang still frames correctly.
+ */
+function CameraRig({ view, bounds }: { view: ViewMode; bounds: ViewBounds }) {
   const { size } = useThree()
   const camRef = useRef<THREE.OrthographicCamera | null>(null)
-  const maxDim = Math.max(bounds.lengthM, bounds.widthM, bounds.heightM) || 1
+  const lengthSpan = bounds.maxX - bounds.minX
+  const widthSpan = bounds.maxZ - bounds.minZ
+  const maxDim = Math.max(lengthSpan, widthSpan, bounds.height) || 1
+  const target: [number, number, number] = useMemo(
+    () => [(bounds.minX + bounds.maxX) / 2, bounds.height / 2, (bounds.minZ + bounds.maxZ) / 2],
+    [bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ, bounds.height],
+  )
 
   useLayoutEffect(() => {
     camRef.current?.lookAt(target[0], target[1], target[2])
@@ -93,16 +103,19 @@ function CameraRig({ view, target, bounds }: { view: ViewMode; target: [number, 
   if (view === '3D') {
     return (
       <>
-        <PerspectiveCamera makeDefault position={[maxDim * 1.4, maxDim * 1.2, maxDim * 1.8]} />
+        <PerspectiveCamera
+          makeDefault
+          position={[target[0] + maxDim * 1.4, target[1] + maxDim * 1.2, target[2] + maxDim * 1.8]}
+        />
         <OrbitControls target={target} makeDefault />
       </>
     )
   }
 
   const spanByView: Record<'Top' | 'Front' | 'Side', number> = {
-    Top: Math.max(bounds.lengthM, bounds.widthM),
-    Front: Math.max(bounds.lengthM, bounds.heightM),
-    Side: Math.max(bounds.widthM, bounds.heightM),
+    Top: Math.max(lengthSpan, widthSpan),
+    Front: Math.max(lengthSpan, bounds.height),
+    Side: Math.max(widthSpan, bounds.height),
   }
   const positionByView: Record<'Top' | 'Front' | 'Side', [number, number, number]> = {
     Top: [target[0], target[1] + maxDim * 3, target[2]],
@@ -180,8 +193,7 @@ function Viewer3DCanvas({ solution, inputs, view, setView, visibleLayers, setVis
   const lengthM = pallet.length_mm / 1000
   const widthM = pallet.width_mm / 1000
   const heightM = solution.load_height_mm / 1000
-  const target: [number, number, number] = [0, heightM / 2, 0]
-  const bounds: Bounds = { lengthM, widthM, heightM }
+  const bounds = useMemo(() => viewBounds(solution, pallet), [solution, pallet])
 
   const debug = isDebugMode()
 
@@ -212,7 +224,7 @@ function Viewer3DCanvas({ solution, inputs, view, setView, visibleLayers, setVis
         <Canvas gl={{ preserveDrawingBuffer: true }}>
           <ambientLight intensity={0.6} />
           <directionalLight position={[lengthM, heightM * 2, widthM]} intensity={0.8} />
-          <CameraRig view={view} target={target} bounds={bounds} />
+          <CameraRig view={view} bounds={bounds} />
           <mesh position={[0, pallet.height_mm / 2000, 0]}>
             <boxGeometry args={[lengthM, pallet.height_mm / 1000, widthM]} />
             <meshStandardMaterial color="#8a6d3b" />

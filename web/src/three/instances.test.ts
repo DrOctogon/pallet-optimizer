@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isOverhanging, toInstances } from './instances.ts'
+import { isOverhanging, toInstances, viewBounds } from './instances.ts'
 import { makeSolution } from '../test/factories.ts'
 
 const pallet = { length_mm: 1219.2, width_mm: 1016.0, height_mm: 152.4 }
@@ -97,5 +97,60 @@ describe('isOverhanging', () => {
 
   it('is true for negative coordinates', () => {
     expect(isOverhanging({ x_mm: -10, y_mm: 0, dx_mm: 406.4, dy_mm: 304.8 }, pallet)).toBe(true)
+  })
+})
+
+describe('viewBounds', () => {
+  it('equals the pallet footprint (centred) when the load has no overhang', () => {
+    const solution = makeSolution({
+      layer_a: [{ x_mm: 0, y_mm: 0, dx_mm: 406.4, dy_mm: 304.8 }],
+      layer_b: null,
+      layer_sequence: ['A'],
+    })
+
+    const bounds = viewBounds(solution, pallet)
+
+    expect(bounds.minX).toBeCloseTo(-pallet.length_mm / 2 / 1000, 6)
+    expect(bounds.maxX).toBeCloseTo(pallet.length_mm / 2 / 1000, 6)
+    expect(bounds.minZ).toBeCloseTo(-pallet.width_mm / 2 / 1000, 6)
+    expect(bounds.maxZ).toBeCloseTo(pallet.width_mm / 2 / 1000, 6)
+    expect(bounds.height).toBeCloseTo(solution.load_height_mm / 1000, 6)
+  })
+
+  it('expands to contain every overhanging case, including negative coordinates', () => {
+    // Case A sticks out past the length-min edge (x_mm = -50); case B sticks out past the
+    // length-max edge (x_mm + dx_mm = pallet.length_mm + 80); neither is representable by
+    // load_length_mm/load_width_mm alone (those give a span, not an offset).
+    const solution = makeSolution({
+      cases_per_layer: 2,
+      layers: 1,
+      load_length_mm: pallet.length_mm + 130, // span only — doesn't say which side overhangs
+      layer_a: [
+        { x_mm: -50, y_mm: 0, dx_mm: 406.4, dy_mm: 304.8 },
+        { x_mm: pallet.length_mm - 326.4, y_mm: 0, dx_mm: 406.4, dy_mm: 304.8 }, // edge at L + 80
+      ],
+      layer_b: null,
+      layer_sequence: ['A'],
+    })
+
+    const bounds = viewBounds(solution, pallet)
+    const placements = solution.layer_a
+
+    for (const p of placements) {
+      const caseMinX = (p.x_mm - pallet.length_mm / 2) / 1000
+      const caseMaxX = (p.x_mm + p.dx_mm - pallet.length_mm / 2) / 1000
+      const caseMinZ = (p.y_mm - pallet.width_mm / 2) / 1000
+      const caseMaxZ = (p.y_mm + p.dy_mm - pallet.width_mm / 2) / 1000
+      expect(bounds.minX).toBeLessThanOrEqual(caseMinX)
+      expect(bounds.maxX).toBeGreaterThanOrEqual(caseMaxX)
+      expect(bounds.minZ).toBeLessThanOrEqual(caseMinZ)
+      expect(bounds.maxZ).toBeGreaterThanOrEqual(caseMaxZ)
+    }
+
+    // And it's not just "contains" — it's tight to the actual overhang, confirming the
+    // fix reads placements rather than pallet dims (would be constant otherwise).
+    expect(bounds.minX).toBeCloseTo((-50 - pallet.length_mm / 2) / 1000, 6)
+    expect(bounds.maxX).toBeCloseTo((pallet.length_mm + 80 - pallet.length_mm / 2) / 1000, 6)
+    expect(bounds.height).toBeCloseTo(solution.load_height_mm / 1000, 6)
   })
 })
