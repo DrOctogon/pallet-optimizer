@@ -8,6 +8,7 @@ import { useSolve } from '../lib/useSolve.ts'
 import { useAppStore } from '../state/store.ts'
 import { formatInputLength } from '../lib/units.ts'
 import * as api from '../lib/api.ts'
+import * as casesApi from '../lib/casesApi.ts'
 
 vi.mock('../lib/api.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api.ts')>()
@@ -18,6 +19,11 @@ vi.mock('../lib/api.ts', async (importOriginal) => {
     deletePallet: vi.fn(),
     solveRequest: vi.fn(),
   }
+})
+
+vi.mock('../lib/casesApi.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/casesApi.ts')>()
+  return { ...actual, listCases: vi.fn() }
 })
 
 function wrapperFor(client: QueryClient) {
@@ -37,6 +43,7 @@ beforeEach(() => {
   vi.mocked(api.createPallet).mockReset()
   vi.mocked(api.deletePallet).mockReset()
   vi.mocked(api.solveRequest).mockReset()
+  vi.mocked(casesApi.listCases).mockReset().mockResolvedValue([])
 })
 
 afterEach(() => {

@@ -196,6 +196,7 @@ describe('customCaseSchema', () => {
     const result = customCaseSchema.safeParse({
       id: 'abc',
       name: 'My case',
+      basis: 'outside',
       dims_mm: { length: 400, width: 150, height: 200 },
       style: 'rsc',
       board: { key: 'c', name: 'C flute single wall', caliper_mm: 4.0, grammage_gsm: 481.6 },
@@ -208,5 +209,23 @@ describe('customCaseSchema', () => {
       updated_at: '2026-01-01T00:00:00Z',
     })
     expect(result.success).toBe(true)
+  })
+
+  it('rejects a saved custom case missing basis (Wave B ruling: CustomCase carries basis)', () => {
+    const result = customCaseSchema.safeParse({
+      id: 'abc',
+      name: 'My case',
+      dims_mm: { length: 400, width: 150, height: 200 },
+      style: 'rsc',
+      board: { key: 'c', name: 'C flute single wall', caliper_mm: 4.0, grammage_gsm: 481.6 },
+      allowances: null,
+      blank: { joint_mm: 35, flap_gap_mm: 3 },
+      dividers: { enabled: false, thickness_mm: 2, grammage_gsm: 400 },
+      rounding_mm: 1,
+      version: 1,
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    })
+    expect(result.success).toBe(false)
   })
 })

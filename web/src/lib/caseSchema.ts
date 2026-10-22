@@ -97,6 +97,7 @@ export const customCaseSchema = z
   .object({
     id: z.string(),
     name: z.string().max(80),
+    basis: basisEnum,
     dims_mm: dims3Schema,
     style: caseStyleEnum,
     board: boardSchema,
