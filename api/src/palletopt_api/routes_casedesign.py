@@ -4,11 +4,15 @@
 
 import logging
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
+from palletopt_solver import Inputs, solve
 from palletopt_solver.casedesign import design_cases
 from palletopt_solver.casedesign.catalog import BOARDS, CASE_PRESETS
 from palletopt_solver.casedesign.models import CaseDesignInputs
+
+from .models import CaseDesignReportRequest
+from .report_case import build_case_report
 
 logger = logging.getLogger("palletopt_api")
 
@@ -51,3 +55,63 @@ def boards_endpoint() -> dict:
 @router.get("/case-presets")
 def case_presets_endpoint() -> dict:
     return {"presets": [preset.model_dump(mode="json") for preset in CASE_PRESETS]}
+
+
+@router.post("/case-design/report.pdf")
+def case_design_report_endpoint(req: CaseDesignReportRequest, request: Request) -> Response:
+    """`POST /api/case-design/report.pdf` (§9, task P11): re-solves
+    server-side (never trusts client-supplied candidate geometry), picks
+    the candidate by `candidate_key`, re-solves its `pallet_case` via
+    `solve()` (the same logic `/api/solve` uses), then renders the
+    two-page PDF for `pallet_solution_key` (or the best solution when
+    null).
+    """
+    executor = request.app.state.case_executor
+    try:
+        result = design_cases(req.inputs, executor=executor)
+    except Exception:
+        logger.exception("case design failed")
+        return JSONResponse(status_code=500, content={"error": "case_design_failed"})
+    if result.meta.pool_degraded and executor is not None:
+        _replace_degraded_pool(request.app)
+
+    candidate = next((c for c in result.candidates if c.candidate_key == req.candidate_key), None)
+    if candidate is None:
+        return JSONResponse(status_code=404, content={"error": "candidate_not_found"})
+
+    pallet_inputs = Inputs(
+        schema_version=1,
+        mode="single_sku_case",
+        case=candidate.pallet_case,
+        pallet=req.inputs.pallet,
+        constraints=req.inputs.constraints,
+    )
+    try:
+        pallet_result = solve(pallet_inputs)
+    except Exception:
+        logger.exception("case design pallet solve failed")
+        return JSONResponse(status_code=500, content={"error": "solve_failed"})
+
+    if req.pallet_solution_key is not None:
+        solution = next(
+            (s for s in pallet_result.solutions if s.solution_key == req.pallet_solution_key), None
+        )
+        if solution is None:
+            return JSONResponse(status_code=404, content={"error": "pallet_solution_not_found"})
+    elif pallet_result.solutions:
+        solution = pallet_result.solutions[0]
+    else:
+        logger.error("candidate %s has no pallet solutions on re-solve", req.candidate_key)
+        return JSONResponse(status_code=500, content={"error": "solve_failed"})
+
+    try:
+        pdf_bytes = build_case_report(req, candidate, pallet_result, solution)
+    except Exception:
+        logger.exception("case design report build failed")
+        return JSONResponse(status_code=500, content={"error": "report_failed"})
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="case-design-report.pdf"'},
+    )

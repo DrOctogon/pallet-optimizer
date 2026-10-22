@@ -113,3 +113,19 @@ class ReportRequest(BaseModel):
     inputs: Inputs
     solution_key: str
     snapshot_png_base64: str | None = None
+
+
+class CaseDesignReportRequest(BaseModel):
+    """Request body for `POST /api/case-design/report.pdf` (design spec §9;
+    task P11). The server re-solves from `inputs` (via `design_cases`, then
+    `solve()` on the chosen candidate's `pallet_case`) rather than trusting
+    client-supplied geometry; `candidate_key` picks the case candidate,
+    `pallet_solution_key` picks the pallet solution (null = the best one).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    inputs: CaseDesignInputs
+    candidate_key: str
+    pallet_solution_key: str | None = None
+    unit_system: Literal["imperial", "metric"]

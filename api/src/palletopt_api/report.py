@@ -551,3 +551,13 @@ def build_report(
     c.showPage()
     c.save()
     return buf.getvalue()
+
+
+# --- exported helper names (task P11): no behaviour change, report.py's own
+# `build_report` keeps calling the private names above. `report_case.py`
+# imports these public aliases so the case-design PDF's pallet page (§9
+# page 2) reuses the exact same drawing/text logic as the slice 1 report,
+# instead of a second, divergent copy. ---------------------------------
+
+solution_detail_lines = _solution_detail_lines
+side_elevation_drawing = _side_elevation_drawing
