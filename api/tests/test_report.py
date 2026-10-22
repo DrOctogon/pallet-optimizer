@@ -1,4 +1,10 @@
-"""Tests for `POST /api/report.pdf` (design spec §9, §11.2; task-15-brief.md)."""
+"""Tests for `POST /api/report.pdf` (design spec §9, §11.2; task-15-brief.md).
+
+Fix round 1 adds coverage for the controller's rendered-page findings:
+units inside vector drawings (I1), a dimensioned side elevation (I2),
+human solution labels (M1), the '×' convention (M2), and the Layer
+A/B-vs-column-stack layout (M3).
+"""
 
 import base64
 import copy
@@ -8,6 +14,14 @@ import zlib
 
 import palletopt_api.routes_solve as routes_solve
 import pytest
+from palletopt_api.models import ReportRequest
+from palletopt_api.report import (
+    TIMES,
+    build_layer_drawings,
+    human_solution_label,
+    report_lines,
+)
+from palletopt_solver import solve
 
 MEDIABOX_RE = re.compile(rb"/MediaBox \[\s*0 0 ([\d.]+) ([\d.]+)\s*\]")
 
@@ -153,3 +167,135 @@ def test_report_no_project_name_defaults(client, valid_inputs):
     del req["project_name"]
     resp = client.post("/api/report.pdf", json=req)
     assert resp.status_code == 200
+
+
+def _solve_result_and_solution(inputs: dict, unit_system: str = "imperial"):
+    """Solve `inputs` directly (bypassing the HTTP layer) and return the
+    `(ReportRequest, SolveResult, Solution)` triple `report_lines`/
+    `build_report` expect.
+    """
+    req = ReportRequest(project_name="x", unit_system=unit_system, inputs=inputs, solution_key="")
+    result = solve(req.inputs)
+    assert result.solutions, "expected at least one solution"
+    solution = result.solutions[0]
+    return req, result, solution
+
+
+# --- I1: units + '×' inside drawing text (report_lines pure function) -----
+
+
+def test_report_lines_imperial_has_no_metric_units(valid_inputs):
+    req, result, solution = _solve_result_and_solution(valid_inputs, "imperial")
+    lines = report_lines(req, result, solution)
+    # Exclude the free-text pallet name line: a pallet's *name* (e.g. "GMA
+    # 48x40 in") may legitimately contain unit-like substrings; only the
+    # computed/formatted values must obey the unit-display rule.
+    text = "\n".join(line for line in lines if not line.startswith("Pallet:"))
+    assert " mm" not in text
+    assert " kg" not in text
+
+
+def test_report_lines_metric_has_no_imperial_units(valid_inputs):
+    req, result, solution = _solve_result_and_solution(valid_inputs, "metric")
+    lines = report_lines(req, result, solution)
+    text = "\n".join(line for line in lines if not line.startswith("Pallet:"))
+    assert " in" not in text
+    assert " lb" not in text
+
+
+def test_report_lines_uses_times_sign_not_x(valid_inputs):
+    req, result, solution = _solve_result_and_solution(valid_inputs, "imperial")
+    lines = report_lines(req, result, solution)
+    text = "\n".join(lines)
+    assert TIMES in text
+    assert f"{solution.cases_per_layer}/layer {TIMES} {solution.layers} layers" in text
+    # No stray bare ' x ' left over from the old 'L x W x H' convention.
+    assert " x " not in text
+
+
+# --- M1: human solution label + traceable raw key -------------------------
+
+
+def test_human_solution_label_matches_web_app_dictionaries(valid_inputs):
+    _, _, solution = _solve_result_and_solution(valid_inputs, "imperial")
+    label = human_solution_label(solution)
+    assert "Column" in label or "Two-block" in label or "Pinwheel" in label
+    assert "Column stack" in label or "Interlock" in label
+    assert f"({solution.upright})" in label
+
+
+def test_report_lines_contains_human_label_and_key_line(valid_inputs):
+    req, result, solution = _solve_result_and_solution(valid_inputs, "imperial")
+    lines = report_lines(req, result, solution)
+    assert human_solution_label(solution) in lines
+    assert f"Key: {solution.solution_key}" in lines
+
+
+# --- I2: dimensioned side elevation ----------------------------------------
+
+
+def test_report_lines_has_height_and_length_dimension_labels(valid_inputs):
+    req, result, solution = _solve_result_and_solution(valid_inputs, "imperial")
+    lines = report_lines(req, result, solution)
+    assert any("Load height" in line for line in lines)
+    assert any("Pallet height" in line for line in lines)
+    assert any("Load length" in line for line in lines)
+
+
+# --- M3: Layer A/B vs. column-stack layout ---------------------------------
+
+
+def test_build_layer_drawings_single_for_column_stack(valid_inputs):
+    req, _, solution = _solve_result_and_solution(valid_inputs, "imperial")
+    assert solution.stack_mode == "column"
+    assert solution.layer_b is None
+    drawings = build_layer_drawings(solution, req.inputs.pallet, 100, 100)
+    assert len(drawings) == 1
+
+
+def test_build_layer_drawings_two_for_interlock(valid_inputs):
+    interlock_inputs = copy.deepcopy(valid_inputs)
+    interlock_inputs["case"]["length_mm"] = 620
+    interlock_inputs["case"]["width_mm"] = 510
+    interlock_inputs["case"]["allowed_upright"] = ["H", "W", "L"]
+    interlock_inputs["constraints"]["max_overhang_mm"] = {"length": 12, "width": 5}
+    req, result, _ = _solve_result_and_solution(interlock_inputs, "imperial")
+    interlock = next((s for s in result.solutions if s.stack_mode == "interlock"), None)
+    assert interlock is not None, "fixture expected to produce an interlock solution"
+    drawings = build_layer_drawings(interlock, req.inputs.pallet, 100, 100)
+    assert len(drawings) == 2
+    assert interlock.layer_b is not None
+    assert report_lines(req, result, interlock).count("Layer B \u2014 top view") == 1
+
+
+def test_report_lines_column_stack_shows_note(valid_inputs):
+    req, result, solution = _solve_result_and_solution(valid_inputs, "imperial")
+    assert solution.stack_mode == "column"
+    lines = report_lines(req, result, solution)
+    assert "All layers identical (column stack)" in lines
+    assert "Layer B \u2014 top view" not in lines
+
+
+def test_report_strings_all_set_helvetica_font(valid_inputs):
+    """ReportLab graphics `String`s default to Times-Roman; every `String(`
+    call in report.py must pass `fontName=` explicitly (I1). Checked at the
+    source level (AST) since the actual PDF content stream is compressed
+    and ReportLab always *declares* a Times-Roman font resource regardless
+    of whether it's ever selected — a content-stream string match would be
+    a false positive.
+    """
+    import ast
+    import inspect
+
+    import palletopt_api.report as report_module
+
+    tree = ast.parse(inspect.getsource(report_module))
+    missing_lines = [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "String"
+        and not any(kw.arg == "fontName" for kw in node.keywords)
+    ]
+    assert missing_lines == [], f"String() calls missing fontName=: source lines {missing_lines}"
