@@ -83,19 +83,14 @@ def get_project(project_id: str, request: Request) -> Project:
 
 @router.put("/{project_id}", response_model=Project)
 def update_project(project_id: str, update: ProjectUpdate, request: Request) -> Project:
+    """Optimistic-concurrency update. The version check and the write are
+    one atomic `UPDATE ... WHERE id = ? AND version = ?` (see `db.py`), so
+    two concurrent PUTs racing on the same stale version can never both
+    succeed: at most one `rowcount == 1`, the other gets 0 and a 409.
+    """
     now = datetime.now(UTC).isoformat()
     with db.connect(_db_path(request)) as conn:
-        row = db.get_project(conn, project_id)
-        if row is None:
-            raise HTTPException(status_code=404, detail={"error": "not_found"})
-        current_version = row["version"]
-        if update.version != current_version:
-            raise HTTPException(
-                status_code=409,
-                detail={"error": "version_conflict", "current_version": current_version},
-            )
-        new_version = current_version + 1
-        db.update_project(
+        rowcount = db.update_project(
             conn,
             {
                 "id": project_id,
@@ -103,20 +98,20 @@ def update_project(project_id: str, update: ProjectUpdate, request: Request) -> 
                 "unit_system": update.unit_system,
                 "inputs_json": update.inputs.model_dump_json(),
                 "selected_solution_key": update.selected_solution_key,
-                "version": new_version,
                 "updated_at": now,
+                "expected_version": update.version,
             },
         )
-    return Project(
-        id=project_id,
-        name=update.name,
-        unit_system=update.unit_system,
-        inputs=update.inputs,
-        selected_solution_key=update.selected_solution_key,
-        version=new_version,
-        created_at=row["created_at"],
-        updated_at=now,
-    )
+        if rowcount == 0:
+            current = db.get_project(conn, project_id)
+            if current is None:
+                raise HTTPException(status_code=404, detail={"error": "not_found"})
+            raise HTTPException(
+                status_code=409,
+                detail={"error": "version_conflict", "current_version": current["version"]},
+            )
+        row = db.get_project(conn, project_id)
+    return _row_to_project(row)
 
 
 @router.delete("/{project_id}", status_code=204)

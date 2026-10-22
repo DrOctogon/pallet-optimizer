@@ -110,18 +110,29 @@ def get_project(conn: sqlite3.Connection, project_id: str) -> sqlite3.Row | None
 
 
 def list_projects(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute("SELECT id, name, updated_at FROM projects ORDER BY updated_at DESC").fetchall()
+    return conn.execute(
+        "SELECT id, name, updated_at FROM projects ORDER BY updated_at DESC, id DESC"
+    ).fetchall()
 
 
 def update_project(conn: sqlite3.Connection, row: dict) -> int:
-    """`row` must include `id`, the new `version`/`updated_at`, and all
-    mutable columns. Returns the number of rows updated (0 or 1).
+    """Atomic conditional write: `row` must include `id`, `expected_version`
+    (the version the caller last saw), `updated_at`, and all other mutable
+    columns. The version check and the increment happen in the single
+    `UPDATE ... WHERE id = ? AND version = ?` statement below, so concurrent
+    callers racing on the same stale version can never both succeed.
+
+    Returns the number of rows updated: 1 on success, 0 if `id` doesn't
+    exist or `expected_version` no longer matches the stored version (the
+    caller must re-read the row on the same connection to tell those two
+    cases apart and return 404 vs. 409).
     """
     with conn:
         cur = conn.execute(
             "UPDATE projects SET name = :name, unit_system = :unit_system, "
             "inputs_json = :inputs_json, selected_solution_key = :selected_solution_key, "
-            "version = :version, updated_at = :updated_at WHERE id = :id",
+            "version = version + 1, updated_at = :updated_at "
+            "WHERE id = :id AND version = :expected_version",
             row,
         )
     return cur.rowcount

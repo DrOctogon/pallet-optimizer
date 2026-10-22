@@ -38,6 +38,26 @@ def test_project_list_newest_first(client, valid_inputs):
     assert ids.index(second["id"]) < ids.index(first["id"])
 
 
+def test_project_list_tiebreak_same_updated_at(client, db_path, valid_inputs):
+    now = "2024-01-01T00:00:00+00:00"
+    conn = sqlite3.connect(db_path)
+    try:
+        for project_id in ("aaa", "bbb"):
+            conn.execute(
+                "INSERT INTO projects "
+                "(id, name, unit_system, inputs_json, selected_solution_key, "
+                "version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (project_id, project_id, "metric", json.dumps(valid_inputs), None, 1, now, now),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    listing = client.get("/api/projects").json()
+    ids = [p["id"] for p in listing]
+    assert ids == ["bbb", "aaa"]
+
+
 def test_project_put_increments_version(client, valid_inputs):
     created = client.post("/api/projects", json=_make_payload(valid_inputs)).json()
     update_payload = {**_make_payload(valid_inputs, "Renamed"), "version": 1}
