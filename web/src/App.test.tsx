@@ -325,3 +325,47 @@ describe('App — CaseViewer3D receives the selected candidate from the design r
     expect(useCaseStore.getState().selectedKey).toBe('rsc|c|4000|2,2,4|0|408000x158000x216000|12|H')
   })
 })
+
+/**
+ * Fix round 1, Critical #1 (task-W7-review.md): `TopBar.tsx:52` dropped `isCurrent` when
+ * dispatching to `CaseActions`, so the real `isCurrent` computed by `App.tsx`'s one
+ * `useCaseDesign()` call never reached it — `CaseActions` fell back to its own
+ * `isCurrent = true` default and Share/PDF stayed enabled even while a newer debounced
+ * case-design request was in flight. This renders the real `App` (not `CaseActions`
+ * directly, which is how the bug went undetected) to exercise the whole
+ * `App → TopBar → CaseActions` composition.
+ */
+describe('App — Case mode Share/PDF are disabled while the design result is not current (Fix round 1, Critical #1)', () => {
+  it('disables Share link and PDF during the debounce window after an input change, then re-enables once current again', async () => {
+    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult({ candidates: [makeCandidate()] }))
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(useCaseStore.getState().selectedKey).not.toBeNull())
+
+    expect(screen.getByRole('button', { name: 'Share link' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PDF' })).not.toBeDisabled()
+
+    // Mutate `inputs` directly on the store (bypassing `patchInputs`/`setInputs`, which
+    // also clear `selectedKey` as a side effect of a real field edit) so the *only* thing
+    // that changes is the design result's currency — isolating the `isCurrent` gate from
+    // the separate "no selection" gate, which would mask this regression otherwise.
+    act(() => {
+      const s = useCaseStore.getState()
+      useCaseStore.setState({ inputs: { ...s.inputs, product: { ...s.inputs.product, weight_kg: s.inputs.product.weight_kg + 1 } } })
+    })
+
+    expect(useCaseStore.getState().selectedKey).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Share link' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PDF' })).toBeDisabled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Share link' })).not.toBeDisabled())
+    expect(screen.getByRole('button', { name: 'PDF' })).not.toBeDisabled()
+  })
+})

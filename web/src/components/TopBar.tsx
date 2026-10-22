@@ -49,7 +49,12 @@ type TopBarProps = {
  */
 export function TopBar(props: TopBarProps) {
   const mode = useAppStore((s) => s.mode)
-  if (mode === 'case') return <CaseActions />
+  // Fix round 1, Critical #1: `CaseActions` must receive the real `isCurrent` the app
+  // computed (via `useCaseDesign()`), not its own `isCurrent = true` default — otherwise
+  // Share/PDF's `!isCurrent` gate never fires through this, the only render path that
+  // exists in the running app. `result`/`shareDecodeError`/`onDismissShareError` are
+  // pallet-only props `CaseActions` doesn't take, so only `isCurrent` is forwarded.
+  if (mode === 'case') return <CaseActions isCurrent={props.isCurrent} />
   return <PalletTopBar {...props} />
 }
 
