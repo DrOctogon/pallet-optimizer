@@ -3,24 +3,30 @@ Excluded from the default `pytest` run by the `bench` marker/`addopts`
 in the repo-root `pyproject.toml`; run explicitly with `make bench`
 (`pytest -m bench solver/tests/bench -s`) to see the timing table.
 
-Each case times `design_cases()` serial (no executor; the P6 pipeline
-never creates a pool itself, and this suite keeps pool experiments out
-of the repo per global-constraints.md), min of 3 timed runs after 1
-untimed warm-up run, matching `test_bench.py`'s convention.
-
-The worst-legal case's spec target (<= 5.0 s) is for the *pooled* run
-(`ProcessPoolExecutor(4)`); that number comes from a one-off scratch
-script, not from this file, and is recorded in task-P7-report.md
-alongside this file's serial numbers.
+Fix round 1 (controller ruling, spec §11a): criterion 6 is measured "in
+the shipped API configuration", i.e. with the 4-worker pool of §5.2, not
+serial. Each case times `design_cases(..., executor=pool)` against a
+module-scoped `case_pool` fixture that builds the exact same
+`ProcessPoolExecutor(min(4, os.cpu_count()), mp_context=spawn)` as
+`api/src/palletopt_api/main.py`'s lifespan handler, and warms it with one
+solve the same way, before any timing. The pooled time is what's
+asserted against the target; the serial time (no executor) is still
+measured and printed on the same row, for information only -- it is
+never asserted, since `design_cases` itself never creates a pool
+(global-constraints.md: "the API injects one").
 """
 
+import multiprocessing
+import os
 import time
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 import pytest
 from palletopt_solver.casedesign import limits as climits
 from palletopt_solver.casedesign.limits import ordered_factorizations_count
 from palletopt_solver.casedesign.models import CaseDesignInputs
-from palletopt_solver.casedesign.sweep import design_cases
+from palletopt_solver.casedesign.sweep import design_cases, solve_job
 
 # GMA 48x40 in pallet (spec §4.4 presets), copied as a plain dict from
 # api/src/palletopt_api/presets.py / test_bench.py's PRESETS[0] so this
@@ -104,7 +110,7 @@ WORST_LEGAL_COUNTS: list[int] = [
 
 TYPICAL_TARGET_S = 1.0
 RANGE_TARGET_S = 2.0
-WORST_LEGAL_POOL_TARGET_S = 5.0  # pooled; see task-P7-report.md for the measurement
+WORST_LEGAL_TARGET_S = 5.0
 
 _WARMUP_RUNS = 1
 _TIMED_RUNS = 3
@@ -144,75 +150,118 @@ def _request(
     )
 
 
-def _min_timing(inputs: CaseDesignInputs):
+def _contract_solve_request_path() -> Path:
+    """`docs/contract/solve-request.v1.example.json`, used to warm the
+    pool with one trivial solve -- exactly what `api/src/palletopt_api/
+    main.py`'s lifespan handler does at API startup (spec §5.2).
+    Duplicated here (not imported from `palletopt_api`) because `solver`
+    is a pure library and never imports the API package.
+    """
+    return Path(__file__).resolve().parents[3] / "docs" / "contract" / "solve-request.v1.example.json"
+
+
+@pytest.fixture(scope="module")
+def case_pool():
+    """The shipped API worker-pool configuration (spec §5.2; criterion 6
+    is measured against this per the spec §11a build-time amendment):
+    `ProcessPoolExecutor(min(4, os.cpu_count()), mp_context=spawn)`,
+    warmed with one solve before any benchmark timing, same as `main.py`'s
+    lifespan handler warms it at API startup.
+    """
+    workers = min(4, os.cpu_count() or 1)
+    executor = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"))
+    payload = _contract_solve_request_path().read_text(encoding="utf-8")
+    executor.submit(solve_job, payload, False).result()
+    yield executor
+    executor.shutdown(wait=True)
+
+
+def _min_timing(inputs: CaseDesignInputs, *, executor: ProcessPoolExecutor | None):
     """Min of `_TIMED_RUNS` timed `design_cases()` calls after
-    `_WARMUP_RUNS` untimed warm-up calls; returns `(best_seconds, last_result)`."""
+    `_WARMUP_RUNS` untimed warm-up calls; returns `(best_seconds, last_result)`.
+    `executor=None` times the serial path; a `case_pool` times the pooled
+    (shipped API) path."""
     for _ in range(_WARMUP_RUNS):
-        design_cases(inputs)
+        design_cases(inputs, executor=executor)
     best = None
     result = None
     for _ in range(_TIMED_RUNS):
         t0 = time.perf_counter()
-        result = design_cases(inputs)
+        result = design_cases(inputs, executor=executor)
         elapsed = time.perf_counter() - t0
         best = elapsed if best is None else min(best, elapsed)
     assert best is not None and result is not None
     return best, result
 
 
-def _print_row(label: str, elapsed: float, target: float) -> None:
-    mark = "OK" if elapsed <= target else "MISS"
+def _print_row(label: str, pool_elapsed: float, target: float, serial_elapsed: float) -> None:
+    mark = "OK" if pool_elapsed <= target else "MISS"
     print()
-    print(f"{'case':<55}{'time (s)':>12}{'target (s)':>14}")
-    print(f"{label:<55}{elapsed:>12.4f}{target:>14.2f}  {mark}")
+    print(f"{'case':<55}{'pool (s)':>10}{'target (s)':>12}{'serial (s, info)':>18}")
+    print(f"{label:<55}{pool_elapsed:>10.4f}{target:>12.2f}{serial_elapsed:>18.4f}  {mark}")
 
 
 @pytest.mark.bench
-def test_bench_casedesign_typical() -> None:
+def test_bench_casedesign_typical(case_pool: ProcessPoolExecutor) -> None:
     # Spec §1 criterion 6 "typical" case: product 100x50x200mm, count
-    # [12], all six product orientations, GMA pallet.
+    # [12], all six product orientations, GMA pallet. Measured "in the
+    # shipped API configuration" (spec §11a) -- i.e. with the pool.
     inputs = _request([12], 100.0, 50.0, 200.0, 0.5)
-    elapsed, _result = _min_timing(inputs)
-    _print_row("typical 100x50x200 count=12 (6 orient.) on GMA", elapsed, TYPICAL_TARGET_S)
-    assert elapsed <= TYPICAL_TARGET_S, f"typical target ({TYPICAL_TARGET_S}s) missed: {elapsed:.4f}s"
+    pool_elapsed, _result = _min_timing(inputs, executor=case_pool)
+    serial_elapsed, _result = _min_timing(inputs, executor=None)
+    label = "typical 100x50x200 count=12 (6 orient.) on GMA"
+    _print_row(label, pool_elapsed, TYPICAL_TARGET_S, serial_elapsed)
+    assert pool_elapsed <= TYPICAL_TARGET_S, (
+        f"typical target ({TYPICAL_TARGET_S}s) missed: {pool_elapsed:.4f}s"
+    )
 
 
 @pytest.mark.bench
-def test_bench_casedesign_range() -> None:
+def test_bench_casedesign_range(case_pool: ProcessPoolExecutor) -> None:
     # Spec §1 criterion 6 "range" case: counts 6-24, same product, all
-    # six orientations, GMA pallet.
+    # six orientations, GMA pallet. Measured "in the shipped API
+    # configuration" (spec §11a) -- i.e. with the pool.
     inputs = _request(list(range(6, 25)), 100.0, 50.0, 200.0, 0.5)
-    elapsed, _result = _min_timing(inputs)
-    _print_row("range counts 6-24 (6 orient.) on GMA", elapsed, RANGE_TARGET_S)
-    assert elapsed <= RANGE_TARGET_S, f"range target ({RANGE_TARGET_S}s) missed: {elapsed:.4f}s"
+    pool_elapsed, _result = _min_timing(inputs, executor=case_pool)
+    serial_elapsed, _result = _min_timing(inputs, executor=None)
+    _print_row("range counts 6-24 (6 orient.) on GMA", pool_elapsed, RANGE_TARGET_S, serial_elapsed)
+    assert pool_elapsed <= RANGE_TARGET_S, f"range target ({RANGE_TARGET_S}s) missed: {pool_elapsed:.4f}s"
 
 
 @pytest.mark.bench
-def test_bench_casedesign_worst_legal() -> None:
+def test_bench_casedesign_worst_legal(case_pool: ProcessPoolExecutor) -> None:
     # Spec §1 criterion 6 "worst legal" case: `WORST_LEGAL_COUNTS` (60
     # counts) with a small product, all six orientations -- the
     # slowest search constructible inside the §4.4 raw-candidate cap.
-    # This test only measures the serial number: the <= 5.0s target is
-    # for the *pooled* run (ProcessPoolExecutor(4)), measured by a
-    # one-off scratch script and recorded in task-P7-report.md, since
-    # `design_cases` never creates its own pool (global-constraints.md:
-    # "the API injects one") and pool experiments stay out of the repo.
+    # Measured "in the shipped API configuration" (spec §11a) -- i.e.
+    # with the pool; the serial number is still measured and printed,
+    # for information only.
     raw = sum(ordered_factorizations_count(n) for n in WORST_LEGAL_COUNTS) * len(_UPRIGHT_HWL) * 2
     assert raw <= climits.MAX_RAW_CANDIDATES, f"worst-legal fixture itself exceeds the cap: {raw:,}"
 
     inputs = _request(WORST_LEGAL_COUNTS, 40.0, 30.0, 20.0, 0.05)
-    elapsed, result = _min_timing(inputs)
-    print()
-    print(
-        f"worst legal (serial) 60 counts, small product (6 orient.) on GMA"
-        f"{elapsed:>12.4f}s  pool target <= {WORST_LEGAL_POOL_TARGET_S:.2f}s "
-        f"(measured separately, see task-P7-report.md)"
+    pool_elapsed, result = _min_timing(inputs, executor=case_pool)
+    serial_elapsed, _result = _min_timing(inputs, executor=None)
+    _print_row(
+        "worst legal 60 counts, small product (6 orient.) on GMA",
+        pool_elapsed,
+        WORST_LEGAL_TARGET_S,
+        serial_elapsed,
     )
     print(
         f"  raw_candidates={result.meta.raw_candidates} "
         f"distinct_candidates={result.meta.distinct_candidates} "
         f"solved={result.meta.solved} not_solved={result.meta.not_solved}"
     )
+    assert pool_elapsed <= WORST_LEGAL_TARGET_S, (
+        f"worst-legal target ({WORST_LEGAL_TARGET_S}s) missed: {pool_elapsed:.4f}s"
+    )
     # Sanity: the worst-legal fixture must actually reach the full solve
-    # set, i.e. it genuinely stresses §4.4's MAX_PALLET_SOLVES cap.
-    assert result.meta.solved == min(result.meta.distinct_candidates, climits.MAX_PALLET_SOLVES)
+    # set, i.e. it genuinely stresses §4.4's MAX_PALLET_SOLVES cap. A
+    # pallet-solved candidate with zero pallet solutions is excluded as
+    # `NO_PALLET_FIT` (spec §11a) rather than counted as `solved`, so the
+    # cap is reached by `solved` plus those exclusions, not by `solved`
+    # alone.
+    no_pallet_fit = sum(1 for e in result.excluded if e.reason == "NO_PALLET_FIT")
+    attempted_cap = min(result.meta.distinct_candidates, climits.MAX_PALLET_SOLVES)
+    assert result.meta.solved + no_pallet_fit == attempted_cap
