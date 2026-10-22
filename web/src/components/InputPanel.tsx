@@ -1,19 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ChangeEvent } from 'react'
 import { useAppStore } from '../state/store.ts'
 import { inputsSchema } from '../lib/schema.ts'
 import type { Inputs, Upright } from '../lib/schema.ts'
-import {
-  formatInputLength,
-  formatInputWeight,
-  parseLength,
-  parseOptionalLength,
-  parseWeight,
-} from '../lib/units.ts'
-import type { UnitSystem } from '../lib/units.ts'
+import { formatInputLength, formatInputWeight, parseLength, parseOptionalLength, parseWeight } from '../lib/units.ts'
+import { useNumberField } from '../lib/useNumberField.ts'
 import { PalletPicker } from './PalletPicker.tsx'
-
-type Outcome = { ok: true; value: number | null } | { ok: false }
 
 /** Combined zod issue message for a given field's dot-path in the current committed `inputs`. */
 function zodIssueFor(inputs: Inputs, path: string): string | null {
@@ -21,83 +11,6 @@ function zodIssueFor(inputs: Inputs, path: string): string | null {
   if (result.success) return null
   const hit = result.error.issues.find((issue) => issue.path.join('.') === path)
   return hit?.message ?? null
-}
-
-/**
- * Local text-field controller: tracks raw text, parses on change, reformats only on
- * blur, and clears/sets the store's per-field error. When `crossCheck` is given, a
- * zod cross-field error (e.g. max load height vs. pallet height) is applied after
- * each committed `inputs` change, but never overrides a current local syntax error.
- */
-function useFieldController(opts: {
-  id: string
-  canonical: number | null
-  unitSystem: UnitSystem
-  format: (v: number, u: UnitSystem) => string
-  parse: (text: string, u: UnitSystem) => number | null | 'invalid'
-  /** True for optional fields where `parse` returning `null` means "no limit" (valid), not invalid. */
-  allowNull?: boolean
-  errorMessage: string
-  onValid: (value: number | null) => void
-  crossCheck?: (inputs: Inputs) => string | null
-}) {
-  const { id, canonical, unitSystem, format, parse, allowNull = false, errorMessage, onValid, crossCheck } = opts
-  const inputs = useAppStore((s) => s.inputs)
-  const setFieldError = useAppStore((s) => s.setFieldError)
-  const fieldErrors = useAppStore((s) => s.fieldErrors)
-
-  const [text, setText] = useState(() => (canonical === null ? '' : format(canonical, unitSystem)))
-  const lastCanonicalRef = useRef(canonical)
-  const lastUnitRef = useRef(unitSystem)
-  const localInvalidRef = useRef(false)
-  const lastCrossMsgRef = useRef<string | null>(null)
-
-  useEffect(() => {
-    if (canonical !== lastCanonicalRef.current || unitSystem !== lastUnitRef.current) {
-      setText(canonical === null ? '' : format(canonical, unitSystem))
-      lastCanonicalRef.current = canonical
-      lastUnitRef.current = unitSystem
-    }
-  }, [canonical, unitSystem, format])
-
-  useEffect(() => {
-    if (!crossCheck) return
-    if (localInvalidRef.current) return
-    const msg = crossCheck(inputs)
-    if (msg !== lastCrossMsgRef.current) {
-      lastCrossMsgRef.current = msg
-      setFieldError(id, msg)
-    }
-  }, [inputs, crossCheck, id, setFieldError])
-
-  function parseOutcome(raw: string): Outcome {
-    const v = parse(raw, unitSystem)
-    if (v === 'invalid') return { ok: false }
-    if (v === null && !allowNull) return { ok: false }
-    return { ok: true, value: v }
-  }
-
-  function onChange(e: ChangeEvent<HTMLInputElement>) {
-    const raw = e.target.value
-    setText(raw)
-    const outcome = parseOutcome(raw)
-    if (!outcome.ok) {
-      localInvalidRef.current = true
-      setFieldError(id, errorMessage)
-      return
-    }
-    localInvalidRef.current = false
-    lastCanonicalRef.current = outcome.value
-    onValid(outcome.value)
-    if (!crossCheck) setFieldError(id, null)
-  }
-
-  function onBlur() {
-    const outcome = parseOutcome(text)
-    if (outcome.ok) setText(outcome.value === null ? '' : format(outcome.value, unitSystem))
-  }
-
-  return { text, onChange, onBlur, error: fieldErrors[id] }
 }
 
 function TextField({
@@ -109,7 +22,7 @@ function TextField({
   id: string
   label: string
   disabled: boolean
-  controller: ReturnType<typeof useFieldController>
+  controller: ReturnType<typeof useNumberField>
 }) {
   const errorId = `${id}-error`
   return (
@@ -146,7 +59,7 @@ function CaseSection({ disabled }: { disabled: boolean }) {
   const caseData = useAppStore((s) => s.inputs.case)
   const setInputs = useAppStore((s) => s.setInputs)
 
-  const length = useFieldController({
+  const length = useNumberField({
     id: 'case-length',
     canonical: caseData.length_mm,
     unitSystem,
@@ -155,7 +68,7 @@ function CaseSection({ disabled }: { disabled: boolean }) {
     errorMessage: 'Enter a positive number',
     onValid: (v) => v !== null && setInputs((i) => ({ ...i, case: { ...i.case, length_mm: v } })),
   })
-  const width = useFieldController({
+  const width = useNumberField({
     id: 'case-width',
     canonical: caseData.width_mm,
     unitSystem,
@@ -164,7 +77,7 @@ function CaseSection({ disabled }: { disabled: boolean }) {
     errorMessage: 'Enter a positive number',
     onValid: (v) => v !== null && setInputs((i) => ({ ...i, case: { ...i.case, width_mm: v } })),
   })
-  const height = useFieldController({
+  const height = useNumberField({
     id: 'case-height',
     canonical: caseData.height_mm,
     unitSystem,
@@ -173,7 +86,7 @@ function CaseSection({ disabled }: { disabled: boolean }) {
     errorMessage: 'Enter a positive number',
     onValid: (v) => v !== null && setInputs((i) => ({ ...i, case: { ...i.case, height_mm: v } })),
   })
-  const weight = useFieldController({
+  const weight = useNumberField({
     id: 'case-weight',
     canonical: caseData.weight_kg,
     unitSystem,
@@ -221,7 +134,7 @@ function LimitsSection({ disabled }: { disabled: boolean }) {
   const constraints = useAppStore((s) => s.inputs.constraints)
   const setInputs = useAppStore((s) => s.setInputs)
 
-  const maxHeight = useFieldController({
+  const maxHeight = useNumberField({
     id: 'limit-max-height',
     canonical: constraints.max_load_height_mm,
     unitSystem,
@@ -231,7 +144,7 @@ function LimitsSection({ disabled }: { disabled: boolean }) {
     crossCheck: (i) => zodIssueFor(i, 'constraints.max_load_height_mm'),
     onValid: (v) => v !== null && setInputs((i) => ({ ...i, constraints: { ...i.constraints, max_load_height_mm: v } })),
   })
-  const maxWeight = useFieldController({
+  const maxWeight = useNumberField({
     id: 'limit-max-weight',
     canonical: constraints.max_gross_weight_kg,
     unitSystem,
@@ -241,29 +154,31 @@ function LimitsSection({ disabled }: { disabled: boolean }) {
     crossCheck: (i) => zodIssueFor(i, 'constraints.max_gross_weight_kg'),
     onValid: (v) => v !== null && setInputs((i) => ({ ...i, constraints: { ...i.constraints, max_gross_weight_kg: v } })),
   })
-  const overhangLength = useFieldController({
+  const overhangLength = useNumberField({
     id: 'limit-overhang-length',
     canonical: constraints.max_overhang_mm.length,
     unitSystem,
     format: formatInputLength,
     parse: parseOptionalLength,
     allowNull: true,
-    errorMessage: 'Enter a non-negative number, or leave blank for no limit',
+    blankValue: 0,
+    errorMessage: 'Enter a non-negative number; blank means 0 (no overhang)',
     onValid: (v) =>
       setInputs((i) => ({ ...i, constraints: { ...i.constraints, max_overhang_mm: { ...i.constraints.max_overhang_mm, length: v ?? 0 } } })),
   })
-  const overhangWidth = useFieldController({
+  const overhangWidth = useNumberField({
     id: 'limit-overhang-width',
     canonical: constraints.max_overhang_mm.width,
     unitSystem,
     format: formatInputLength,
     parse: parseOptionalLength,
     allowNull: true,
-    errorMessage: 'Enter a non-negative number, or leave blank for no limit',
+    blankValue: 0,
+    errorMessage: 'Enter a non-negative number; blank means 0 (no overhang)',
     onValid: (v) =>
       setInputs((i) => ({ ...i, constraints: { ...i.constraints, max_overhang_mm: { ...i.constraints.max_overhang_mm, width: v ?? 0 } } })),
   })
-  const underhangLength = useFieldController({
+  const underhangLength = useNumberField({
     id: 'limit-underhang-length',
     canonical: constraints.max_underhang_mm.length,
     unitSystem,
@@ -274,7 +189,7 @@ function LimitsSection({ disabled }: { disabled: boolean }) {
     onValid: (v) =>
       setInputs((i) => ({ ...i, constraints: { ...i.constraints, max_underhang_mm: { ...i.constraints.max_underhang_mm, length: v } } })),
   })
-  const underhangWidth = useFieldController({
+  const underhangWidth = useNumberField({
     id: 'limit-underhang-width',
     canonical: constraints.max_underhang_mm.width,
     unitSystem,
@@ -285,7 +200,7 @@ function LimitsSection({ disabled }: { disabled: boolean }) {
     onValid: (v) =>
       setInputs((i) => ({ ...i, constraints: { ...i.constraints, max_underhang_mm: { ...i.constraints.max_underhang_mm, width: v } } })),
   })
-  const maxLayers = useFieldController({
+  const maxLayers = useNumberField({
     id: 'limit-max-layers',
     canonical: constraints.max_layers,
     unitSystem,

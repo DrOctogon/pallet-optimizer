@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { InputPanel } from './InputPanel.tsx'
 import { useSolve } from '../lib/useSolve.ts'
 import { useAppStore } from '../state/store.ts'
+import { formatInputLength } from '../lib/units.ts'
 import * as api from '../lib/api.ts'
 
 vi.mock('../lib/api.ts', async (importOriginal) => {
@@ -104,6 +105,26 @@ describe('InputPanel — unit system', () => {
   })
 })
 
+describe('InputPanel — overhang blank semantics (§4.2: overhang is not nullable)', () => {
+  it('maps a cleared overhang field to 0, reformats to "0" on blur, and avoids "no limit" copy', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    const input = screen.getByLabelText('Overhang (length)') as HTMLInputElement
+    await user.clear(input)
+
+    expect(useAppStore.getState().inputs.constraints.max_overhang_mm.length).toBe(0)
+
+    fireEvent.blur(input)
+    expect(input.value).toBe('0')
+
+    const describedBy = input.getAttribute('aria-describedby')
+    if (describedBy) {
+      expect(document.getElementById(describedBy)).not.toHaveTextContent(/no limit/i)
+    }
+    expect(screen.queryByText(/no limit/i)).not.toBeInTheDocument()
+  })
+})
+
 describe('InputPanel — read-only mode', () => {
   it('disables every input when readOnly is true', () => {
     useAppStore.setState({ readOnly: true })
@@ -173,6 +194,36 @@ describe('InputPanel — pallet picker', () => {
       height_mm: 152.4,
       weight_kg: 21.8,
     })
+  })
+
+  it('clears a stale pallet-length error when a preset switch resyncs the field', async () => {
+    vi.mocked(api.getPallets).mockResolvedValue({
+      presets: [
+        { key: 'gma-48x40', name: 'GMA 48×40 in', length_mm: 1219.2, width_mm: 1016, height_mm: 152.4, weight_kg: 21.8 },
+        { key: 'eur-1', name: 'EUR 1 (EPAL) 1200×800', length_mm: 1200, width_mm: 800, height_mm: 144, weight_kg: 25 },
+      ],
+      custom: [],
+    })
+    const user = userEvent.setup()
+    renderPanel()
+    const select = (await screen.findByLabelText('Pallet')) as HTMLSelectElement
+    await screen.findByText('EUR 1 (EPAL) 1200×800')
+
+    const lengthInput = within(screen.getByTestId('pallet-section')).getByLabelText('Length') as HTMLInputElement
+    await user.clear(lengthInput)
+    await user.type(lengthInput, 'abc')
+    expect(useAppStore.getState().fieldErrors['pallet-length']).toBeTruthy()
+
+    await user.selectOptions(select, 'eur-1')
+
+    expect(useAppStore.getState().fieldErrors['pallet-length']).toBeUndefined()
+    expect(useAppStore.getState().fieldErrors).toEqual({})
+    expect(lengthInput.value).toBe(formatInputLength(1200, useAppStore.getState().unitSystem))
+    expect(useAppStore.getState().inputs.pallet.length_mm).toBe(1200)
+
+    const client = new QueryClient()
+    const { result } = renderHook(() => useSolve(), { wrapper: wrapperFor(client) })
+    expect(result.current.enabled).toBe(true)
   })
 
   it('deletes the selected custom pallet', async () => {

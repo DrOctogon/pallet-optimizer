@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import type { ChangeEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ChangeEvent } from 'react'
 import { useAppStore } from '../state/store.ts'
 import { createPallet, deletePallet, getPallets } from '../lib/api.ts'
 import type { CustomPallet, PresetPallet } from '../lib/api.ts'
 import { FALLBACK_PALLETS } from '../lib/defaults.ts'
 import { formatInputLength, formatInputWeight, parseLength, parseWeight } from '../lib/units.ts'
 import type { UnitSystem } from '../lib/schema.ts'
+import { useNumberField } from '../lib/useNumberField.ts'
 
 type PalletOption = {
   key: string
@@ -19,8 +19,6 @@ type PalletOption = {
   custom: boolean
 }
 
-type Outcome = { ok: true; value: number } | { ok: false }
-
 /** `getPallets()`, falling back to the built-in presets (§4.4) if the request fails. */
 async function fetchPalletsOrFallback(): Promise<{ presets: PresetPallet[]; custom: CustomPallet[] }> {
   try {
@@ -31,58 +29,6 @@ async function fetchPalletsOrFallback(): Promise<{ presets: PresetPallet[]; cust
       custom: [],
     }
   }
-}
-
-/** Local text-field controller: tracks raw text, parses on change, reformats only on blur. */
-function useDimensionField(opts: {
-  id: string
-  canonical: number
-  unitSystem: UnitSystem
-  format: (v: number, u: UnitSystem) => string
-  parse: (text: string, u: UnitSystem) => number | null
-  errorMessage: string
-  onValid: (value: number) => void
-}) {
-  const { id, canonical, unitSystem, format, parse, errorMessage, onValid } = opts
-  const setFieldError = useAppStore((s) => s.setFieldError)
-  const fieldErrors = useAppStore((s) => s.fieldErrors)
-
-  const [text, setText] = useState(() => format(canonical, unitSystem))
-  const lastCanonicalRef = useRef(canonical)
-  const lastUnitRef = useRef(unitSystem)
-
-  useEffect(() => {
-    if (canonical !== lastCanonicalRef.current || unitSystem !== lastUnitRef.current) {
-      setText(format(canonical, unitSystem))
-      lastCanonicalRef.current = canonical
-      lastUnitRef.current = unitSystem
-    }
-  }, [canonical, unitSystem, format])
-
-  function parseOutcome(raw: string): Outcome {
-    const v = parse(raw, unitSystem)
-    return v === null ? { ok: false } : { ok: true, value: v }
-  }
-
-  function onChange(e: ChangeEvent<HTMLInputElement>) {
-    const raw = e.target.value
-    setText(raw)
-    const outcome = parseOutcome(raw)
-    if (!outcome.ok) {
-      setFieldError(id, errorMessage)
-      return
-    }
-    setFieldError(id, null)
-    lastCanonicalRef.current = outcome.value
-    onValid(outcome.value)
-  }
-
-  function onBlur() {
-    const outcome = parseOutcome(text)
-    if (outcome.ok) setText(format(outcome.value, unitSystem))
-  }
-
-  return { text, onChange, onBlur, error: fieldErrors[id] }
 }
 
 function PalletDimensionField({
@@ -102,14 +48,14 @@ function PalletDimensionField({
   kind: 'length' | 'weight'
   onValid: (v: number) => void
 }) {
-  const field = useDimensionField({
+  const field = useNumberField({
     id,
     canonical,
     unitSystem,
     format: kind === 'length' ? formatInputLength : formatInputWeight,
     parse: kind === 'length' ? parseLength : parseWeight,
     errorMessage: 'Enter a positive number',
-    onValid,
+    onValid: (v) => v !== null && onValid(v),
   })
   const errorId = `${id}-error`
   return (
