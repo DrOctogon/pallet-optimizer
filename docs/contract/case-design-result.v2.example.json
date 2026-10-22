@@ -3,7 +3,7 @@
   "solver_version": "0.1.0",
   "candidates": [
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|158000x416000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|208000x158000x416000|12|H",
       "rank": 1,
       "source": "search",
       "library_case_id": null,
@@ -67,7 +67,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|108000x216000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|608000x108000x216000|12|H",
       "rank": 2,
       "source": "search",
       "library_case_id": null,
@@ -131,7 +131,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|58000x416000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|608000x58000x416000|12|H",
       "rank": 3,
       "source": "search",
       "library_case_id": null,
@@ -195,7 +195,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|158000x216000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|408000x158000x216000|12|H",
       "rank": 4,
       "source": "search",
       "library_case_id": null,
@@ -259,7 +259,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|58000x216000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|1208000x58000x216000|12|H",
       "rank": 5,
       "source": "search",
       "library_case_id": null,
@@ -323,7 +323,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|58000x1216000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|208000x58000x1216000|12|H",
       "rank": 6,
       "source": "search",
       "library_case_id": null,
@@ -387,7 +387,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|108000x416000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|308000x108000x416000|12|H",
       "rank": 7,
       "source": "search",
       "library_case_id": null,
@@ -451,7 +451,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|108000x1216000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|108000x108000x1216000|12|H",
       "rank": 8,
       "source": "search",
       "library_case_id": null,
@@ -515,7 +515,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|108000x616000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|208000x108000x616000|12|H",
       "rank": 9,
       "source": "search",
       "library_case_id": null,
@@ -579,7 +579,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|58000x616000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|408000x58000x616000|12|H",
       "rank": 10,
       "source": "search",
       "library_case_id": null,
@@ -643,7 +643,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|208000x216000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|308000x208000x216000|12|H",
       "rank": 11,
       "source": "search",
       "library_case_id": null,
@@ -707,7 +707,7 @@
       "warnings": []
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|108000x816000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|158000x108000x816000|12|H",
       "rank": 12,
       "source": "search",
       "library_case_id": null,
@@ -773,7 +773,7 @@
       ]
     },
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|58000x816000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|308000x58000x816000|12|H",
       "rank": 13,
       "source": "search",
       "library_case_id": null,
@@ -841,7 +841,7 @@
   ],
   "excluded": [
     {
-      "candidate_key": "rsc|c|4000|2,2,4|0|58000x2416000|12|H",
+      "candidate_key": "rsc|c|4000|2,2,4|0|108000x58000x2416000|12|H",
       "arrangement": {
         "nx": 1,
         "ny": 1,
