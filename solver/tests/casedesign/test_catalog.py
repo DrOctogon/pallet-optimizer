@@ -93,9 +93,9 @@ def test_us_presets_are_inside_basis_with_exact_inch_to_mm():
     for key, (length_in, width_in, height_in) in us_in_inches.items():
         preset = us[key]
         assert preset.basis == "inside"
-        assert preset.length_mm == length_in * 25.4
-        assert preset.width_mm == width_in * 25.4
-        assert preset.height_mm == height_in * 25.4
+        assert preset.length_mm == round(length_in * 25.4, 6)
+        assert preset.width_mm == round(width_in * 25.4, 6)
+        assert preset.height_mm == round(height_in * 25.4, 6)
         assert preset.source == "Common US stock RSC sizes (box-seller catalogues; inside dimensions)"
         assert preset.name == f"{length_in} × {width_in} × {height_in} in"
 
@@ -103,3 +103,40 @@ def test_us_presets_are_inside_basis_with_exact_inch_to_mm():
 def test_every_preset_source_non_empty():
     for preset in CASE_PRESETS:
         assert preset.source
+
+
+def test_us_preset_12in_is_exactly_304_8_mm():
+    # Fix round 1 (controller ruling, catalog.py): 12 in must convert to
+    # exactly 304.8 mm, not the raw float product 304.79999999999995.
+    preset = next(p for p in CASE_PRESETS if p.key == "us-12x12x12")
+    assert preset.length_mm == 304.8
+    assert preset.width_mm == 304.8
+    assert preset.height_mm == 304.8
+
+
+def test_every_us_preset_mm_value_is_rounded_to_6dp():
+    us_in_inches = {
+        "us-8x8x8": (8, 8, 8),
+        "us-10x10x10": (10, 10, 10),
+        "us-12x9x6": (12, 9, 6),
+        "us-12x12x12": (12, 12, 12),
+        "us-14x14x14": (14, 14, 14),
+        "us-16x12x8": (16, 12, 8),
+        "us-16x12x12": (16, 12, 12),
+        "us-18x12x12": (18, 12, 12),
+        "us-18x18x16": (18, 18, 16),
+        "us-20x16x12": (20, 16, 12),
+        "us-24x18x16": (24, 18, 16),
+        "us-24x18x18": (24, 18, 18),
+    }
+    us = {preset.key: preset for preset in CASE_PRESETS if preset.group == "us_stock"}
+    for key, (length_in, width_in, height_in) in us_in_inches.items():
+        preset = us[key]
+        assert preset.height_mm is not None  # us_stock presets always set height
+        for value, inches in (
+            (preset.length_mm, length_in),
+            (preset.width_mm, width_in),
+            (preset.height_mm, height_in),
+        ):
+            assert value == round(inches * 25.4, 6)
+            assert value == round(value, 6)

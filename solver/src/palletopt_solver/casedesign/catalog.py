@@ -106,9 +106,9 @@ CASE_PRESETS: tuple[CasePreset, ...] = tuple(
         name=f"{length_in} × {width_in} × {height_in} in",
         group="us_stock",
         basis="inside",
-        length_mm=length_in * _IN_TO_MM,
-        width_mm=width_in * _IN_TO_MM,
-        height_mm=height_in * _IN_TO_MM,
+        length_mm=round(length_in * _IN_TO_MM, 6),
+        width_mm=round(width_in * _IN_TO_MM, 6),
+        height_mm=round(height_in * _IN_TO_MM, 6),
         source=_US_SOURCE,
     )
     for key, length_in, width_in, height_in in _US_STOCK

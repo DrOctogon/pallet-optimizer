@@ -113,6 +113,10 @@ def test_rejects_schema_version_1():
         ("case.board.caliper_mm", 0.05, ("case", "board", "caliper_mm")),
         ("case.board.grammage_gsm", 49, ("case", "board", "grammage_gsm")),
         ("case.rounding_mm", 26, ("case", "rounding_mm")),
+        # §4.4 grammage range (50-3,000 g/m^2) applies to dividers too, not
+        # just Board (Fix round 1).
+        ("case.dividers.grammage_gsm", 49, ("case", "dividers", "grammage_gsm")),
+        ("case.dividers.grammage_gsm", 3000.1, ("case", "dividers", "grammage_gsm")),
     ],
 )
 def test_field_bound_violations(path, value, expected_loc):
@@ -125,6 +129,12 @@ def test_field_bound_violations(path, value, expected_loc):
 @pytest.mark.parametrize("path,value", [("product.length_mm", 1), ("product.length_mm", 5000)])
 def test_product_dim_bounds_accepted(path, value):
     good = _set_path(ok(), path, value)
+    CaseDesignInputs.model_validate(good)  # must not raise
+
+
+@pytest.mark.parametrize("value", [50, 3000])
+def test_dividers_grammage_bounds_accepted(value):
+    good = _set_path(ok(), "case.dividers.grammage_gsm", value)
     CaseDesignInputs.model_validate(good)  # must not raise
 
 

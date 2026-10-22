@@ -78,7 +78,7 @@ class BlankParams(_Wire):
 class Dividers(_Wire):
     enabled: bool = False
     thickness_mm: float = Field(default=2.0, gt=0)
-    grammage_gsm: float = Field(default=400.0, gt=0)
+    grammage_gsm: float = Field(default=400.0, ge=50, le=3000)
 
 
 class CaseSpec(_Wire):

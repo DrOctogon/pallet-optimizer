@@ -132,3 +132,35 @@ def test_canonical_key_format():
         ("H",),
     )
     assert key_with_dividers == "rsc|c|4000|2,2.5,4|1500|408000x158000x216000|12|H"
+
+
+def test_canonical_key_multi_upright():
+    # Spec §5.3: the canonical key uses the "sorted allowed case uprights",
+    # so `canonical_key` must sort into H, W, L order itself (not trust the
+    # caller's order) -- the uprights part (no separator, same as a single
+    # upright: see `test_canonical_key_format`) must come out identical
+    # regardless of the order the caller passes.
+    key_lh = canonical_key(
+        "rsc",
+        "c",
+        4000,
+        (2, 2, 4),
+        False,
+        0,
+        (408_000, 158_000, 216_000),
+        12,
+        ("L", "H"),
+    )
+    key_hl = canonical_key(
+        "rsc",
+        "c",
+        4000,
+        (2, 2, 4),
+        False,
+        0,
+        (408_000, 158_000, 216_000),
+        12,
+        ("H", "L"),
+    )
+    assert key_lh == key_hl
+    assert key_lh == "rsc|c|4000|2,2,4|0|408000x158000x216000|12|HL"

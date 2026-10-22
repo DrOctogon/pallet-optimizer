@@ -187,11 +187,18 @@ def canonical_key(
 ) -> str:
     """The canonical case key's stable string form (§5.3):
     `"<style>|<board>|<caliper_um>|<lt>,<wt>,<ht>|<0 or divider_um>|<L>x<W>x<H>|<units>|<uprights>"`.
+
+    `uprights` is sorted into H, W, L order here (spec §5.3: "sorted
+    allowed case uprights"), so callers passing the same set in a
+    different order still get an identical key. The uprights part keeps
+    the existing separator, which is the empty string (e.g. `("L", "H")`
+    and `("H", "L")` both render as `"HL"`).
     """
     length_t, width_t, height_t = (_format_allowance(v) for v in allow)
     divider_part = str(divider_um) if dividers_on else "0"
     outside_length, outside_width, outside_height = outside_um
-    uprights_part = "".join(uprights)
+    sorted_uprights = sorted(uprights, key=("H", "W", "L").index)
+    uprights_part = "".join(sorted_uprights)
     return (
         f"{style}|{board_key}|{caliper_um}|{length_t},{width_t},{height_t}|"
         f"{divider_part}|{outside_length}x{outside_width}x{outside_height}|"
