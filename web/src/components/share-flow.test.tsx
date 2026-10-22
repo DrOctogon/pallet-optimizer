@@ -262,6 +262,32 @@ describe('Share link — v2 (§8)', () => {
     expect(s.view).toBe('case')
   })
 
+  /**
+   * Fix round 1, gap #3 (task brief point 3; spec §8's v2 payload includes `unit_system`):
+   * opening a v2 share link must apply the payload's display units, exactly as v1's
+   * `enterShared` already does (share-flow.test.tsx's "a valid hash enters read-only
+   * shared mode" relies on the same mechanism for v1). `unitSystem` lives on
+   * `useAppStore` for both modes — a freshly opened v2 link must not silently stay at
+   * this tab's own default (imperial) regardless of the originating tab's units.
+   */
+  it('a v2 hash applies the payload\'s unit_system to useAppStore, same as a v1 share link', () => {
+    expect(useAppStore.getState().unitSystem).toBe('imperial') // this tab's own default
+    const inputs = newCaseDesignInputs('metric')
+    window.location.hash = encodeShare({
+      schema_version: 2,
+      unit_system: 'metric',
+      inputs,
+      candidate_key: null,
+      view: 'case',
+      pallet_solution_key: null,
+    })
+
+    render(<App />)
+
+    expect(useAppStore.getState().mode).toBe('case')
+    expect(useAppStore.getState().unitSystem).toBe('metric')
+  })
+
   it('a v1 hash while already in Case mode switches back to Pallet mode (enterShared)', () => {
     useAppStore.getState().setMode('case')
     const inputs = useAppStore.getState().inputs

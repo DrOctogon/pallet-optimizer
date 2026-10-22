@@ -150,6 +150,11 @@ function AppBody() {
         setShareDecodeError(null)
         if (result.payload.schema_version === 2) {
           useAppStore.getState().setMode('case')
+          // Fix round 1, gap #3 (spec §8 payload includes `unit_system`): apply the
+          // shared tab's display units the same way v1's `enterShared` already does
+          // (store.ts:115) — `unitSystem` lives on `useAppStore` for both modes, so a
+          // freshly opened v2 link must not silently stay at this tab's own default.
+          useAppStore.getState().setUnitSystem(result.payload.unit_system)
           useCaseStore.getState().loadFromShare(result.payload)
         } else {
           useAppStore.getState().setMode('pallet')
