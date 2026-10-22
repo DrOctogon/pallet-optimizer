@@ -18,7 +18,16 @@ def raster_points(D: int, a: int, b: int) -> np.ndarray:
     redundant `b` sweep for clarity and speed). Never allocates an array
     indexed by D: the point set is bounded by D/min(a, b) + 1, far smaller
     than D for realistic case/pallet sizes.
+
+    Raises `ValueError` if `a <= 0` or `b <= 0` (defence in depth):
+    `a == 0` would make the `r` loop never terminate (`r * a` stays 0
+    forever), the exact failure mode `limits.check_problem_size` and
+    `models.Case`'s `ge=1` mm floor exist to keep unreachable from the
+    API, but a direct caller (tests, future code) should get a clear
+    error instead of an infinite loop.
     """
+    if a <= 0 or b <= 0:
+        raise ValueError(f"raster_points requires a > 0 and b > 0, got a={a}, b={b}")
     points: set[int] = set()
     r = 0
     while r * a <= D:

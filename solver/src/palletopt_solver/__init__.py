@@ -1,3 +1,4 @@
+from .limits import MAX_CASES_PER_LAYER, MAX_CASES_PER_PALLET, MAX_RASTER_POINTS_PER_AXIS
 from .models import (
     AxisPair,
     Case,
@@ -25,6 +26,9 @@ from .version import SOLVER_VERSION
 
 __all__ = [
     "BUDGET_CELLS",
+    "MAX_CASES_PER_LAYER",
+    "MAX_CASES_PER_PALLET",
+    "MAX_RASTER_POINTS_PER_AXIS",
     "SOLVER_VERSION",
     "AxisPair",
     "Case",

@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from palletopt_solver.raster import floor_index, homogeneous_count, raster_points, upper_bound
 
 
@@ -65,3 +66,16 @@ def test_homogeneous_count():
 
 def test_homogeneous_count_returns_python_int():
     assert isinstance(homogeneous_count(48, 40, 16, 12), int)
+
+
+@pytest.mark.parametrize("a,b", [(0, 5), (5, 0), (0, 0), (-1, 5), (5, -1)])
+def test_raster_points_rejects_non_positive_generators(a, b):
+    """Defence in depth (task F-A requirement 4): `a <= 0` would make the
+    `r` loop in `raster_points` never terminate (`r * a` stays 0
+    forever) -- the exact failure mode behind the whole-branch review's
+    infinite-loop finding. `models.Case`'s `ge=1` mm floor and
+    `limits.check_problem_size` keep this unreachable from the API, but
+    `raster_points` itself must still refuse rather than hang for any
+    direct caller."""
+    with pytest.raises(ValueError):
+        raster_points(10, a, b)

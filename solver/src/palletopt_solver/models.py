@@ -11,6 +11,8 @@ from typing import Literal
 import pydantic_core
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from palletopt_solver.limits import check_problem_size
+
 Upright = Literal["H", "W", "L"]
 Family = Literal["column", "two_block", "pinwheel", "guillotine", "optimized"]
 StackMode = Literal["column", "interlock"]
@@ -27,9 +29,9 @@ class _Wire(BaseModel):
 
 class Case(_Wire):
     id: str | None = None
-    length_mm: float = Field(gt=0, le=20000)
-    width_mm: float = Field(gt=0, le=20000)
-    height_mm: float = Field(gt=0, le=20000)
+    length_mm: float = Field(ge=1, le=20000)
+    width_mm: float = Field(ge=1, le=20000)
+    height_mm: float = Field(ge=1, le=20000)
     weight_kg: float = Field(gt=0, le=10000)
     allowed_upright: list[Upright] = Field(default_factory=lambda: ["H"], min_length=1)
 
@@ -43,9 +45,9 @@ class Case(_Wire):
 
 class Pallet(_Wire):
     name: str = Field(min_length=1, max_length=80)
-    length_mm: float = Field(gt=0, le=20000)
-    width_mm: float = Field(gt=0, le=20000)
-    height_mm: float = Field(gt=0, le=20000)
+    length_mm: float = Field(ge=1, le=20000)
+    width_mm: float = Field(ge=1, le=20000)
+    height_mm: float = Field(ge=1, le=20000)
     weight_kg: float = Field(ge=0, le=10000)
 
 
@@ -114,6 +116,23 @@ class Inputs(_Wire):
                                 "constraints.max_gross_weight_kg must exceed pallet.weight_kg"
                             )
                         },
+                    }
+                ],
+            )
+        # Problem-size limits (spec §4.3 amendment, commit bb757d6):
+        # checked last, after the height/weight cross-field rules above,
+        # so a request that fails those gets that message, not this one.
+        violations = check_problem_size(self)
+        if violations:
+            loc, message = violations[0]
+            raise pydantic_core.ValidationError.from_exception_data(
+                "Inputs",
+                [
+                    {
+                        "type": "value_error",
+                        "loc": (loc,),
+                        "input": self.case.model_dump(),
+                        "ctx": {"error": ValueError(message)},
                     }
                 ],
             )

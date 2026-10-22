@@ -75,7 +75,7 @@ def test_rejects_extra_field():
 @pytest.mark.parametrize(
     "path,value",
     [
-        ("case.length_mm", 0),
+        ("case.length_mm", 0.999),
         ("case.length_mm", 20000.001),
         ("case.weight_kg", 0),
         ("case.weight_kg", 10000.1),
@@ -128,3 +128,28 @@ def test_defaults():
 
     case = Case(length_mm=406.4, width_mm=304.8, height_mm=254.0, weight_kg=9.97903214)
     assert case.allowed_upright == ["H"]
+
+
+def test_case_and_pallet_length_floor_is_ge_1_not_gt_0():
+    """Case/Pallet length/width/height are `ge=1` mm (task F-A requirement
+    1), not `gt=0`: this is what closes the a==0 infinite-loop DoS at its
+    source (`raster.raster_points` with a quantized-to-0 footprint)."""
+    bad = _set_path(ok(), "case.length_mm", 0.0001)
+    with pytest.raises(ValidationError) as exc_info:
+        Inputs.model_validate(bad)
+    locs = [tuple(err["loc"]) for err in exc_info.value.errors()]
+    assert ("case", "length_mm") in locs
+
+    # Exactly 1 mm is the floor, and is legal.
+    ok_at_floor = _set_path(ok(), "case.length_mm", 1.0)
+    ok_at_floor = _set_path(ok_at_floor, "case.width_mm", 1.0)
+    ok_at_floor = _set_path(ok_at_floor, "pallet.length_mm", 1.0)
+    # Keep the pallet wide enough to fit a 1mm case so no other check trips.
+    ok_at_floor = _set_path(ok_at_floor, "pallet.width_mm", 1.0)
+    Inputs.model_validate(ok_at_floor)  # must not raise
+
+    bad_pallet = _set_path(ok(), "pallet.length_mm", 0.5)
+    with pytest.raises(ValidationError) as exc_info:
+        Inputs.model_validate(bad_pallet)
+    locs = [tuple(err["loc"]) for err in exc_info.value.errors()]
+    assert ("pallet", "length_mm") in locs
