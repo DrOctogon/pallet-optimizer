@@ -13,12 +13,31 @@ family 5 (optimized) values each block via the guillotine table
 each `(x1, x2)` "row" all `(y1, y2)` pairs are evaluated at once
 (vectorized meshgrid with a `Y1 < Y2` mask), first-found maximum in
 row-major `(y1, y2)` order (`np.argmax` over the masked, flattened array
-with masked-out cells at -1), strict `>` across rows.
+with masked-out cells pushed below any real total), strict `>` across
+rows.
 
 Work budget (spec §5.2): `row_cells = m*(m-1)//2` (`m` = interior
 y-raster count) is checked against the remaining budget *before* a row is
 evaluated; exceeding it stops the search with `complete=False` rather than
 raising. `cells_evaluated` only counts rows that were actually evaluated.
+None of this budget/stop/order/tie-break machinery changes below; only how
+the per-row block-value totals are *computed* changes (task 12 perf fix).
+
+Per-row total: of the five gathers `G[col, iy_*]` that made up the old
+per-(x1, x2) total, two columns (`ix_x1`, `ix_lc_x1`) depend only on `x1`
+and two (`ix_lc_x2`, `ix_x2`) depend only on `x2`; only the fifth
+(`ix_span`, from `x2 - x1`) is a genuine function of the pair. So:
+  - the two x1-only terms are summed once per `x1`, outside the `x2` loop
+    (`row_cells`-sized work saved `nx` times instead of `nx*(nx-1)/2`);
+  - the two x2-only terms are served from a `(nx, m, m)` cache built with
+    one vectorized gather per matrix *before* the loops, when
+    `nx * m * m * 8` bytes (the cache's int64 footprint) is within
+    `_CD_CACHE_BYTE_LIMIT`; above that bound the per-pair gather is used
+    as before (same result, just not cached) so memory stays bounded on
+    pathological (Lc, Wc, a, b) combinations;
+  - the span term is always gathered per pair (it cannot be hoisted).
+This cuts the dominant per-pair cost from five fancy-index gathers over
+an m x m grid to one.
 
 All lengths are integer units (micrometres); all public functions accept
 and return Python ints. Never allocate an array indexed by a raw length —
@@ -37,6 +56,11 @@ import numpy as np
 from palletopt_solver.geometry import Layout, Rect, homogeneous_rects
 from palletopt_solver.guillotine import GuillotineTable
 from palletopt_solver.raster import homogeneous_count  # noqa: F401  (see _g0_matrix)
+
+# ~200 MB: the (nx, m, m) int64 x2-only cache is skipped above this
+# footprint and the per-pair gather is used instead (task 12 brief).
+_CD_CACHE_BYTE_LIMIT = 200_000_000
+_MASK_PENALTY = -(10**18)  # pushes masked (y1 >= y2) cells below any real total
 
 
 @dataclass(frozen=True)
@@ -83,11 +107,25 @@ def _five_rects(block, Lc: int, Wc: int, x1: int, x2: int, y1: int, y2: int) -> 
     )
 
 
-def _row_total(G: np.ndarray, cols: tuple[int, int, int, int, int], iy: tuple) -> np.ndarray:
-    """Sum of the five block values for one (x1, x2) pair over every (y1, y2) cell."""
-    c_x1, c_lc_x1, c_lc_x2, c_x2, c_span = cols
-    iy_y2, iy_y1, iy_wc_y1, iy_wc_y2, iy_span = iy
-    return G[c_x1, iy_y2] + G[c_lc_x1, iy_y1] + G[c_lc_x2, iy_wc_y1] + G[c_x2, iy_wc_y2] + G[c_span, iy_span]
+def _col_index_arrays(Rx: np.ndarray, Lc: int, x_arr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """`floor_index(Rx, x)` and `floor_index(Rx, Lc - x)` for every `x` in
+    `x_arr`, vectorized once. `x1` and `x2` both index G through these same
+    two formulas, so one call (over the shared interior-x raster) serves
+    both roles."""
+    return _floor_idx(Rx, x_arr), _floor_idx(Rx, Lc - x_arr)
+
+
+def _cd_cache(
+    G: np.ndarray,
+    ix_arr: np.ndarray,
+    ix_lc_arr: np.ndarray,
+    iy_wc_y1: np.ndarray,
+    iy_wc_y2: np.ndarray,
+) -> np.ndarray:
+    """`G[ix_lc(x2), iy_wc_y1] + G[ix(x2), iy_wc_y2]` for every candidate
+    `x2` at once: shape `(nx, m, m)`, one pair of broadcast gathers instead
+    of one pair per (x1, x2) pair that happens to share an x2."""
+    return G[ix_lc_arr[:, None, None], iy_wc_y1[None, :, :]] + G[ix_arr[:, None, None], iy_wc_y2[None, :, :]]
 
 
 def five_block(
@@ -118,10 +156,20 @@ def five_block(
     iy_wc_y1 = _floor_idx(Ry, Wc - Y1)
     iy_wc_y2 = _floor_idx(Ry, Wc - Y2)
     iy_span = _floor_idx(Ry, y_span)
-    iy = (iy_y2, iy_y1, iy_wc_y1, iy_wc_y2, iy_span)
+    mask_add = np.where(mask, 0, _MASK_PENALTY)
 
     G0 = _g0_matrix(Rx, Ry, a, b)
     Gopt = _table_value_matrix(table, Rx, Ry) if table is not None else None
+
+    x_arr = np.array(x_interior, dtype=np.int64)
+    nx = len(x_arr)
+    ix_arr, ix_lc_arr = _col_index_arrays(Rx, Lc, x_arr)
+
+    use_cd_cache = nx * m * m * 8 <= _CD_CACHE_BYTE_LIMIT
+    cd0 = _cd_cache(G0, ix_arr, ix_lc_arr, iy_wc_y1, iy_wc_y2) if use_cd_cache else None
+    cd_opt = (
+        _cd_cache(Gopt, ix_arr, ix_lc_arr, iy_wc_y1, iy_wc_y2) if use_cd_cache and Gopt is not None else None
+    )
 
     best_pin_total = 0
     best_pin_cells: tuple[int, int, int, int] | None = None
@@ -132,10 +180,16 @@ def five_block(
     complete = True
     stopped = False
 
-    for x1 in x_interior:
+    for x1_pos, x1 in enumerate(x_interior):
         if stopped:
             break
-        for x2 in x_interior:
+
+        ix_x1 = int(ix_arr[x1_pos])
+        ix_lc_x1 = int(ix_lc_arr[x1_pos])
+        ab0 = G0[ix_x1, iy_y2] + G0[ix_lc_x1, iy_y1]
+        ab_opt = (Gopt[ix_x1, iy_y2] + Gopt[ix_lc_x1, iy_y1]) if Gopt is not None else None
+
+        for x2_pos, x2 in enumerate(x_interior):
             if x2 <= x1:
                 continue
             if cells_evaluated + row_cells > budget:
@@ -143,14 +197,18 @@ def five_block(
                 stopped = True
                 break
 
-            ix_x1 = int(_floor_idx(Rx, x1))
-            ix_lc_x1 = int(_floor_idx(Rx, Lc - x1))
-            ix_lc_x2 = int(_floor_idx(Rx, Lc - x2))
-            ix_x2 = int(_floor_idx(Rx, x2))
+            if cd0 is not None:
+                cd_row0 = cd0[x2_pos]
+                cd_row_opt = cd_opt[x2_pos] if cd_opt is not None else None
+            else:
+                ix_lc_x2 = int(ix_lc_arr[x2_pos])
+                ix_x2 = int(ix_arr[x2_pos])
+                cd_row0 = G0[ix_lc_x2, iy_wc_y1] + G0[ix_x2, iy_wc_y2]
+                cd_row_opt = (Gopt[ix_lc_x2, iy_wc_y1] + Gopt[ix_x2, iy_wc_y2]) if Gopt is not None else None
+
             ix_span = int(_floor_idx(Rx, x2 - x1))
 
-            cols = (ix_x1, ix_lc_x1, ix_lc_x2, ix_x2, ix_span)
-            masked_pin = np.where(mask, _row_total(G0, cols, iy), -1)
+            masked_pin = ab0 + cd_row0 + G0[ix_span, iy_span] + mask_add
             idx = int(np.argmax(masked_pin))
             val = int(masked_pin.flat[idx])
             if val > best_pin_total:
@@ -159,7 +217,8 @@ def five_block(
                 best_pin_cells = (x1, x2, int(ys[i1]), int(ys[i2]))
 
             if Gopt is not None:
-                masked_opt = np.where(mask, _row_total(Gopt, cols, iy), -1)
+                assert ab_opt is not None and cd_row_opt is not None
+                masked_opt = ab_opt + cd_row_opt + Gopt[ix_span, iy_span] + mask_add
                 idx_opt = int(np.argmax(masked_opt))
                 val_opt = int(masked_opt.flat[idx_opt])
                 if val_opt > best_opt_total:
