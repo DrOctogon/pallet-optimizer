@@ -69,6 +69,40 @@ describe('CaseInputPanel — Advanced and Limits disclosures', () => {
   })
 })
 
+describe('CaseInputPanel — Rounding control (Advanced)', () => {
+  it('defaults from newCaseDesignInputs, in inches (imperial)', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(screen.getByRole('button', { name: 'Advanced' }))
+
+    // newCaseDesignInputs('imperial').case.rounding_mm === 1.5875 mm === 0.0625 in → 0.063 (3dp display).
+    expect(useCaseStore.getState().inputs.case.rounding_mm).toBe(1.5875)
+    expect(screen.getByLabelText('Rounding')).toHaveValue('0.063')
+  })
+
+  it('accepts a valid mm value in metric, 0 meaning none, and rejects values above 25.4 mm', async () => {
+    act(() => {
+      useAppStore.getState().setUnitSystem('metric')
+    })
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(screen.getByRole('button', { name: 'Advanced' }))
+
+    const input = screen.getByLabelText('Rounding')
+    await user.clear(input)
+    await user.type(input, '2')
+    expect(useCaseStore.getState().inputs.case.rounding_mm).toBe(2)
+
+    await user.clear(input)
+    await user.type(input, '0')
+    expect(useCaseStore.getState().inputs.case.rounding_mm).toBe(0)
+
+    await user.clear(input)
+    await user.type(input, '30')
+    expect(screen.getByRole('alert')).toHaveTextContent(/0 to 25.4/)
+  })
+})
+
 describe('CaseInputPanel — Search sizing count field', () => {
   it('renders a client-side inline error for an unparsable count', async () => {
     const user = userEvent.setup()

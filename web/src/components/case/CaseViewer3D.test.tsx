@@ -146,4 +146,26 @@ describe('CaseViewer3D — On pallet solve', () => {
     rerender(<CaseViewer3D candidate={makeCandidate({ candidate_key: 'other-key' })} product={PRODUCT} caseSpec={CASE_SPEC} />)
     await vi.waitFor(() => expect(api.solveRequest).toHaveBeenCalledTimes(2))
   })
+
+  it('triggers a new solve after editing the pallet then reselecting the same candidate', async () => {
+    const user = userEvent.setup()
+    const candidate = makeCandidate()
+    const { rerender } = renderViewer(candidate)
+
+    await user.click(screen.getByRole('button', { name: 'On pallet' }))
+    await vi.waitFor(() => expect(api.solveRequest).toHaveBeenCalledTimes(1))
+
+    // Simulate editing the pallet (caseStore.patchInputs clears selectedKey in the real app;
+    // this component reads `inputs.pallet` straight from the store, so the edit alone is
+    // the relevant trigger here).
+    const originalPallet = useCaseStore.getState().inputs.pallet
+    useCaseStore.setState({ inputs: { ...useCaseStore.getState().inputs, pallet: { ...originalPallet, length_mm: originalPallet.length_mm + 50 } } })
+
+    // Reselect the same candidate (same candidate_key, new object identity as a real re-run would produce).
+    rerender(<CaseViewer3D candidate={{ ...candidate }} product={PRODUCT} caseSpec={CASE_SPEC} />)
+
+    await vi.waitFor(() => expect(api.solveRequest).toHaveBeenCalledTimes(2))
+    const secondCallInputs = vi.mocked(api.solveRequest).mock.calls[1]![0]
+    expect(secondCallInputs.pallet.length_mm).toBe(originalPallet.length_mm + 50)
+  })
 })

@@ -8,6 +8,7 @@ import { useCaseStore } from '../../state/caseStore.ts'
 import type { Candidate } from '../../lib/caseSchema.ts'
 import { solveRequest } from '../../lib/api.ts'
 import type { Inputs } from '../../lib/schema.ts'
+import { stableKey } from '../../lib/stableKey.ts'
 import { Viewer3D, hasWebGL } from '../Viewer3D.tsx'
 import { buildCaseScene, outsideBoxBounds, toInstanceMatrices } from '../../three/caseScene.ts'
 import type { CaseScene, CaseSpec, Product } from '../../three/caseScene.ts'
@@ -58,8 +59,15 @@ export function CaseViewer3D({ candidate, product, caseSpec }: CaseViewer3DProps
   const pallet = useCaseStore((s) => s.inputs.pallet)
   const constraints = useCaseStore((s) => s.inputs.constraints)
 
+  // The query key must track the actual slice-1 Inputs sent (pallet_case + pallet +
+  // constraints), not just `candidate_key` alone: `candidate_key` is derived from case
+  // geometry (§5.3) and is unchanged by a pallet/constraints edit, so keying off it alone
+  // would silently serve a stale "On pallet" solve after editing the pallet and reselecting
+  // the same candidate. Keep `candidate_key` in the key too (a different candidate must
+  // always solve fresh, even when its derived `pallet_case` happens to be identical).
+  const palletSolveKey = candidate ? stableKey({ pallet_case: candidate.pallet_case, pallet, constraints }) : null
   const palletQuery = useQuery({
-    queryKey: ['case-pallet-solve', candidate?.candidate_key],
+    queryKey: ['case-pallet-solve', candidate?.candidate_key, palletSolveKey],
     queryFn: ({ signal }) => solveRequest(buildPalletInputs(candidate!, pallet, constraints), signal),
     enabled: view === 'pallet' && candidate !== undefined,
     staleTime: Infinity,

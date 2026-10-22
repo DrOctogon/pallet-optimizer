@@ -220,6 +220,22 @@ function parseGrammage(text: string, u: UnitSystem): number | null {
   return u === 'imperial' ? lbPerMsfToGsm(v) : v
 }
 
+/** Rounding step (§8: 0–25.4 mm, 0 = none), displayed in mm (metric) or inches (imperial),
+ * no unit suffix in the text field like `formatCaliper`/`parseCaliper`. */
+function formatRounding(mm: number, u: UnitSystem): string {
+  return u === 'imperial' ? mmToIn3dp(mm).toFixed(3) : String(Math.round(mm * 10000) / 10000)
+}
+
+function parseRounding(text: string, u: UnitSystem): number | null {
+  const trimmed = text.trim()
+  if (trimmed === '' || !/^\d+(\.\d+)?$/.test(trimmed)) return null
+  const v = Number(trimmed)
+  if (!Number.isFinite(v) || v < 0) return null
+  const mm = u === 'imperial' ? inToMm(v) : v
+  if (mm > 25.4) return null
+  return Math.round(mm * 10000) / 10000
+}
+
 function CaseSpecSection({ unitSystem }: { unitSystem: UnitSystem }) {
   const caseSpec = useCaseStore((s) => s.inputs.case)
   const patchInputs = useCaseStore((s) => s.patchInputs)
@@ -406,6 +422,16 @@ function AdvancedSection({ unitSystem }: { unitSystem: UnitSystem }) {
     errorMessage: 'Enter a positive number',
     onValid: (v) => v !== null && patchInputs({ case: { ...caseSpec, blank: { ...caseSpec.blank, flap_gap_mm: v } } }),
   })
+  const rounding = useNumberField({
+    id: 'case-rounding',
+    store: 'case',
+    canonical: caseSpec.rounding_mm,
+    unitSystem,
+    format: formatRounding,
+    parse: parseRounding,
+    errorMessage: 'Enter a number from 0 to 25.4 mm (0 = none)',
+    onValid: (v) => v !== null && patchInputs({ case: { ...caseSpec, rounding_mm: v } }),
+  })
 
   return (
     <>
@@ -414,6 +440,7 @@ function AdvancedSection({ unitSystem }: { unitSystem: UnitSystem }) {
       <NumField id="case-allow-height-t" label="Height allowance (× caliper)" controller={heightT} />
       <NumField id="case-joint" label="Joint" controller={joint} />
       <NumField id="case-flap-gap" label="Flap gap" controller={flapGap} />
+      <NumField id="case-rounding" label="Rounding" controller={rounding} />
     </>
   )
 }
