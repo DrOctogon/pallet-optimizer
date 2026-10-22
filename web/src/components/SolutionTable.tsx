@@ -140,6 +140,10 @@ export function SolutionTable({ result }: { result: SolveResult }) {
   }
 
   function onRowKeyDown(e: KeyboardEvent<HTMLTableRowElement>, key: string) {
+    // Only act on keys targeting the row itself; keys bubbling up from inner
+    // controls (e.g. the compare checkbox's Space/Enter activation) must keep
+    // their native behaviour untouched.
+    if (e.target !== e.currentTarget) return
     if (e.key === 'ArrowDown') {
       e.preventDefault()
       moveSelection(1)

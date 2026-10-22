@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { SolutionTable } from './SolutionTable.tsx'
 import { useAppStore } from '../state/store.ts'
 import { makeResult, makeSolution } from '../test/factories.ts'
@@ -163,6 +164,24 @@ describe('SolutionTable — compare checkboxes', () => {
     const columnCheckbox = screen.getByRole('checkbox', { name: 'Compare Column, Column, Upright, 2 cases' })
     const interlockCheckbox = screen.getByRole('checkbox', { name: 'Compare Column, Interlock, Upright, 2 cases' })
     expect(columnCheckbox).not.toBe(interlockCheckbox)
+  })
+
+  it('Space on a focused compare checkbox toggles it and does not change row selection', async () => {
+    const user = userEvent.setup()
+    const a = makeSolution({ solution_key: 'a' })
+    const b = makeSolution({ solution_key: 'b' })
+    render(<SolutionTable result={makeResult([a, b])} />)
+
+    expect(useAppStore.getState().selectedKey).toBe('a')
+
+    const checkboxB = screen.getByTestId('compare-b')
+    checkboxB.focus()
+    await user.keyboard(' ')
+
+    expect(useAppStore.getState().compareKeys).toEqual(['b'])
+    expect(useAppStore.getState().selectedKey).toBe('a')
+    expect(screen.getByTestId('solution-row-a')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('solution-row-b')).toHaveAttribute('aria-selected', 'false')
   })
 })
 
