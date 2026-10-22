@@ -13,7 +13,10 @@ against the real implementation:
 - dedup: the number of physically distinct outside boxes (by sorted plan
   dims + height) among every arrangement/orientation candidate for a
   product/count/style/board must equal the number of distinct canonical
-  keys those same candidates produce.
+  keys those same candidates produce. An explicit example exercises the
+  "rounding tie" coincidence category (two genuinely different exact
+  inside pairs that round up to the same outside box), alongside the
+  random L=2W / L=3W tie categories.
 """
 
 from hypothesis import example, given, settings
@@ -40,16 +43,19 @@ _SETTINGS = {"deadline": None, "derandomize": True}
 
 
 def _brute_factorizations(n: int) -> list[tuple[int, int, int]]:
-    """All `(a, b, c)` with `a*b*c == n`, via a plain triple loop."""
+    """All `(a, b, c)` with `a*b*c == n`, via a literal triple loop that
+    checks the product directly -- no factor is ever derived by
+    division (unlike the real implementation's double-loop-plus-division
+    shape). The inner ranges are bounded by `n // a` and `n // (a*b)`
+    purely to keep this tractable up to n=500; the membership test
+    itself is still the plain `a*b*c == n` comparison, not a floor
+    division."""
     result: list[tuple[int, int, int]] = []
     for a in range(1, n + 1):
-        if n % a:
-            continue
-        rest = n // a
-        for b in range(1, rest + 1):
-            if rest % b:
-                continue
-            result.append((a, b, rest // b))
+        for b in range(1, n // a + 1):
+            for c in range(1, n // (a * b) + 1):
+                if a * b * c == n:
+                    result.append((a, b, c))
     return result
 
 
@@ -145,21 +151,34 @@ def test_fixed_counts_matches_brute_force(
 # ---------------------------------------------------------------------------
 
 
-def _brute_dominates(a: tuple[int, float, float], b: tuple[int, float, float]) -> bool:
-    """True iff `a` beats `b` on (units up, fill up, area/unit down), with
-    at least one strict improvement (equal points never dominate)."""
+def _pareto_axis_deltas(
+    a: tuple[int, float, float], b: tuple[int, float, float]
+) -> tuple[float, float, float]:
+    """Per-axis improvement of `b` over `a`, remapped into a common
+    "bigger is better" frame: units and fill are maximize axes already,
+    area is negated so every axis points the same direction."""
     units_a, fill_a, area_a = a
     units_b, fill_b, area_b = b
-    at_least_as_good = units_a >= units_b and fill_a >= fill_b and area_a <= area_b
-    strictly_better = units_a > units_b or fill_a > fill_b or area_a < area_b
-    return at_least_as_good and strictly_better
+    return (units_b - units_a, fill_b - fill_a, area_a - area_b)
+
+
+def _brute_dominates(a: tuple[int, float, float], b: tuple[int, float, float]) -> bool:
+    """True iff `b` dominates `a`: the three per-axis deltas (all in the
+    "bigger is better" frame) are all non-negative and at least one is
+    strictly positive. This is read off the min/max of the delta vector
+    rather than two separate weak/strict boolean conjunctions over the
+    raw tuples -- a different mathematical formulation of the same
+    domination rule, so a shared conceptual bug between this oracle and
+    the implementation's own comparison is still detectable."""
+    deltas = _pareto_axis_deltas(a, b)
+    return min(deltas) >= 0 and max(deltas) > 0
 
 
 def _brute_pareto_flags(points: list[tuple[int, float, float]]) -> list[bool]:
     flags = []
     for i, point in enumerate(points):
-        dominated = any(_brute_dominates(other, point) for j, other in enumerate(points) if j != i)
-        flags.append(not dominated)
+        beaten_by_another = any(_brute_dominates(point, other) for j, other in enumerate(points) if j != i)
+        flags.append(not beaten_by_another)
     return flags
 
 
@@ -266,6 +285,15 @@ def _dedup_products(draw: st.DrawFn) -> tuple[float, float, float]:
     style_key=st.sampled_from(["rsc", "fol"]),
     rounding_mm=st.sampled_from([0, 1, 2]),
 )
+# Deliberate rounding tie: with rounding_mm=2 and the fixed allowance
+# offset (round(2.0*caliper_um)=8000um on x/y), the two factorizations of
+# count=6 that assign (nx,ny)=(2,3) and (3,2) to this product give exact
+# inside pairs (40074,60159)um and (60111,40106)um -- NOT a permutation of
+# each other (40074!=40106, 60159!=60111) -- yet both round up to the
+# outside pair {50000,70000}um. This is a coincidence caused by the
+# round-up itself, not by the inside dims coinciding, the category the
+# brief calls "rounding ties" distinct from the L=2W/L=3W categories below.
+@example(dims_mm=(20.037, 20.053, 15.0), count=6, style_key="rsc", rounding_mm=2)
 @settings(max_examples=150, **_SETTINGS)
 def test_dedup_distinct_boxes_equals_distinct_keys(
     dims_mm: tuple[float, float, float], count: int, style_key: str, rounding_mm: int
