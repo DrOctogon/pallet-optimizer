@@ -1,0 +1,307 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
+import { useAppStore } from '../../state/store.ts'
+import { useCaseStore } from '../../state/caseStore.ts'
+import { formatPercent, formatWeight, gToOz, m2ToFt2 } from '../../lib/units.ts'
+import type { UnitSystem } from '../../lib/schema.ts'
+import type { CaseDesignResult, Candidate } from '../../lib/caseSchema.ts'
+import { createCase } from '../../lib/casesApi.ts'
+import type { NewCustomCase } from '../../lib/casesApi.ts'
+
+/** The slice of `CaseDesignResult` this table reads; deliberately omits `excluded` so a
+ * `CaseNotices`-style widened result (see that component's `reason` note) is still assignable. */
+export type CaseResultForTable = Pick<CaseDesignResult, 'schema_version' | 'solver_version' | 'candidates' | 'meta'>
+
+const MAX_COMPARE = 3
+
+const NOT_PROVEN_TOOLTIP = 'The pallet count shown may not be the maximum. Open on pallet to run the full search for this case.'
+const BEST_TRADEOFF_TOOLTIP = 'Balances units per pallet, board per unit and case fill.'
+const SORT_NOTE = 'Sorted by units per pallet; the best trade-offs are marked'
+
+type SortKey = 'rank' | 'units_per_case' | 'units_per_pallet' | 'arrangement' | 'outside' | 'case_fill' | 'pallet_fill' | 'board_per_unit' | 'board_weight_per_unit' | 'gross'
+
+type SortState = { key: SortKey; direction: 'asc' | 'desc' } | null
+
+/** Trims a one-decimal numeric string's trailing `.0` (e.g. `408.0` → `408`). */
+function trimDec1(n: number): string {
+  const s = n.toFixed(1)
+  return s.endsWith('.0') ? s.slice(0, -2) : s
+}
+
+function formatOutsideDims(d: { length: number; width: number; height: number }, u: UnitSystem): string {
+  if (u === 'imperial') {
+    const toIn = (mm: number) => (mm / 25.4).toFixed(2)
+    return `${toIn(d.length)} × ${toIn(d.width)} × ${toIn(d.height)} in`
+  }
+  return `${trimDec1(d.length)} × ${trimDec1(d.width)} × ${trimDec1(d.height)} mm`
+}
+
+function formatArrangement(c: Candidate): string {
+  const { nx, ny, nz, product_axes } = c.arrangement
+  return `${nx} × ${ny} × ${nz}, ${product_axes[0]} along length`
+}
+
+function formatBoardAreaPerUnit(m2: number, u: UnitSystem): string {
+  return u === 'imperial' ? `${m2ToFt2(m2).toFixed(3)} ft²` : `${m2.toFixed(4)} m²`
+}
+
+function formatBoardWeightPerUnit(g: number, u: UnitSystem): string {
+  return u === 'imperial' ? `${gToOz(g).toFixed(2)} oz` : `${g.toFixed(1)} g`
+}
+
+type ColumnDef = {
+  key: SortKey
+  label: string
+  sortValue: (c: Candidate) => number
+  render: (c: Candidate, u: UnitSystem) => string
+}
+
+const COLUMNS: ColumnDef[] = [
+  { key: 'rank', label: 'Rank', sortValue: (c) => c.rank, render: (c) => String(c.rank) },
+  { key: 'units_per_case', label: 'Units/case', sortValue: (c) => c.units_per_case, render: (c) => String(c.units_per_case) },
+  {
+    key: 'units_per_pallet',
+    label: 'Units/pallet',
+    sortValue: (c) => c.units_per_pallet,
+    render: (c) => c.units_per_pallet.toLocaleString('en-US'),
+  },
+  {
+    key: 'arrangement',
+    label: 'Arrangement',
+    sortValue: (c) => c.arrangement.nx * c.arrangement.ny * c.arrangement.nz,
+    render: (c) => formatArrangement(c),
+  },
+  {
+    key: 'outside',
+    label: 'Outside size',
+    sortValue: (c) => c.outside_mm.length * c.outside_mm.width * c.outside_mm.height,
+    render: (c, u) => formatOutsideDims(c.outside_mm, u),
+  },
+  { key: 'case_fill', label: 'Case fill', sortValue: (c) => c.case_fill, render: (c) => formatPercent(c.case_fill) },
+  { key: 'pallet_fill', label: 'Pallet fill', sortValue: (c) => c.pallet.cube_efficiency, render: (c) => formatPercent(c.pallet.cube_efficiency) },
+  {
+    key: 'board_per_unit',
+    label: 'Board/unit',
+    sortValue: (c) => c.board_area_per_unit_m2,
+    render: (c, u) => formatBoardAreaPerUnit(c.board_area_per_unit_m2, u),
+  },
+  {
+    key: 'board_weight_per_unit',
+    label: 'Board weight/unit',
+    sortValue: (c) => c.board_weight_per_unit_g,
+    render: (c, u) => formatBoardWeightPerUnit(c.board_weight_per_unit_g, u),
+  },
+  { key: 'gross', label: 'Gross', sortValue: (c) => c.gross_weight_kg, render: (c, u) => formatWeight(c.gross_weight_kg, u) },
+]
+
+type Badge = { label: string; title?: string; variant: 'success' | 'neutral' }
+
+function badgesFor(c: Candidate): Badge[] {
+  const badges: Badge[] = []
+  if (c.best_tradeoff) badges.push({ label: '★ Best trade-off', title: BEST_TRADEOFF_TOOLTIP, variant: 'success' })
+  badges.push(
+    c.pallet.proven_optimal
+      ? { label: 'Proven', variant: 'success' }
+      : { label: 'Not proven', title: NOT_PROVEN_TOOLTIP, variant: 'neutral' },
+  )
+  if (c.warnings.includes('HEAVY_CASE')) badges.push({ label: 'Heavy', variant: 'neutral' })
+  return badges
+}
+
+/** Builds the `/api/cases` POST body for "Save this case" from a candidate's outside size and
+ * the case spec/product name currently in the store (Wave B ruling: `createCase` from `casesApi.ts`). */
+function buildNewCustomCase(candidate: Candidate): NewCustomCase {
+  const { case: caseSpec, product } = useCaseStore.getState().inputs
+  const dims = candidate.outside_mm
+  const name = product.name.trim() !== '' ? `${product.name.trim()} case` : `Case ${trimDec1(dims.length)} × ${trimDec1(dims.width)} × ${trimDec1(dims.height)}`
+  return {
+    name,
+    basis: 'outside',
+    dims_mm: dims,
+    style: caseSpec.style,
+    board: caseSpec.board,
+    allowances: caseSpec.allowances,
+    blank: caseSpec.blank,
+    dividers: caseSpec.dividers,
+    rounding_mm: caseSpec.rounding_mm,
+  }
+}
+
+/**
+ * The candidate table (W5, §8): sortable columns, best-trade-off/proven/heavy badges, a
+ * "Save this case" row action and keyboard-operable roving selection with compare checkboxes,
+ * mirroring slice 1's `SolutionTable`. Renders nothing when there are no candidates (`CaseNotices`
+ * carries that message). Selection and compare live in `useCaseStore`, not `useAppStore`.
+ */
+export function CandidateTable({ result, isCurrent = true }: { result: CaseResultForTable; isCurrent?: boolean }) {
+  const unitSystem = useAppStore((s) => s.unitSystem)
+  const selectedKey = useCaseStore((s) => s.selectedKey)
+  const select = useCaseStore((s) => s.select)
+  const compareKeys = useCaseStore((s) => s.compareKeys)
+  const toggleCompare = useCaseStore((s) => s.toggleCompare)
+  const [sort, setSort] = useState<SortState>(null)
+  const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set())
+  const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
+
+  const byRank = useMemo(() => [...result.candidates].sort((a, b) => a.rank - b.rank), [result.candidates])
+
+  const visible = useMemo(() => {
+    if (!sort) return byRank
+    const col = COLUMNS.find((c) => c.key === sort.key)!
+    const sorted = [...byRank].sort((a, b) => col.sortValue(a) - col.sortValue(b))
+    if (sort.direction === 'desc') sorted.reverse()
+    return sorted
+  }, [byRank, sort])
+
+  useEffect(() => {
+    if (!isCurrent) return
+    const visibleKeys = visible.map((c) => c.candidate_key)
+    if (selectedKey !== null && visibleKeys.includes(selectedKey)) return
+    select(visible[0]?.candidate_key ?? null)
+  }, [visible, selectedKey, select, isCurrent])
+
+  if (result.candidates.length === 0) return null
+
+  const rovingKey = visible.some((c) => c.candidate_key === selectedKey) ? selectedKey : visible[0]?.candidate_key ?? null
+  const rankOne = byRank.find((c) => c.rank === 1)
+  const showSortNote = rankOne !== undefined && !rankOne.best_tradeoff
+
+  function handleSort(key: SortKey) {
+    setSort((prev) => {
+      if (!prev || prev.key !== key) return { key, direction: 'asc' }
+      return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
+    })
+  }
+
+  function selectRow(key: string) {
+    if (!isCurrent) return
+    select(key)
+  }
+
+  function moveSelection(delta: number) {
+    if (!isCurrent) return
+    const idx = visible.findIndex((c) => c.candidate_key === selectedKey)
+    const nextIdx = Math.min(Math.max((idx === -1 ? 0 : idx) + delta, 0), visible.length - 1)
+    const next = visible[nextIdx]
+    if (next) {
+      select(next.candidate_key)
+      rowRefs.current.get(next.candidate_key)?.focus()
+    }
+  }
+
+  function moveToEdge(edge: 'start' | 'end') {
+    if (!isCurrent) return
+    const next = edge === 'start' ? visible[0] : visible[visible.length - 1]
+    if (next) {
+      select(next.candidate_key)
+      rowRefs.current.get(next.candidate_key)?.focus()
+    }
+  }
+
+  function onRowKeyDown(e: KeyboardEvent<HTMLTableRowElement>, key: string) {
+    // Only act on keys targeting the row itself; keys bubbling from inner controls (e.g. the
+    // compare checkbox's Space/Enter activation) keep their native behaviour untouched.
+    if (e.target !== e.currentTarget) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      moveSelection(1)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      moveSelection(-1)
+    } else if (e.key === 'Home') {
+      e.preventDefault()
+      moveToEdge('start')
+    } else if (e.key === 'End') {
+      e.preventDefault()
+      moveToEdge('end')
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      selectRow(key)
+    }
+  }
+
+  function handleSave(candidate: Candidate) {
+    createCase(buildNewCustomCase(candidate))
+      .then(() => setSavedKeys((prev) => new Set(prev).add(candidate.candidate_key)))
+      .catch(() => {
+        /* W7 wiring adds user-facing error surfacing; saving failure here is not fatal to the table. */
+      })
+  }
+
+  return (
+    <div className="candidate-table">
+      {showSortNote && <p data-testid="candidate-sort-note">{SORT_NOTE}</p>}
+      <table data-testid="candidate-table">
+        <thead>
+          <tr>
+            <th scope="col">Compare</th>
+            {COLUMNS.map((c) => (
+              <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+                <button type="button" onClick={() => handleSort(c.key)}>
+                  {c.label}
+                </button>
+              </th>
+            ))}
+            <th scope="col">Badges</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {visible.map((c) => {
+            const isSelected = c.candidate_key === selectedKey
+            const badges = badgesFor(c)
+            const checked = compareKeys.includes(c.candidate_key)
+            const compareDisabled = !isCurrent || (!checked && compareKeys.length >= MAX_COMPARE)
+            const isRoving = c.candidate_key === rovingKey
+            return (
+              <tr
+                key={c.candidate_key}
+                ref={(el) => {
+                  if (el) rowRefs.current.set(c.candidate_key, el)
+                  else rowRefs.current.delete(c.candidate_key)
+                }}
+                data-testid={`candidate-row-${c.candidate_key}`}
+                aria-selected={isSelected}
+                tabIndex={isRoving ? 0 : -1}
+                onClick={() => selectRow(c.candidate_key)}
+                onKeyDown={(e) => onRowKeyDown(e, c.candidate_key)}
+              >
+                <td>
+                  <input
+                    type="checkbox"
+                    data-testid={`compare-${c.candidate_key}`}
+                    aria-label={`Compare rank ${c.rank}, ${c.units_per_pallet} units per pallet`}
+                    checked={checked}
+                    disabled={compareDisabled}
+                    title={compareDisabled && !checked ? 'Compare up to 3 candidates' : undefined}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={() => toggleCompare(c.candidate_key)}
+                  />
+                </td>
+                {COLUMNS.map((col) => (
+                  <td key={col.key} data-testid={`cell-${col.key}`}>
+                    {col.render(c, unitSystem)}
+                  </td>
+                ))}
+                <td data-testid="cell-badges" className="badges-cell">
+                  <span className="badges-cell-inner">
+                    {badges.map((b) => (
+                      <span key={b.label} className={b.variant === 'success' ? 'badge badge-success' : 'badge badge-neutral'} title={b.title}>
+                        {b.label}
+                      </span>
+                    ))}
+                  </span>
+                </td>
+                <td>
+                  <button type="button" onClick={(e) => (e.stopPropagation(), handleSave(c))} disabled={savedKeys.has(c.candidate_key)}>
+                    {savedKeys.has(c.candidate_key) ? 'Saved' : 'Save this case'}
+                  </button>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
