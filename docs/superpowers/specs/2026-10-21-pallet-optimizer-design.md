@@ -108,6 +108,8 @@ Upright → footprint mapping (footprint `a × b`, vertical `h`): `H` → (L, W,
 ### 4.3 Validation (both API and solver)
 All lengths > 0 and ≤ 20,000 mm; case weight > 0 and ≤ 10,000 kg; pallet weight ≥ 0; `max_load_height_mm > pallet.height_mm`; `max_gross_weight_kg > pallet.weight_kg`; overhang ≥ 0; underhang ≥ 0 or null; `allowed_upright` non-empty with no duplicates. Violations → HTTP 422 with field paths.
 
+**Problem-size limits (build-time amendment 2026-10-22, from the whole-branch review).** Case and pallet length/width/height are ≥ 1 mm. For every allowed upright (footprint `p × q`, height `h`, in µm) on the container `Lc × Wc` (§5.1), the request is rejected with 422 when any of these hold: `⌊Lc·Wc / (p·q)⌋ > MAX_CASES_PER_LAYER`; `⌊Lc·Wc / (p·q)⌋ · ⌊(max_load_height − pallet.height) / h⌋ > MAX_CASES_PER_PALLET`; or the raster-point estimate `min((D//p'+1)·(D//q'+1), D//gcd(p,q)+1)` for either container axis `D` exceeds `MAX_RASTER_POINTS_PER_AXIS`. Provisional values 2,500 / 50,000 / 5,000, confirmed by measurement so that the slowest input inside the limits solves in ≤ 3.0 s (the pathological target, §1.4). The 422 detail loc is `["case"]` and the message names the upright and the limit in plain words. Reason: without a bound, small cases (e.g. 20×15×10 mm on GMA) take 14 s, and smaller ones never finish; auto-solve on a debounce makes that reachable while typing.
+
 ### 4.4 Pallet presets (read-only; height/weight are typical values the user can override per project)
 
 | Key | Name | L × W (mm) | H (mm) | Weight (kg) |
@@ -353,3 +355,4 @@ Partial top layers; mixed upright orientations within one load (multi-dimension)
 | Product Should 1–3 | Pattern filter, Duplicate semantics, fraction input | **Accepted** (§8) |
 | Product Should 4 | Automated FPS assertion | **Declined:** headless Chromium renders WebGL in software (SwiftShader), so FPS numbers in CI don't reflect real GPUs and would be flaky. Manual check with the debug overlay stays (§1.6). |
 | Product Cut | Drop interlock | **Declined:** interlocking layers are table-stakes in palletizing (layer rotation is a core control in the reference tool). Instead, the missing test coverage is fixed with acceptance criterion 3a. |
+| Whole-branch API review Critical | Unbounded solve time for tiny cases (hang) | **Accepted:** ≥ 1 mm dims + problem-size limits (§4.3 amendment) |
