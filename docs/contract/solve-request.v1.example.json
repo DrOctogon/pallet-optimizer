@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "mode": "single_sku_case",
+  "case": {
+    "id": null,
+    "length_mm": 406.4,
+    "width_mm": 304.8,
+    "height_mm": 254.0,
+    "weight_kg": 9.97903214,
+    "allowed_upright": [
+      "H"
+    ]
+  },
+  "pallet": {
+    "name": "GMA 48×40 in",
+    "length_mm": 1219.2,
+    "width_mm": 1016.0,
+    "height_mm": 152.4,
+    "weight_kg": 21.8
+  },
+  "constraints": {
+    "max_load_height_mm": 1524.0,
+    "max_gross_weight_kg": 997.9032,
+    "max_overhang_mm": {
+      "length": 0.0,
+      "width": 0.0
+    },
+    "max_underhang_mm": {
+      "length": null,
+      "width": null
+    },
+    "max_layers": null
+  }
+}

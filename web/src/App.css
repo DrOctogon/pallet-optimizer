@@ -1,0 +1,862 @@
+/*
+ * Component styles — Operate mode (§3/§8 of the design spec).
+ * Fixed layout grid: top bar · left input panel · centre 3D viewer (hero) ·
+ * bottom solution table. Primary target ≥1280px; must not break at 1024px.
+ * Tokens come from index.css. No external fonts/assets.
+ */
+
+/* ============================== Layout shell ============================== */
+
+.app-layout {
+  display: grid;
+  grid-template-areas:
+    'topbar topbar'
+    'left centre'
+    'left bottom';
+  grid-template-columns: 264px 1fr;
+  /* Centre row (the 3D viewer's pane) gets a definite floor so the viewer never
+     has to fight the table panel for space (finding D1): below this, the table
+     panel (its own `overflow-y: auto`) absorbs the squeeze instead. 460px covers
+     the centre pane's own chrome (notices/compare-strip/live-region/toolbar/
+     slider — ~110px measured at 1024×768) plus the viewer's own ≥320px floor,
+     verified via DOM measurement at both 1440×900 and 1024×768. */
+  grid-template-rows: auto minmax(460px, 1fr) minmax(0, 40%);
+  height: 100vh;
+  background: var(--color-bg);
+  overflow: hidden;
+}
+
+.app-topbar {
+  grid-area: topbar;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+  z-index: 3;
+}
+
+.app-title {
+  margin: 0;
+  padding: var(--space-3) var(--space-5) var(--space-1);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--color-text);
+  line-height: var(--leading-tight);
+}
+
+.app-left-panel {
+  grid-area: left;
+  overflow-y: auto;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.app-centre {
+  grid-area: centre;
+  overflow-y: auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5);
+}
+
+.app-bottom {
+  grid-area: bottom;
+  overflow-y: auto;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+/* Solve live region: present for assistive tech at all times, visually a quiet
+   status line rather than a banner — it fires on every debounce, not just once.
+   Extra `margin-bottom` (on top of `.app-centre`'s flex `gap`) deliberately
+   separates it from the 3D viewer's view-toggle control below: at the default
+   `gap`-only spacing the toggle's own top border sat close enough beneath this
+   text to read as a stray underline on it (finding D4). */
+[data-testid='solve-live-region'] {
+  margin: 0 var(--space-1) var(--space-2);
+  padding: 0 var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  min-height: 1.4em;
+}
+
+/* ============================== Top bar ============================== */
+
+.top-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-5) var(--space-3);
+}
+
+.top-bar-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+}
+
+.top-bar-row input[aria-label='Project name'] {
+  font-weight: 600;
+  min-width: 190px;
+  max-width: 260px;
+  flex: 1 1 190px;
+}
+
+.unit-toggle {
+  margin-left: auto;
+}
+
+/* Transient top-bar messages (toast / error / malformed-share) — compact pills
+   rather than full-width banners, since they report on one just-taken action. */
+.top-bar > p[role='status'],
+.top-bar > p[role='alert'] {
+  width: fit-content;
+  margin: 0;
+  padding: 6px var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.top-bar > p[role='status'] {
+  background: var(--color-success-soft);
+  border: 1px solid var(--color-success-border);
+  color: var(--color-success);
+}
+
+.top-bar > p[role='alert'] {
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+}
+
+.top-bar-conflict,
+.top-bar-shared {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  flex-wrap: wrap;
+}
+
+.top-bar-conflict p,
+.top-bar-shared p {
+  margin: 0;
+}
+
+.top-bar-conflict {
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning);
+}
+
+.top-bar-conflict p {
+  font-weight: 500;
+}
+
+/* Read-only shared view: deliberately the one solid, high-contrast strip in the
+   whole UI so a visitor can never miss that edits here will not be saved. */
+.top-bar-shared {
+  background: var(--color-text);
+  color: #fff;
+}
+
+.top-bar-shared p {
+  font-weight: 700;
+}
+
+.top-bar-shared button[type='button'] {
+  background: rgb(255 255 255 / 14%);
+  border-color: rgb(255 255 255 / 40%);
+  color: #fff;
+  box-shadow: none;
+}
+
+.top-bar-shared button[type='button']:hover:not(:disabled) {
+  background: rgb(255 255 255 / 24%);
+  border-color: rgb(255 255 255 / 60%);
+}
+
+/* Post-entry shared-session notices (solver drift / unavailable selection). */
+.top-bar-info {
+  background: var(--color-info-soft) !important;
+  border-color: var(--color-info-border) !important;
+  color: var(--color-text) !important;
+}
+
+/* ============================== Projects dialog ============================== */
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--color-backdrop);
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 10vh;
+}
+
+.projects-dialog {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  min-width: 340px;
+  max-width: 480px;
+  max-height: 70vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-lg);
+}
+
+.projects-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.projects-dialog-header h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.projects-dialog-header button[aria-label='Close'] {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+
+.projects-dialog-header button[aria-label='Close']:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+
+.projects-dialog > p {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.projects-dialog p[role='alert'] {
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+
+.projects-dialog ul {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-2) 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.projects-dialog li {
+  margin: 0;
+}
+
+.projects-dialog li button[type='button'] {
+  width: 100%;
+  justify-content: flex-start;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  font-weight: 500;
+}
+
+.projects-dialog li button[type='button']:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+}
+
+/* ============================== Form controls (global) ============================== */
+
+input:not([type='checkbox']):not([type='range']),
+select {
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+input:not([type='checkbox']):not([type='range']):hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+}
+
+input:not([type='checkbox']):not([type='range']):disabled,
+select:disabled {
+  background: var(--color-surface-sunken);
+  color: var(--color-text-tertiary);
+  cursor: not-allowed;
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+input[type='checkbox']:disabled {
+  cursor: not-allowed;
+}
+
+input[type='range'] {
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
+/* ============================== Buttons (global) ============================== */
+
+button[type='button'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+button[type='button']:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+  border-color: var(--color-border-strong);
+}
+
+button[type='button']:active:not(:disabled) {
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-soft-border);
+}
+
+button[type='button']:disabled {
+  cursor: not-allowed;
+  color: var(--color-text-tertiary);
+  background: var(--color-surface-sunken);
+  border-color: var(--color-border);
+  box-shadow: none;
+}
+
+/* Shared "pressed" vocabulary for every toggle in the app (unit system, view
+   preset, pattern filter chips) — one rule, one visual meaning. */
+button[type='button'][aria-pressed='true'] {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+  box-shadow: none;
+}
+
+button[type='button'][aria-pressed='true']:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+}
+
+/* Segmented controls: unit system, 3D view presets. */
+.unit-toggle,
+.viewer3d-toolbar {
+  display: inline-flex;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+.unit-toggle button[type='button'],
+.viewer3d-toolbar button[type='button'] {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.unit-toggle button[type='button']:not(:last-child),
+.viewer3d-toolbar button[type='button']:not(:last-child) {
+  border-right: 1px solid var(--color-border);
+}
+
+/* ============================== Left input panel ============================== */
+
+.input-panel {
+  padding: var(--space-5) var(--space-4);
+}
+
+.input-panel fieldset {
+  border: none;
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  min-width: 0;
+}
+
+.input-panel fieldset:last-of-type {
+  margin-bottom: 0;
+}
+
+.input-panel legend {
+  width: 100%;
+  padding: 0 0 var(--space-2);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-secondary);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: var(--space-3);
+}
+
+.field label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  margin-bottom: 4px;
+}
+
+.field input,
+.field select {
+  width: 100%;
+}
+
+.field p[role='alert'] {
+  color: var(--color-danger);
+  margin: 4px 0 0;
+  font-size: var(--text-xs);
+}
+
+/* Upright checkboxes (Case section): own line each, checkbox never separated
+   from its label text by a wrap. */
+.input-panel fieldset label[for^='case-upright-'] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.input-panel fieldset > button[type='button'] {
+  margin-top: var(--space-2);
+}
+
+.input-panel fieldset > button[type='button'] + button[type='button'] {
+  margin-left: var(--space-2);
+}
+
+/* ============================== 3D viewer (hero) ============================== */
+
+.viewer3d-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.viewer3d-toolbar {
+  width: fit-content;
+}
+
+.viewer3d-layer-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+.viewer3d-layer-slider input[type='range'] {
+  flex: 0 0 220px;
+}
+
+.viewer3d-layer-slider span {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
+  font-weight: 600;
+  min-width: 3.5ch;
+  text-align: right;
+}
+
+/* `min-height: 0` (not a fixed px floor) is required here: a fixed min-height
+   larger than the actually-available flex space forced this box past its flex
+   container's bottom edge, where `.app-centre`'s own `overflow-y: auto` silently
+   clipped it — the canvas (and its frame's bottom border) never painted, cutting
+   off the pallet (finding D1). `flex: 1 1 auto` + `min-height: 0` on every
+   ancestor between the grid row and the canvas (`.app-centre`, `.viewer3d-wrap`,
+   this element) lets r3f's ResizeObserver see — and size the canvas to — the
+   real visible box instead. The floor that keeps the viewer a sensible size at
+   small viewports lives on the grid row (`.app-layout`'s `grid-template-rows`),
+   not here, so it can never force an overflow this deep in the tree. */
+.viewer3d-canvas-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  background: var(--color-surface-sunken);
+}
+
+.viewer3d-canvas-wrap canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.viewer3d-empty {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* `?debug=1` FPS overlay — anchored inside the viewer, not fixed over the page
+   title (drei Stats is given `parent`/`className` props in Viewer3D.tsx). */
+.viewer3d-stats {
+  position: absolute !important;
+  top: auto !important;
+  left: 8px !important;
+  bottom: 8px !important;
+  z-index: 2;
+  opacity: 0.85;
+}
+
+/* ============================== Notices / banners ============================== */
+
+.notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.notices p,
+.notices ul {
+  margin: 0;
+}
+
+.notices p[role='alert'] {
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.notices p[role='status'] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  background: var(--color-info-soft);
+  border: 1px solid var(--color-info-border);
+  color: var(--color-text);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+
+.notices p[role='status'] button {
+  margin-left: auto;
+}
+
+.notices ul[aria-label] {
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* ============================== Compare strip ============================== */
+
+.compare-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.compare-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-3) var(--space-4);
+  flex: 1 1 220px;
+  min-width: 200px;
+}
+
+.compare-card button[type='button'] {
+  width: 100%;
+  background: var(--color-accent-soft);
+  border-color: var(--color-accent-soft-border);
+  color: var(--color-accent);
+}
+
+.compare-card button[type='button']:hover:not(:disabled) {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.compare-card dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px var(--space-3);
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+}
+
+.compare-card dt {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.compare-card dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================== Solution table ============================== */
+
+.solution-table {
+  overflow-x: auto;
+}
+
+.pattern-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+
+.pattern-filter button[type='button'] {
+  border-radius: var(--radius-pill);
+  height: 26px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+}
+
+.solution-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+}
+
+.solution-table th,
+.solution-table td {
+  padding: var(--space-2) 5px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.solution-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface-sunken);
+  border-bottom: 1px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  z-index: 1;
+}
+
+.solution-table th:first-child,
+.solution-table td:first-child {
+  width: 1%;
+  text-align: center;
+  padding-right: 4px;
+}
+
+/* Numeric data columns (cases/pallet … area %): right-aligned, tabular. */
+.solution-table th:nth-child(n + 2):nth-child(-n + 8),
+.solution-table td:nth-child(n + 2):nth-child(-n + 8) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.solution-table th button[type='button'] {
+  height: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+}
+
+.solution-table th:nth-child(n + 2):nth-child(-n + 8) button[type='button'] {
+  margin-left: auto;
+}
+
+.solution-table th button[type='button']:hover:not(:disabled) {
+  color: var(--color-text);
+}
+
+.solution-table th[aria-sort='ascending'] button[type='button'],
+.solution-table th[aria-sort='descending'] button[type='button'] {
+  color: var(--color-text);
+}
+
+/* Drawn (not text) sort indicator so the accessible name never changes. */
+.solution-table th[aria-sort] button[type='button']::after {
+  content: '';
+  display: inline-block;
+  width: 0;
+  height: 0;
+  margin-left: 4px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  opacity: 0;
+}
+
+.solution-table th[aria-sort='ascending'] button[type='button']::after {
+  opacity: 0.7;
+  border-bottom: 5px solid currentcolor;
+}
+
+.solution-table th[aria-sort='descending'] button[type='button']::after {
+  opacity: 0.7;
+  border-top: 5px solid currentcolor;
+}
+
+.solution-table tbody tr {
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.solution-table tbody tr:hover {
+  background: var(--color-surface-sunken);
+}
+
+.solution-table tbody tr[aria-selected='true'] {
+  background: var(--color-accent-soft);
+}
+
+.solution-table tbody tr[aria-selected='true']:hover {
+  background: var(--color-accent-soft);
+}
+
+.solution-table tbody tr:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Badge pills: the `<td>` itself stays a true table cell (default `display:
+   table-cell`) so its border-bottom always spans the row's full height, even
+   with zero badges (finding D2 — overriding the td's own display to flex
+   dropped it out of table layout, so an empty badges cell rendered ~20px
+   short of the row's real height and its border stopped short of the last
+   column). The flex/wrap layout lives on `.badges-cell-inner` instead. */
+.badges-cell {
+  white-space: normal !important;
+}
+
+.badges-cell-inner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.badge-success {
+  background: var(--color-success-soft);
+  border: 1px solid var(--color-success-border);
+  color: var(--color-success);
+}
+
+.badge-neutral {
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning);
+}
+
+/* Respect reduced-motion preferences: the only motion here is short colour /
+   border fades, but switch them off entirely when asked. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
