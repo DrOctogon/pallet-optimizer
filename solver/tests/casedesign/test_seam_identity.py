@@ -1,7 +1,7 @@
 """Seam identity gate (task S0, spec §5 "Seam in casedesign"): before the
 `casedesign/sweep.py` seam refactor, every golden request must still
-produce the exact committed `design_cases` result, byte for byte (after
-zeroing `meta.timings_ms`, which is wall-clock and never compared, same
+produce the exact committed `design_cases` result (after dropping
+`meta.timings_ms`, which is wall-clock and never compared, same
 discipline as `api/tests/test_contract_v2.py`).
 
 Goldens live in `solver/tests/casedesign/golden/<name>.{request,result}.
@@ -30,10 +30,15 @@ def _load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _zeroed(result: dict) -> dict:
+def _without_timings(result: dict) -> dict:
+    """Drop `meta.timings_ms` entirely rather than zero its values: it's
+    wall-clock and "excluded from determinism comparisons" (spec, multiple
+    sections) and its key set is an implementation detail of how the
+    stages are timed, not part of the behaviour this gate pins -- the same
+    discipline as `api/tests/test_contract_v2.py::_without_timings`."""
     result = dict(result)
     meta = dict(result["meta"])
-    meta["timings_ms"] = {key: 0.0 for key in meta["timings_ms"]}
+    meta.pop("timings_ms", None)
     result["meta"] = meta
     return result
 
@@ -46,7 +51,7 @@ def test_design_cases_matches_golden(name: str) -> None:
     inputs = CaseDesignInputs.model_validate(request)
     fresh_result = design_cases(inputs, executor=None).model_dump(mode="json")
 
-    assert _zeroed(fresh_result) == _zeroed(golden_result)
+    assert _without_timings(fresh_result) == _without_timings(golden_result)
 
 
 def test_golden_set_has_thirteen_named_scenarios() -> None:

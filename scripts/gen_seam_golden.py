@@ -95,7 +95,9 @@ def _base() -> dict[str, Any]:
     }
 
 
-def _p7_base(counts: list[int], length_mm: float, width_mm: float, height_mm: float, weight_kg: float) -> dict:
+def _p7_base(
+    counts: list[int], length_mm: float, width_mm: float, height_mm: float, weight_kg: float
+) -> dict:
     """P7 bench's `_request` helper, copied verbatim (all six orientations,
     board C flute, GMA pallet)."""
     upright_hwl = ["H", "W", "L"]

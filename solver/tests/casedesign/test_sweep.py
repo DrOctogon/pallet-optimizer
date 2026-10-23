@@ -232,8 +232,14 @@ def test_criterion3_distinct_counts(dims_mm, expected_distinct):
             "sizing": {"kind": "search", "counts": [12]},
         }
     )
-    raw = sweep._enumerate(inputs)
-    kept = sweep._derive_all(inputs, raw)
+    product = sweep.product_like(inputs.product)
+    clearance_um = (
+        0,
+        0,
+        0,
+    )
+    raw = sweep._enumerate(product, clearance_um, inputs.case, inputs.sizing, inputs.library_cases)
+    kept = sweep._derive_all(product, inputs.case.allowed_upright, raw)
 
     assert len(raw) == 36
     assert len(kept) == expected_distinct
