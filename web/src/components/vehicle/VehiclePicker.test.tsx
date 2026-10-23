@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -139,6 +139,71 @@ describe('VehiclePicker — editable fields and "edited" labelling', () => {
   })
 })
 
+describe('VehiclePicker — inline validation (R7)', () => {
+  function settingsFor(vehicle: VehicleSettings['vehicle']): VehicleSettings {
+    return { vehicle, gap_mm: 0, allow_rotation: true, rank_by_vehicle: false }
+  }
+
+  it('editing door width past the inside width shows the inline error, linked by aria-describedby, and does not call onChange', async () => {
+    const iso20 = VEHICLE_PRESETS.find((v) => v.key === 'iso-20')! // inside width 2352
+    const user = userEvent.setup()
+    const { onChange } = renderPicker({ value: settingsFor(iso20) })
+    const section = screen.getByTestId('vehicle-section')
+    const doorWidth = within(section).getByLabelText('Door width') as HTMLInputElement
+
+    onChange.mockClear()
+    await user.clear(doorWidth)
+    await user.type(doorWidth, '2400') // > inside width 2352
+
+    expect(doorWidth).toHaveAttribute('aria-invalid', 'true')
+    const describedBy = doorWidth.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!)).toHaveTextContent("Door width can't be more than the inside width.")
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('a §6.1 out-of-range edit (payload over 60,000 kg) shows the inline error and does not call onChange', () => {
+    const iso20 = VEHICLE_PRESETS.find((v) => v.key === 'iso-20')!
+    const { onChange } = renderPicker({ value: settingsFor(iso20) })
+    const section = screen.getByTestId('vehicle-section')
+    const payload = within(section).getByLabelText('Payload') as HTMLInputElement
+
+    onChange.mockClear()
+    // One `fireEvent.change` (not per-keystroke `userEvent.type`) so this exercises the
+    // final out-of-range value directly, not any in-range digit prefix typed along the way.
+    fireEvent.change(payload, { target: { value: '70000' } })
+
+    expect(payload).toHaveAttribute('aria-invalid', 'true')
+    const describedBy = payload.getAttribute('aria-describedby')
+    expect(document.getElementById(describedBy!)).toHaveTextContent(/60,000/)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('fixing the value back under the inside width clears the error and calls onChange', async () => {
+    const iso20 = VEHICLE_PRESETS.find((v) => v.key === 'iso-20')!
+    const user = userEvent.setup()
+    const { onChange, rerender } = renderPicker({ value: settingsFor(iso20) })
+    const section = screen.getByTestId('vehicle-section')
+    const doorWidth = within(section).getByLabelText('Door width') as HTMLInputElement
+
+    await user.clear(doorWidth)
+    await user.type(doorWidth, '2400') // invalid: > inside width 2352
+    expect(doorWidth).toHaveAttribute('aria-invalid', 'true')
+    onChange.mockClear()
+
+    await user.clear(doorWidth)
+    await user.type(doorWidth, '2000') // valid again
+
+    expect(doorWidth).not.toHaveAttribute('aria-invalid', 'true')
+    expect(onChange).toHaveBeenCalled()
+    const next = onChange.mock.calls.at(-1)![0] as VehicleSettings
+    expect(next.vehicle.door_mm.width).toBe(2000)
+
+    rerender(<VehiclePicker value={next} onChange={onChange} unitSystem="metric" />)
+    expect(within(section).getByLabelText('Door width')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
 describe('VehiclePicker — imperial units', () => {
   it('shows ft-in for dims and lb for payload', () => {
     const van = VEHICLE_PRESETS.find((v) => v.key === 'us-53-van')!
@@ -162,14 +227,24 @@ describe('VehiclePicker — controls', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ allow_rotation: false }))
   })
 
-  it('"Save as my vehicle" POSTs the current vehicle', async () => {
+  it('"Save as my vehicle" POSTs a fresh custom-<slug>-<id> key, kind "custom", source "", and re-selects the saved vehicle (not "edited")', async () => {
     const iso20 = VEHICLE_PRESETS.find((v) => v.key === 'iso-20')!
     const user = userEvent.setup()
-    renderPicker({ value: { vehicle: iso20, gap_mm: 0, allow_rotation: true, rank_by_vehicle: false } })
+    const { onChange } = renderPicker({ value: { vehicle: iso20, gap_mm: 0, allow_rotation: true, rank_by_vehicle: false } })
 
     await user.click(screen.getByRole('button', { name: 'Save as my vehicle' }))
 
-    expect(vi.mocked(vehicleApi.createVehicle).mock.calls[0]![0]).toEqual(iso20)
+    const posted = vi.mocked(vehicleApi.createVehicle).mock.calls[0]![0]
+    expect(posted.key).not.toBe(iso20.key)
+    expect(posted.key).toMatch(/^custom-20-container-[0-9a-f]+$/)
+    expect(posted.kind).toBe('custom')
+    expect(posted.source).toBe('')
+    expect(posted.inside_mm).toEqual(iso20.inside_mm) // dims/name carried over unchanged
+    expect(posted.name).toBe(iso20.name)
+
+    // R7: the picker re-selects what it just saved — the fresh key means it's a plain
+    // custom vehicle, never "<preset> (edited)".
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ vehicle: posted }))
   })
 })
 

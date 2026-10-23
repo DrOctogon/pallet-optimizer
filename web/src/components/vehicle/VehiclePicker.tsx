@@ -7,13 +7,28 @@ import type { CustomVehicle } from '../../lib/vehicleApi.ts'
 import type { UnitSystem } from '../../lib/schema.ts'
 import { formatInputLength, formatInputWeight, parseLength, parseWeight } from '../../lib/units.ts'
 import { stableKey } from '../../lib/stableKey.ts'
-import { VehicleDialog } from './VehicleDialog.tsx'
+import { VehicleDialog, validateVehicleDims } from './VehicleDialog.tsx'
 import { formatVehicleLength, parseVehicleLength } from './vehicleUnits.ts'
 
 const GROUP_NOTE = "Typical; check your equipment's spec plate"
 const NEW_VEHICLE_VALUE = '__new__'
 const CUSTOM_VALUE = '__custom__'
 const NONE_VALUE = '__none__'
+
+/** R7: a saved custom vehicle gets its own identity, `custom-<slug(name)>-<short id>`, so it
+ * never collides with — or is mistaken for an edited version of — any preset's key. */
+function slugify(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return slug || 'vehicle'
+}
+
+function freshCustomKey(name: string): string {
+  return `custom-${slugify(name)}-${crypto.randomUUID().slice(0, 8)}`
+}
 
 type Option = { key: string; label: string; group: string; vehicle: Vehicle; custom: boolean; id?: string }
 
@@ -46,6 +61,7 @@ function VehicleNumberField({
   format,
   parse,
   onValid,
+  externalError,
 }: {
   id: string
   label: string
@@ -54,7 +70,11 @@ function VehicleNumberField({
   disabled: boolean
   format: (v: number, u: UnitSystem) => string
   parse: (text: string, u: UnitSystem) => number | null
-  onValid: (v: number) => void
+  /** Returns whether the parent accepted (committed) the value — see the ref-sync note below. */
+  onValid: (v: number) => boolean
+  /** R7: the §6.1/door≤inside message for this field from the parent's `validateVehicleDims`
+   * pass, shown (and wired to `aria-describedby`) only when this field's own text parses. */
+  externalError?: string
 }) {
   const [text, setText] = useState(() => format(canonical, unitSystem))
   const [error, setError] = useState<string | null>(null)
@@ -79,8 +99,13 @@ function VehicleNumberField({
       return
     }
     setError(null)
-    lastCanonicalRef.current = v
-    onValid(v)
+    // Only adopt `v` as "the last value we told the parent about" when the parent actually
+    // committed it (passed validation and called onChange) — otherwise the canonical prop
+    // never changes, and prematurely moving this ref would make the next render's resync
+    // check (above) think the prop changed and wipe the user's still-invalid-but-in-progress
+    // text back to the old canonical mid-keystroke (the same class of bug the mid-TDD note
+    // in the report describes for the always-commits case).
+    if (onValid(v)) lastCanonicalRef.current = v
   }
 
   function handleBlur() {
@@ -88,6 +113,7 @@ function VehicleNumberField({
     if (v !== null) setText(format(v, unitSystem))
   }
 
+  const shownError = error ?? externalError ?? null
   const errorId = `${id}-error`
   return (
     <div className="field">
@@ -98,14 +124,14 @@ function VehicleNumberField({
         inputMode="decimal"
         value={text}
         disabled={disabled}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-invalid={shownError ? true : undefined}
+        aria-describedby={shownError ? errorId : undefined}
         onChange={handleChange}
         onBlur={handleBlur}
       />
-      {error && (
+      {shownError && (
         <p id={errorId} role="alert">
-          {error}
+          {shownError}
         </p>
       )}
     </div>
@@ -207,6 +233,10 @@ export function VehiclePicker({
 }) {
   const { data, createVehicle, deleteVehicle } = useVehicles()
   const [dialogOpen, setDialogOpen] = useState(false)
+  // R7: the picker's inline edit fields run the same `validateVehicleDims` as the dialog;
+  // keyed the same as `FieldKey` (minus 'name') so each message wires to its field's own
+  // `aria-describedby`, same scheme as `VehicleDialog`'s `errors`.
+  const [dimErrors, setDimErrors] = useState<ReturnType<typeof validateVehicleDims>>({})
 
   const custom = data?.custom
   const options: Option[] = useMemo(() => [...presetOptions(), ...customOptions(custom ?? [])], [custom])
@@ -218,6 +248,7 @@ export function VehiclePicker({
   const selectValue = !value ? NONE_VALUE : exactMatch ? exactMatch.key : CUSTOM_VALUE
 
   function selectVehicle(vehicle: Vehicle) {
+    setDimErrors({})
     onChange({
       vehicle,
       gap_mm: value?.gap_mm ?? 0,
@@ -233,6 +264,7 @@ export function VehiclePicker({
       return
     }
     if (next === NONE_VALUE) {
+      setDimErrors({})
       onChange(null)
       return
     }
@@ -241,25 +273,45 @@ export function VehiclePicker({
     selectVehicle(option.vehicle)
   }
 
-  function editDims(patch: { inside_mm?: Partial<Vehicle['inside_mm']>; door_mm?: Partial<Vehicle['door_mm']>; max_payload_kg?: number }) {
-    if (!value) return
+  /** R7: validates the candidate (current vehicle + this patch) with the dialog's own
+   * `validateVehicleDims` before committing. While it's invalid, this only updates
+   * `dimErrors` (so the offending field(s) show their inline message) and returns `false`
+   * without calling `onChange` — the project's copy never receives an out-of-range or
+   * door>inside vehicle. Returns whether it committed, so each field's own resync-tracking
+   * ref (see `VehicleNumberField`) knows whether the parent actually adopted the value. */
+  function editDims(patch: { inside_mm?: Partial<Vehicle['inside_mm']>; door_mm?: Partial<Vehicle['door_mm']>; max_payload_kg?: number }): boolean {
+    if (!value) return false
     const vehicle: Vehicle = {
       ...value.vehicle,
       ...(patch.max_payload_kg !== undefined ? { max_payload_kg: patch.max_payload_kg } : {}),
       inside_mm: { ...value.vehicle.inside_mm, ...patch.inside_mm },
       door_mm: { ...value.vehicle.door_mm, ...patch.door_mm },
     }
+    const errors = validateVehicleDims({ inside_mm: vehicle.inside_mm, door_mm: vehicle.door_mm, max_payload_kg: vehicle.max_payload_kg })
+    setDimErrors(errors)
+    if (Object.keys(errors).length > 0) return false
     onChange({ ...value, vehicle })
+    return true
   }
 
   function handleSave() {
     if (!value) return
-    createVehicle(value.vehicle)
+    // R7: a fresh `custom-<slug(name)>-<short id>` key and `kind: 'custom'` so this never
+    // shows as "<preset> (edited)" — `VEHICLE_PRESETS.find(p => p.key === …)` (above) can no
+    // longer match a preset's key, however close the dims are to one. `source` follows the
+    // Wire Formats rule ("source is "" for custom vehicles"), same as `VehicleDialog`'s own
+    // new-vehicle path.
+    const saved: Vehicle = { ...value.vehicle, key: freshCustomKey(value.vehicle.name), kind: 'custom', source: '' }
+    createVehicle(saved)
+    // The picker now shows the just-saved vehicle itself, not the (possibly edited) preset
+    // or custom entry it was saved from.
+    selectVehicle(saved)
   }
 
   function handleDelete() {
     if (!value || !exactMatch?.custom || !exactMatch.id) return
     deleteVehicle(exactMatch.id)
+    setDimErrors({})
     onChange(null)
   }
 
@@ -312,6 +364,7 @@ export function VehiclePicker({
             format={formatVehicleLength}
             parse={parseVehicleLength}
             onValid={(v) => editDims({ inside_mm: { length: v } })}
+            externalError={dimErrors.insideLength}
           />
           <VehicleNumberField
             id="vehicle-inside-width"
@@ -322,6 +375,7 @@ export function VehiclePicker({
             format={formatVehicleLength}
             parse={parseVehicleLength}
             onValid={(v) => editDims({ inside_mm: { width: v } })}
+            externalError={dimErrors.insideWidth}
           />
           <VehicleNumberField
             id="vehicle-inside-height"
@@ -332,6 +386,7 @@ export function VehiclePicker({
             format={formatVehicleLength}
             parse={parseVehicleLength}
             onValid={(v) => editDims({ inside_mm: { height: v } })}
+            externalError={dimErrors.insideHeight}
           />
           <VehicleNumberField
             id="vehicle-door-width"
@@ -342,6 +397,7 @@ export function VehiclePicker({
             format={formatVehicleLength}
             parse={parseVehicleLength}
             onValid={(v) => editDims({ door_mm: { width: v } })}
+            externalError={dimErrors.doorWidth}
           />
           <VehicleNumberField
             id="vehicle-door-height"
@@ -352,6 +408,7 @@ export function VehiclePicker({
             format={formatVehicleLength}
             parse={parseVehicleLength}
             onValid={(v) => editDims({ door_mm: { height: v } })}
+            externalError={dimErrors.doorHeight}
           />
           <VehicleNumberField
             id="vehicle-payload"
@@ -362,6 +419,7 @@ export function VehiclePicker({
             format={formatInputWeight}
             parse={parseWeight}
             onValid={(v) => editDims({ max_payload_kg: v })}
+            externalError={dimErrors.payload}
           />
 
           <button type="button" disabled={disabled} onClick={handleSave}>
