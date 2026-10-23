@@ -1,0 +1,91 @@
+{
+  "schema_version": 2,
+  "solver_version": "0.1.0",
+  "candidates": [
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|408000x158000x216000|12|H",
+      "rank": 1,
+      "source": "fixed",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 4,
+        "ny": 3,
+        "nz": 1,
+        "product_axes": [
+          "L",
+          "W",
+          "H"
+        ]
+      },
+      "units_per_case": 12,
+      "inside_mm": {
+        "length": 400.0,
+        "width": 150.0,
+        "height": 200.0
+      },
+      "outside_mm": {
+        "length": 408.0,
+        "width": 158.0,
+        "height": 216.0
+      },
+      "blank_mm": {
+        "length": 1151.0,
+        "height": 355.0
+      },
+      "board_area_m2": 0.408605,
+      "board_weight_kg": 0.196784,
+      "gross_weight_kg": 6.196784,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 408.0,
+        "width_mm": 158.0,
+        "height_mm": 216.0,
+        "weight_kg": 6.196784,
+        "allowed_upright": [
+          "H"
+        ]
+      },
+      "pallet": {
+        "solution_key": "H|pinwheel|column",
+        "family": "pinwheel",
+        "cases_per_layer": 17,
+        "layers": 6,
+        "cases_per_pallet": 102,
+        "upright": "H",
+        "proven_optimal": true,
+        "cube_efficiency": 0.83594,
+        "load_height_mm": 1448.4,
+        "gross_weight_kg": 653.871968,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1224,
+      "upper_bound_units": 1368,
+      "board_area_per_unit_m2": 0.03405,
+      "board_weight_per_unit_g": 16.398667,
+      "best_tradeoff": true,
+      "warnings": []
+    }
+  ],
+  "excluded": [],
+  "meta": {
+    "search_complete": true,
+    "raw_candidates": 1,
+    "distinct_candidates": 1,
+    "duplicates": 0,
+    "solved": 1,
+    "excluded_total": 0,
+    "not_solved": 0,
+    "best_unsolved_bound": null,
+    "pool_degraded": false,
+    "filtered": {},
+    "reason": null,
+    "timings_ms": {
+      "enumerate": 0.0,
+      "bound": 0.0,
+      "solve": 0.0,
+      "exact": 0.0,
+      "total": 0.0
+    }
+  }
+}
