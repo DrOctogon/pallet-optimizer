@@ -1,5 +1,6 @@
 import type { Solution, SolveResult } from '../lib/schema.ts'
 import type { CaseDesignResult } from '../lib/caseSchema.ts'
+import type { CaseDesignResultV3 } from '../lib/caseSchemaV3.ts'
 
 /** A valid, 2-case single-layer column solution; override any field for a specific test. */
 export function makeSolution(overrides?: Partial<Solution>): Solution {
@@ -70,6 +71,33 @@ export function makeCaseDesignResult(overrides?: Partial<CaseDesignResult>): Cas
       filtered: {},
       reason: null,
       timings_ms: { total: 0 },
+    },
+  }
+  return { ...base, ...overrides }
+}
+
+/** A valid, empty-candidates CaseDesignResultV3 (task W2); override any field for a specific test. */
+export function makeCaseDesignResultV3(overrides?: Partial<CaseDesignResultV3>): CaseDesignResultV3 {
+  const base: CaseDesignResultV3 = {
+    schema_version: 3,
+    solver_version: '0.1.0',
+    candidates: [],
+    excluded: [],
+    meta: {
+      search_complete: true,
+      raw_candidates: 0,
+      distinct_candidates: 0,
+      duplicates: 0,
+      solved: 0,
+      excluded_total: 0,
+      not_solved: 0,
+      best_unsolved_bound: null,
+      pool_degraded: false,
+      filtered: {},
+      reason: null,
+      timings_ms: { total: 0 },
+      inner_shapes_raw: 0,
+      inner_shapes_distinct: 0,
     },
   }
   return { ...base, ...overrides }

@@ -5,8 +5,8 @@ import App from '../App.tsx'
 import { useAppStore } from '../state/store.ts'
 import { useCaseStore } from '../state/caseStore.ts'
 import { encodeShare } from '../lib/share.ts'
-import { makeCaseDesignResult, makeResult, makeSolution } from '../test/factories.ts'
-import { makeCandidate } from '../test/caseFactories.ts'
+import { makeCaseDesignResultV3, makeResult, makeSolution } from '../test/factories.ts'
+import { makeCandidateV3 } from '../test/caseFactories.ts'
 import { newCaseDesignInputs } from '../lib/caseDefaults.ts'
 import * as api from '../lib/api.ts'
 import * as caseApi from '../lib/caseApi.ts'
@@ -257,7 +257,9 @@ describe('Share link — v2 (§8)', () => {
 
     expect(useAppStore.getState().mode).toBe('case')
     const s = useCaseStore.getState()
-    expect(s.inputs).toEqual(inputs)
+    // W2: `loadFromShare` now upgrades a v2 payload to v3 (`schema_version: 3, inner: null`)
+    // instead of storing the v2 inputs verbatim — the Case Designer only ever holds v3 inputs.
+    expect(s.inputs).toEqual({ ...inputs, schema_version: 3, inner: null })
     expect(s.selectedKey).toBe('cand-1')
     expect(s.view).toBe('case')
   })
@@ -309,8 +311,8 @@ describe('Share link — v2 (§8)', () => {
     'a share load with view "pallet" and a pallet_solution_key re-runs /api/case-design, ' +
       'selects the candidate, then re-runs /api/solve and selects that pallet solution',
     async () => {
-      const candidate = makeCandidate({ candidate_key: 'cand-1' })
-      vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult({ candidates: [candidate] }))
+      const candidate = makeCandidateV3({ candidate_key: 'cand-1' })
+      vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResultV3({ candidates: [candidate] }))
       const solution = makeSolution({ solution_key: 'sol-1' })
       vi.mocked(api.solveRequest).mockResolvedValue(makeResult([solution]))
 

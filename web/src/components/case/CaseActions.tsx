@@ -3,7 +3,7 @@ import { useCaseStore } from '../../state/caseStore.ts'
 import { useAppStore } from '../../state/store.ts'
 import type { CaseStoreState } from '../../state/caseStore.ts'
 import { encodeShare, shareTooLong } from '../../lib/share.ts'
-import type { SharePayloadV2 } from '../../lib/share.ts'
+import type { SharePayloadV3 } from '../../lib/share.ts'
 import { caseReportPdf } from '../../lib/caseApi.ts'
 import { ApiError, createProject, getProject, updateProject } from '../../lib/api.ts'
 import { dispatchProjectLoad } from '../../lib/projectDispatch.ts'
@@ -23,15 +23,17 @@ function triggerDownload(href: string, filename: string) {
   a.remove()
 }
 
-/** The v2 share payload (spec §8 Wire Format v2) for the case design currently in `useCaseStore`. */
-function buildSharePayload(s: CaseStoreState, unitSystem: 'imperial' | 'metric'): SharePayloadV2 {
+/** The v3 share payload (spec §9 Wire Formats: "Case Designer always writes v3") for the
+ * case design currently in `useCaseStore`. */
+function buildSharePayload(s: CaseStoreState, unitSystem: 'imperial' | 'metric'): SharePayloadV3 {
   return {
-    schema_version: 2,
+    schema_version: 3,
     unit_system: unitSystem,
     inputs: s.inputs,
     candidate_key: s.selectedKey,
     view: s.view,
     pallet_solution_key: s.palletSolutionKey,
+    vehicle_load: s.vehicleLoad,
   }
 }
 
@@ -48,6 +50,7 @@ export function CaseActions({ isCurrent = true }: { isCurrent?: boolean } = {}) 
   const selectedKey = useCaseStore((s) => s.selectedKey)
   const view = useCaseStore((s) => s.view)
   const palletSolutionKey = useCaseStore((s) => s.palletSolutionKey)
+  const vehicleLoad = useCaseStore((s) => s.vehicleLoad)
   const project = useCaseStore((s) => s.project)
   const projectName = useCaseStore((s) => s.projectName)
   const setProjectName = useCaseStore((s) => s.setProjectName)
@@ -170,7 +173,7 @@ export function CaseActions({ isCurrent = true }: { isCurrent?: boolean } = {}) 
   }
 
   async function handleShare() {
-    const payload = buildSharePayload({ inputs, selectedKey, view, palletSolutionKey } as CaseStoreState, unitSystem)
+    const payload = buildSharePayload({ inputs, selectedKey, view, palletSolutionKey, vehicleLoad } as CaseStoreState, unitSystem)
     const hash = encodeShare(payload)
     if (shareTooLong(hash)) {
       setShareTooLongFlag(true)

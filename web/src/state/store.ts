@@ -4,10 +4,13 @@ import type { PalletLike } from '../lib/defaults.ts'
 import type { Family, Inputs, UnitSystem } from '../lib/schema.ts'
 import type { Project } from '../lib/api.ts'
 import type { SharePayload } from '../lib/share.ts'
+import type { VehicleSettings } from '../lib/vehicleSchema.ts'
 
 type SharedInfo = { solverVersion: string; requestedSel: string | null }
 
 type ProjectRef = { id: string; name: string; version: number }
+
+export type PalletToolView = 'pallet' | 'vehicle'
 
 type ProjectState = {
   unitSystem: UnitSystem
@@ -21,6 +24,11 @@ type ProjectState = {
   shared: SharedInfo | null
   fieldErrors: Record<string, string>
   mode: 'pallet' | 'case'
+  // On-vehicle settings for the pallet tool (task W2, §9/§6): `null` until a vehicle is picked.
+  vehicleLoad: VehicleSettings | null
+  // The pallet tool's second 3D-view toggle ("On pallet"/pallet solution view is `palletView`
+  // unrelated: this is the new §9 "On vehicle" toggle next to it).
+  palletView: PalletToolView
 }
 
 type AppActions = {
@@ -36,6 +44,8 @@ type AppActions = {
   exitShared: () => void
   setProjectName: (name: string) => void
   setMode: (mode: 'pallet' | 'case') => void
+  setVehicleLoad: (v: VehicleSettings | null) => void
+  setPalletView: (view: PalletToolView) => void
 }
 
 export type AppState = ProjectState & AppActions
@@ -56,6 +66,8 @@ function freshProjectState(u: UnitSystem, pallet: PalletLike): ProjectState {
     shared: null,
     fieldErrors: {},
     mode: 'pallet',
+    vehicleLoad: null,
+    palletView: 'pallet',
   }
 }
 
@@ -102,13 +114,17 @@ export const useAppStore = create<AppState>()((set, get) => ({
       familyFilter: [],
       readOnly: false,
       shared: null,
+      vehicleLoad: null,
+      palletView: 'pallet',
     })
   },
 
   newProject: (u, pallet) => set(freshProjectState(u, pallet)),
 
-  // Pallet mode only handles v1 share payloads; a v2 (case design) payload is loaded into
-  // caseStore instead, so this is a defensive no-op rather than a reachable path.
+  // Pallet mode only handles v1 share payloads; a v2/v3 (case design) payload is loaded into
+  // caseStore instead, so this is a defensive no-op rather than a reachable path. A v1 payload
+  // may carry `vehicle_load`/`view` (Wire Formats "v1 (pallet tool)"); old links lacking both
+  // restore `vehicleLoad: null` and `palletView: 'pallet'`.
   enterShared: (payload) => {
     if (payload.schema_version !== 1) return
     set({
@@ -122,6 +138,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
       readOnly: true,
       shared: { solverVersion: payload.solver_version, requestedSel: payload.sel },
       fieldErrors: {},
+      vehicleLoad: payload.vehicle_load ?? null,
+      palletView: payload.view ?? 'pallet',
     })
   },
 
@@ -130,4 +148,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setProjectName: (name) => set({ projectName: name }),
 
   setMode: (mode) => set({ mode }),
+
+  setVehicleLoad: (v) => set({ vehicleLoad: v }),
+
+  setPalletView: (view) => set({ palletView: view }),
 }))

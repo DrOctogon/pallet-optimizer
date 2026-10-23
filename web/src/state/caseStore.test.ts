@@ -1,20 +1,33 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useCaseStore } from './caseStore.ts'
 import { newCaseDesignInputs } from '../lib/caseDefaults.ts'
-import type { SharePayloadV2 } from '../lib/share.ts'
+import { upgradeV2Inputs } from '../lib/caseSchemaV3.ts'
+import { newInnerSpec } from '../lib/paperboardDefaults.ts'
+import { VEHICLE_PRESETS } from '../lib/vehicleDefaults.ts'
+import type { SharePayloadV2, SharePayloadV3 } from '../lib/share.ts'
+import type { VehicleSettings } from '../lib/vehicleSchema.ts'
 
 beforeEach(() => {
   useCaseStore.setState(useCaseStore.getInitialState(), true)
 })
 
+const vehicleSettings: VehicleSettings = {
+  vehicle: VEHICLE_PRESETS[0]!,
+  gap_mm: 25,
+  allow_rotation: true,
+  rank_by_vehicle: false,
+}
+
 describe('initial state', () => {
-  it('is a fresh case-design project in view "case" with no selection', () => {
+  it('is a fresh case-design project in view "case" with no selection, on v3 inputs with inner: null', () => {
     const s = useCaseStore.getState()
     expect(s.view).toBe('case')
     expect(s.selectedKey).toBeNull()
     expect(s.palletSolutionKey).toBeNull()
     expect(s.compareKeys).toEqual([])
-    expect(s.inputs.schema_version).toBe(2)
+    expect(s.inputs.schema_version).toBe(3)
+    expect(s.inputs.inner).toBeNull()
+    expect(s.vehicleLoad).toBeNull()
   })
 })
 
@@ -22,7 +35,7 @@ describe('setInputs', () => {
   it('replaces inputs and clears selection and compare', () => {
     useCaseStore.getState().select('a')
     useCaseStore.getState().toggleCompare('b')
-    const next = newCaseDesignInputs('metric')
+    const next = upgradeV2Inputs(newCaseDesignInputs('metric'))
     useCaseStore.getState().setInputs(next)
     const s = useCaseStore.getState()
     expect(s.inputs).toBe(next)
@@ -60,9 +73,11 @@ describe('select', () => {
 })
 
 describe('setView', () => {
-  it('switches between case and pallet view', () => {
+  it('switches between case, pallet and vehicle view', () => {
     useCaseStore.getState().setView('pallet')
     expect(useCaseStore.getState().view).toBe('pallet')
+    useCaseStore.getState().setView('vehicle')
+    expect(useCaseStore.getState().view).toBe('vehicle')
   })
 })
 
@@ -85,24 +100,125 @@ describe('toggleCompare', () => {
   })
 })
 
+describe('setInner', () => {
+  it('sets inputs.inner and clears selection and compare', () => {
+    useCaseStore.getState().select('a')
+    useCaseStore.getState().toggleCompare('b')
+    const inner = newInnerSpec()
+    useCaseStore.getState().setInner(inner)
+    const s = useCaseStore.getState()
+    expect(s.inputs.inner).toBe(inner)
+    expect(s.selectedKey).toBeNull()
+    expect(s.compareKeys).toEqual([])
+  })
+
+  it('clears inputs.inner back to null', () => {
+    useCaseStore.getState().setInner(newInnerSpec())
+    useCaseStore.getState().setInner(null)
+    expect(useCaseStore.getState().inputs.inner).toBeNull()
+  })
+})
+
+describe('setVehicleLoad', () => {
+  it('sets vehicleLoad without touching selection', () => {
+    useCaseStore.getState().select('cand-1')
+    useCaseStore.getState().setVehicleLoad(vehicleSettings)
+    const s = useCaseStore.getState()
+    expect(s.vehicleLoad).toEqual(vehicleSettings)
+    expect(s.selectedKey).toBe('cand-1')
+  })
+
+  it('clears vehicleLoad back to null', () => {
+    useCaseStore.getState().setVehicleLoad(vehicleSettings)
+    useCaseStore.getState().setVehicleLoad(null)
+    expect(useCaseStore.getState().vehicleLoad).toBeNull()
+  })
+})
+
 describe('loadFromShare', () => {
-  it('loads inputs, selection, view and pallet solution key from a v2 share payload', () => {
+  it('upgrades a v2 share payload to v3 (inner: null) and keeps the v2 candidate_key', () => {
+    const v2Inputs = newCaseDesignInputs('metric')
     const payload: SharePayloadV2 = {
       schema_version: 2,
       unit_system: 'metric',
-      inputs: newCaseDesignInputs('metric'),
+      inputs: v2Inputs,
       candidate_key: 'rsc|c|x',
       view: 'pallet',
       pallet_solution_key: 'H|column|column',
     }
     useCaseStore.getState().toggleCompare('stale')
+    useCaseStore.getState().setVehicleLoad(vehicleSettings)
     useCaseStore.getState().loadFromShare(payload)
     const s = useCaseStore.getState()
-    expect(s.inputs).toBe(payload.inputs)
+    expect(s.inputs).toEqual({ ...v2Inputs, schema_version: 3, inner: null })
     expect(s.selectedKey).toBe('rsc|c|x')
     expect(s.view).toBe('pallet')
     expect(s.palletSolutionKey).toBe('H|column|column')
     expect(s.compareKeys).toEqual([])
+    expect(s.vehicleLoad).toBeNull()
+  })
+
+  it('loads a v3 share payload with inputs, selection, view "vehicle" and vehicle_load as-is', () => {
+    const v3Inputs = { ...upgradeV2Inputs(newCaseDesignInputs('metric')), inner: newInnerSpec() }
+    const payload: SharePayloadV3 = {
+      schema_version: 3,
+      unit_system: 'metric',
+      inputs: v3Inputs,
+      candidate_key: 'inner-key#case-key',
+      view: 'vehicle',
+      pallet_solution_key: 'H|column|column',
+      vehicle_load: vehicleSettings,
+    }
+    useCaseStore.getState().loadFromShare(payload)
+    const s = useCaseStore.getState()
+    expect(s.inputs).toBe(v3Inputs)
+    expect(s.selectedKey).toBe('inner-key#case-key')
+    expect(s.view).toBe('vehicle')
+    expect(s.palletSolutionKey).toBe('H|column|column')
+    expect(s.vehicleLoad).toEqual(vehicleSettings)
+  })
+
+  it('the view "vehicle" survives loadFromShare for a v3 payload', () => {
+    const payload: SharePayloadV3 = {
+      schema_version: 3,
+      unit_system: 'imperial',
+      inputs: upgradeV2Inputs(newCaseDesignInputs('imperial')),
+      candidate_key: null,
+      view: 'vehicle',
+      pallet_solution_key: null,
+      vehicle_load: null,
+    }
+    useCaseStore.getState().loadFromShare(payload)
+    expect(useCaseStore.getState().view).toBe('vehicle')
+  })
+})
+
+describe('loadProject', () => {
+  it('upgrades a v2 project inputs to v3', () => {
+    const v2Inputs = newCaseDesignInputs('metric')
+    useCaseStore.getState().loadProject({
+      id: 'p1',
+      name: 'V2 project',
+      version: 2,
+      inputs: v2Inputs,
+      selected_solution_key: 'rsc|c|x',
+    })
+    const s = useCaseStore.getState()
+    expect(s.inputs).toEqual({ ...v2Inputs, schema_version: 3, inner: null })
+    expect(s.project).toEqual({ id: 'p1', name: 'V2 project', version: 2 })
+    expect(s.selectedKey).toBe('rsc|c|x')
+  })
+
+  it('keeps v3 project inputs as-is', () => {
+    const v3Inputs = { ...upgradeV2Inputs(newCaseDesignInputs('metric')), inner: newInnerSpec() }
+    useCaseStore.getState().loadProject({
+      id: 'p2',
+      name: 'V3 project',
+      version: 1,
+      inputs: v3Inputs,
+      selected_solution_key: null,
+    })
+    expect(useCaseStore.getState().inputs).toBe(v3Inputs)
   })
 })
 
@@ -111,6 +227,7 @@ describe('reset', () => {
     useCaseStore.getState().select('a')
     useCaseStore.getState().setView('pallet')
     useCaseStore.getState().toggleCompare('a')
+    useCaseStore.getState().setVehicleLoad(vehicleSettings)
     useCaseStore.getState().reset('metric')
     const s = useCaseStore.getState()
     expect(s.selectedKey).toBeNull()
@@ -118,5 +235,7 @@ describe('reset', () => {
     expect(s.palletSolutionKey).toBeNull()
     expect(s.compareKeys).toEqual([])
     expect(s.inputs.pallet.weight_kg).toBe(25)
+    expect(s.inputs.inner).toBeNull()
+    expect(s.vehicleLoad).toBeNull()
   })
 })

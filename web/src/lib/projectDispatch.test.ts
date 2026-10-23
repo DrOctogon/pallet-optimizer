@@ -57,7 +57,9 @@ describe('dispatchProjectLoad', () => {
     expect(useCaseStore.getState().project).toEqual({ id: 'p2', name: 'Case project', version: 3 })
     expect(useCaseStore.getState().projectName).toBe('Case project')
     expect(useCaseStore.getState().selectedKey).toBe('rsc|c|x')
-    expect(useCaseStore.getState().inputs).toBe(p.inputs)
+    // W2: `loadProject` now upgrades a v2 project's inputs to v3 (`inner: null`) instead of
+    // storing the v2 inputs verbatim — the Case Designer only ever holds v3 inputs.
+    expect(useCaseStore.getState().inputs).toEqual({ ...p.inputs, schema_version: 3, inner: null })
   })
 
   it('opening a v1 project while in case mode switches back to pallet mode', () => {

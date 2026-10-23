@@ -1,4 +1,5 @@
 import type { Candidate, CaseDesignResult } from '../lib/caseSchema.ts'
+import type { CandidateV3 } from '../lib/caseSchemaV3.ts'
 import { makeCaseDesignResult } from './factories.ts'
 
 /** The excluded-entry shape, with `reason` widened to `string` (see note on `makeExcludedEntry`). */
@@ -69,4 +70,23 @@ export type CaseResultLike = Omit<CaseDesignResult, 'excluded'> & { excluded: Ex
  * in `overrides` may use `makeExcludedEntry`'s widened `reason`. */
 export function makeCaseResult(candidates: Candidate[] = [makeCandidate()], overrides?: Partial<CaseResultLike>): CaseResultLike {
   return makeCaseDesignResult({ candidates, ...overrides } as Partial<CaseDesignResult>) as unknown as CaseResultLike
+}
+
+/**
+ * A valid CandidateV3 (task W2): `makeCandidate()`'s v2 fields plus §5.4's inner block
+ * (`inner: null` — no inner carton) and per-unit paperboard/corrugated split. Override any
+ * field, including `inner`, for a specific test.
+ */
+export function makeCandidateV3(overrides?: Partial<CandidateV3>): CandidateV3 {
+  const base: CandidateV3 = {
+    ...makeCandidate(),
+    inner: null,
+    inners_per_case: 1,
+    case_arrangement: { nx: 4, ny: 3, nz: 1, inner_axes: ['L', 'W', 'H'] },
+    paperboard_area_per_unit_m2: 0,
+    paperboard_weight_per_unit_g: 0,
+    corrugated_area_per_unit_m2: 0.03405,
+    corrugated_weight_per_unit_g: 16.398681,
+  }
+  return { ...base, ...overrides }
 }

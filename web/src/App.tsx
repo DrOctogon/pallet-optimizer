@@ -13,6 +13,7 @@ import { CandidateTable } from './components/case/CandidateTable.tsx'
 import { CaseNotices } from './components/case/CaseNotices.tsx'
 import { CandidateCompare } from './components/case/CandidateCompare.tsx'
 import { CaseViewer3D } from './components/case/CaseViewer3D.tsx'
+import type { CaseDesignResult } from './lib/caseSchema.ts'
 import { useSolve } from './lib/useSolve.ts'
 import { useCaseDesign } from './lib/useCaseDesign.ts'
 import { useAppStore } from './state/store.ts'
@@ -52,6 +53,12 @@ function CaseAppBody() {
   const patchInputs = useCaseStore((s) => s.patchInputs)
   const setLimitsOpen = useCaseStore((s) => s.setLimitsOpen)
   const selectedCandidate = data?.candidates.find((c) => c.candidate_key === selectedKey)
+  // W2: `data` is now a `CaseDesignResultV3` (designCases/useCaseDesign send/return v3); the
+  // §5.4 candidate fields are a strict superset of v2's, but `schema_version`/`meta.reason`
+  // differ, so TS needs this cast until CaseNotices/CandidateTable/CandidateCompare (W5) take
+  // v3 props directly. No runtime behaviour change — same object, just re-typed for these
+  // still-v2-typed components.
+  const dataAsV2 = data as unknown as CaseDesignResult | undefined
 
   return (
     <div className="app-layout">
@@ -65,7 +72,7 @@ function CaseAppBody() {
       </aside>
       <main className="app-centre">
         <CaseNotices
-          result={data}
+          result={dataAsV2}
           error={error}
           mode={sizingKind}
           onSwitchToSearch={() => patchInputs({ sizing: { kind: 'search', counts: [12] } })}
@@ -75,9 +82,9 @@ function CaseAppBody() {
           onOpenLimits={() => setLimitsOpen(true)}
         />
         <CaseViewer3D candidate={selectedCandidate} product={product} caseSpec={caseSpec} isCurrent={isCurrent} />
-        {data && <CandidateCompare result={data} />}
+        {dataAsV2 && <CandidateCompare result={dataAsV2} />}
       </main>
-      <footer className="app-bottom">{data && <CandidateTable result={data} isCurrent={isCurrent} />}</footer>
+      <footer className="app-bottom">{dataAsV2 && <CandidateTable result={dataAsV2} isCurrent={isCurrent} />}</footer>
     </div>
   )
 }
@@ -148,12 +155,12 @@ function AppBody() {
       const result = decodeShare(window.location.hash)
       if (result.ok) {
         setShareDecodeError(null)
-        if (result.payload.schema_version === 2) {
+        if (result.payload.schema_version === 2 || result.payload.schema_version === 3) {
           useAppStore.getState().setMode('case')
           // Fix round 1, gap #3 (spec §8 payload includes `unit_system`): apply the
           // shared tab's display units the same way v1's `enterShared` already does
           // (store.ts:115) — `unitSystem` lives on `useAppStore` for both modes, so a
-          // freshly opened v2 link must not silently stay at this tab's own default.
+          // freshly opened v2/v3 link must not silently stay at this tab's own default.
           useAppStore.getState().setUnitSystem(result.payload.unit_system)
           useCaseStore.getState().loadFromShare(result.payload)
         } else {

@@ -3,8 +3,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import App from './App.tsx'
 import { useAppStore } from './state/store.ts'
 import { useCaseStore } from './state/caseStore.ts'
-import { makeCaseDesignResult, makeResult, makeSolution } from './test/factories.ts'
-import { makeCandidate } from './test/caseFactories.ts'
+import { makeResult, makeSolution } from './test/factories.ts'
+import { makeCaseDesignResultV3 } from './test/factories.ts'
+import { makeCandidateV3 } from './test/caseFactories.ts'
 import type { SolveResult } from './lib/schema.ts'
 import * as api from './lib/api.ts'
 import * as caseApi from './lib/caseApi.ts'
@@ -31,7 +32,7 @@ beforeEach(() => {
   vi.mocked(api.solveRequest).mockReset()
   vi.mocked(caseApi.getBoards).mockReset().mockRejectedValue(new Error('offline'))
   vi.mocked(caseApi.getCasePresets).mockReset().mockRejectedValue(new Error('offline'))
-  vi.mocked(caseApi.designCases).mockReset().mockResolvedValue(makeCaseDesignResult())
+  vi.mocked(caseApi.designCases).mockReset().mockResolvedValue(makeCaseDesignResultV3())
   vi.mocked(casesApi.listCases).mockReset().mockResolvedValue([])
   vi.useFakeTimers()
 })
@@ -312,7 +313,7 @@ describe('App — CaseNotices buttons wire into CaseInputPanel\'s real disclosur
  */
 describe('App — CaseViewer3D receives the selected candidate from the design result', () => {
   it('shows the 3D empty state before any result, then the toolbar once a candidate is selected', async () => {
-    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult({ candidates: [makeCandidate()] }))
+    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResultV3({ candidates: [makeCandidateV3()] }))
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
 
@@ -337,7 +338,7 @@ describe('App — CaseViewer3D receives the selected candidate from the design r
  */
 describe('App — Case mode Share/PDF are disabled while the design result is not current (Fix round 1, Critical #1)', () => {
   it('disables Share link and PDF during the debounce window after an input change, then re-enables once current again', async () => {
-    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult({ candidates: [makeCandidate()] }))
+    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResultV3({ candidates: [makeCandidateV3()] }))
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
 

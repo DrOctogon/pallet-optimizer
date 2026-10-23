@@ -1,6 +1,8 @@
 import { z } from 'zod'
-import { boardSchema, caseDesignResultSchema, casePresetSchema } from './caseSchema.ts'
-import type { Board, CaseDesignInputs, CaseDesignResult, CasePreset } from './caseSchema.ts'
+import { boardSchema, casePresetSchema } from './caseSchema.ts'
+import type { Board, CaseDesignInputs, CasePreset } from './caseSchema.ts'
+import { caseDesignResultV3Schema } from './caseSchemaV3.ts'
+import type { CaseDesignInputsV3, CaseDesignResultV3 } from './caseSchemaV3.ts'
 import type { UnitSystem } from './schema.ts'
 import { ApiError } from './api.ts'
 
@@ -47,7 +49,9 @@ function jsonInit(method: string, body: unknown, signal?: AbortSignal): RequestI
 }
 
 export type CaseReportRequest = {
-  inputs: CaseDesignInputs
+  // The server accepts v2 or v3 inputs for the report (spec §7); the client always builds
+  // this from `caseStore.inputs`, which is v3 from now on, but v2 stays legal here too.
+  inputs: CaseDesignInputs | CaseDesignInputsV3
   candidate_key: string
   pallet_solution_key?: string
   unit_system: UnitSystem
@@ -56,9 +60,11 @@ export type CaseReportRequest = {
 // NOTE: case CRUD (listCases, createCase, updateCase, deleteCase) lives in casesApi.ts, owned by
 // W3 (global-constraints.md Wave B ruling); this file is limited to design/catalog/report calls.
 
-export async function designCases(inputs: CaseDesignInputs, signal?: AbortSignal): Promise<CaseDesignResult> {
+/** POST /api/case-design with a v3 request; the server still accepts v2 separately (spec §7),
+ * but the client only ever sends v3 from now on (brief: "the v2 client path is removed"). */
+export async function designCases(inputs: CaseDesignInputsV3, signal?: AbortSignal): Promise<CaseDesignResultV3> {
   const json = await request('/case-design', jsonInit('POST', inputs, signal))
-  return caseDesignResultSchema.parse(json)
+  return caseDesignResultV3Schema.parse(json)
 }
 
 export async function getBoards(): Promise<Board[]> {
