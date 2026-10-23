@@ -51,6 +51,13 @@ CREATE TABLE IF NOT EXISTS custom_cases (
     created_at TEXT,
     updated_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS custom_vehicles (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    spec_json TEXT NOT NULL,
+    created_at TEXT
+);
 """
 
 
@@ -198,4 +205,28 @@ def update_case(conn: sqlite3.Connection, row: dict) -> int:
 def delete_case(conn: sqlite3.Connection, case_id: str) -> bool:
     with conn:
         cur = conn.execute("DELETE FROM custom_cases WHERE id = ?", (case_id,))
+    return cur.rowcount > 0
+
+
+# --- custom vehicles (design spec §8, task A2) ------------------------------
+
+
+def insert_custom_vehicle(conn: sqlite3.Connection, row: dict) -> None:
+    with conn:
+        conn.execute(
+            "INSERT INTO custom_vehicles (id, name, spec_json, created_at) "
+            "VALUES (:id, :name, :spec_json, :created_at)",
+            row,
+        )
+
+
+def list_custom_vehicles(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT id, name, spec_json, created_at FROM custom_vehicles ORDER BY created_at ASC"
+    ).fetchall()
+
+
+def delete_custom_vehicle(conn: sqlite3.Connection, vehicle_id: str) -> bool:
+    with conn:
+        cur = conn.execute("DELETE FROM custom_vehicles WHERE id = ?", (vehicle_id,))
     return cur.rowcount > 0

@@ -10,6 +10,7 @@ from palletopt_solver import Inputs, solve
 from palletopt_solver.casedesign import design_cases
 from palletopt_solver.casedesign.catalog import BOARDS, CASE_PRESETS
 from palletopt_solver.casedesign.models import CaseDesignInputs
+from palletopt_solver.innerdesign import INNER_STYLE_DESCRIPTIONS, PAPERBOARDS
 
 from .models import CaseDesignReportRequest
 from .report_case import build_case_report
@@ -55,6 +56,22 @@ def boards_endpoint() -> dict:
 @router.get("/case-presets")
 def case_presets_endpoint() -> dict:
     return {"presets": [preset.model_dump(mode="json") for preset in CASE_PRESETS]}
+
+
+@router.get("/paperboards")
+def paperboards_endpoint() -> dict:
+    """Spec §4.2 paperboard table plus one label/description per inner
+    style (task I1's `INNER_STYLE_DESCRIPTIONS`, task A2): each entry is
+    `"<label>: <description>."`, split on the first `": "`.
+    """
+    styles = []
+    for key, text in INNER_STYLE_DESCRIPTIONS.items():
+        label, _, description = text.partition(": ")
+        styles.append({"key": key, "label": label, "description": description})
+    return {
+        "paperboards": [board.model_dump(mode="json") for board in PAPERBOARDS],
+        "styles": styles,
+    }
 
 
 @router.post("/case-design/report.pdf")

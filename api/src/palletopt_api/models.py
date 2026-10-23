@@ -15,6 +15,7 @@ from palletopt_solver.casedesign.models import (
     Dims3,
     Dividers,
 )
+from palletopt_solver.vehicle import Vehicle
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -32,6 +33,26 @@ class PalletsResponse(BaseModel):
 
     presets: list[PresetPallet]
     custom: list[CustomPallet]
+
+
+# --- vehicles (design spec §6, §7, §8; task A2) -----------------------------
+#
+# Unlike `CustomPallet`, `CustomVehicle` has no `created_at` field:
+# `web/src/lib/vehicleApi.ts`'s `customVehicleSchema` is `vehicleSchema`
+# (itself `.strict()`) extended with only `id`, so a `created_at` key
+# would fail the client's zod parse. `Vehicle` already carries its own
+# `key`, unlike `Pallet`, so there is no separate `PresetVehicle`.
+
+
+class CustomVehicle(Vehicle):
+    id: str
+
+
+class VehiclesResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    presets: list[Vehicle]
+    custom: list[CustomVehicle]
 
 
 # A project's `inputs` is either a v1 `Inputs` (slice 1) or a v2
