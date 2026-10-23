@@ -9,12 +9,9 @@ calculation exactly.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 from palletopt_solver.casedesign.board import board_weight_mg
-
-# TODO(I1/reviewer): reconcile with innerdesign.models.InnerStyle once I1 lands.
-InnerStyle = Literal["rte", "ste", "seal_end", "auto_bottom"]
+from palletopt_solver.innerdesign.models import InnerStyle
 
 DERIVED_STYLES = frozenset({"seal_end", "auto_bottom"})
 
