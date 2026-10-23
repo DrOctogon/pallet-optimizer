@@ -220,6 +220,32 @@ describe('loadProject', () => {
     })
     expect(useCaseStore.getState().inputs).toBe(v3Inputs)
   })
+
+  it('resets vehicleLoad left over from a previous project/share when the loader has none (task W2 fix round 1)', () => {
+    useCaseStore.getState().setVehicleLoad(vehicleSettings)
+    useCaseStore.getState().loadProject({
+      id: 'p3',
+      name: 'Other project',
+      version: 1,
+      inputs: newCaseDesignInputs('metric'),
+      selected_solution_key: null,
+    })
+    expect(useCaseStore.getState().vehicleLoad).toBeNull()
+  })
+
+  it('restores vehicleLoad when the loader passes the project\'s vehicle_load (task W2 fix round 1)', () => {
+    useCaseStore.getState().loadProject(
+      {
+        id: 'p4',
+        name: 'Vehicle project',
+        version: 1,
+        inputs: newCaseDesignInputs('metric'),
+        selected_solution_key: null,
+      },
+      vehicleSettings,
+    )
+    expect(useCaseStore.getState().vehicleLoad).toEqual(vehicleSettings)
+  })
 })
 
 describe('reset', () => {

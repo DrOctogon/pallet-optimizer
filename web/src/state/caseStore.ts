@@ -73,7 +73,11 @@ type CaseDesignActions = {
   reset: (unit: UnitSystem) => void
   setFieldError: (path: string, msg: string | null) => void
   setProjectName: (name: string) => void
-  loadProject: (p: CaseProjectLike) => void
+  /** `vehicleLoad` is the project's `vehicle_load` once A3 adds it to project responses; a
+   * loader that doesn't have it yet omits the argument, which clears to `null` the same way
+   * `store.ts`'s `loadProject` and this store's own `reset`/`loadFromShare` already do, so a
+   * vehicle's settings never leak into a different project (task W2 fix round 1). */
+  loadProject: (p: CaseProjectLike, vehicleLoad?: VehicleSettings | null) => void
   setLimitsOpen: (open: boolean) => void
 }
 
@@ -152,7 +156,7 @@ export const useCaseStore = create<CaseStoreState>()((set, get) => ({
 
   setProjectName: (name) => set({ projectName: name }),
 
-  loadProject: (p) =>
+  loadProject: (p, vehicleLoad) =>
     set({
       inputs: toV3(p.inputs),
       project: { id: p.id, name: p.name, version: p.version },
@@ -162,6 +166,7 @@ export const useCaseStore = create<CaseStoreState>()((set, get) => ({
       view: 'case',
       palletSolutionKey: null,
       limitsOpen: false,
+      vehicleLoad: vehicleLoad ?? null,
     }),
 
   setLimitsOpen: (open) => set({ limitsOpen: open }),
