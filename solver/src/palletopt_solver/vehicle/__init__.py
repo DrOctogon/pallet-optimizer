@@ -10,6 +10,7 @@ from palletopt_solver.vehicle.limits import (
     door_orientations,
     footprint_key,
 )
+from palletopt_solver.vehicle.load import floor_job, load_vehicle
 from palletopt_solver.vehicle.models import (
     Dims3,
     DoorDims,
@@ -47,4 +48,6 @@ __all__ = [
     "distinct_footprints",
     "door_orientations",
     "footprint_key",
+    "floor_job",
+    "load_vehicle",
 ]
