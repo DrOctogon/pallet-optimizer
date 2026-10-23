@@ -1,7 +1,6 @@
-"""Inner cartons package (spec §4-5, Phase 3). Public symbols are added
-incrementally as parallel lanes land (I2 `paperboard.py` geometry, I3
-inner enumeration, I5 `design_cases_v3`); this seam currently re-exports
-only I1's wire models (`models.py`) and paperboard catalog (`catalog.py`).
+"""Inner cartons package (spec §4-5, Phase 3). Re-exports I1's wire
+models (`models.py`), the paperboard catalog (`catalog.py`) and I5's
+joint sweep entry points (`sweep.py`: `design_cases_v3`, `to_v3_result`).
 """
 
 from palletopt_solver.innerdesign.catalog import INNER_STYLE_DESCRIPTIONS, PAPERBOARDS
@@ -21,6 +20,7 @@ from palletopt_solver.innerdesign.models import (
     InnerStyle,
     PaperBoard,
 )
+from palletopt_solver.innerdesign.sweep import design_cases_v3, to_v3_result
 
 __all__ = [
     "CandidateV3",
@@ -39,4 +39,6 @@ __all__ = [
     "InnerStyle",
     "PAPERBOARDS",
     "PaperBoard",
+    "design_cases_v3",
+    "to_v3_result",
 ]
