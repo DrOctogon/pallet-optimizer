@@ -4,23 +4,27 @@ import { useAppStore } from '../../state/store.ts'
 import { useCaseStore } from '../../state/caseStore.ts'
 import { formatPercent, formatWeight, gToOz, m2ToFt2 } from '../../lib/units.ts'
 import type { UnitSystem } from '../../lib/schema.ts'
-import type { CaseDesignResult, Candidate } from '../../lib/caseSchema.ts'
+import type { CaseDesignResultV3, CandidateV3 } from '../../lib/caseSchemaV3.ts'
 import { createCase } from '../../lib/casesApi.ts'
 import type { NewCustomCase } from '../../lib/casesApi.ts'
 
-/** The slice of `CaseDesignResult` this table reads; deliberately omits `excluded` so a
- * `CaseNotices`-style widened result (see that component's `reason` note) is still assignable. */
-export type CaseResultForTable = Pick<CaseDesignResult, 'schema_version' | 'solver_version' | 'candidates' | 'meta'>
+/** The slice of `CaseDesignResultV3` this table reads (task W5, §9); deliberately omits
+ * `excluded` so a `CaseNotices`-style widened result (see that component's `reason` note)
+ * is still assignable. */
+export type CaseResultForTable = Pick<CaseDesignResultV3, 'schema_version' | 'solver_version' | 'candidates' | 'meta'>
 
 const MAX_COMPARE = 3
 
 const NOT_PROVEN_TOOLTIP = 'The pallet count shown may not be the maximum. Open on pallet to run the full search for this case.'
-const BEST_TRADEOFF_TOOLTIP = 'Balances units per pallet, board per unit and case fill.'
+const BEST_TRADEOFF_TOOLTIP = 'Balances units per pallet, case fill and total board weight per unit.'
 const SORT_NOTE = 'Sorted by units per pallet; the best trade-offs are marked'
 
-type SortKey = 'rank' | 'units_per_case' | 'units_per_pallet' | 'arrangement' | 'outside' | 'case_fill' | 'pallet_fill' | 'board_per_unit' | 'board_weight_per_unit' | 'gross'
-
-type SortState = { key: SortKey; direction: 'asc' | 'desc' } | null
+/** §5.3's two new derived warnings and the plain-words reason each names in the Derived
+ * badge's tooltip (§9: "add a derived badge with a tooltip naming which warning"). */
+const DERIVED_WARNING_TEXT: Record<string, string> = {
+  DERIVED_INNER_BLANK: 'the inner carton blank is a bounding-rectangle estimate',
+  DERIVED_PAPERBOARD: 'the paperboard weight is derived from a related grade, not measured',
+}
 
 /** Trims a one-decimal numeric string's trailing `.0` (e.g. `408.0` → `408`). */
 function trimDec1(n: number): string {
@@ -36,8 +40,15 @@ function formatOutsideDims(d: { length: number; width: number; height: number },
   return `${trimDec1(d.length)} × ${trimDec1(d.width)} × ${trimDec1(d.height)} mm`
 }
 
-function formatArrangement(c: Candidate): string {
+function formatArrangement(c: CandidateV3): string {
   const { nx, ny, nz, product_axes } = c.arrangement
+  return `${nx} × ${ny} × ${nz}, ${product_axes[0]} along length`
+}
+
+/** The inner's own product arrangement (§9: "inner arrangement (`3×2×1`)"), mirroring
+ * `formatArrangement`'s case-level rendering but for `candidate.inner.arrangement`. */
+function formatInnerArrangement(arrangement: { nx: number; ny: number; nz: number; product_axes: readonly [string, string, string] }): string {
+  const { nx, ny, nz, product_axes } = arrangement
   return `${nx} × ${ny} × ${nz}, ${product_axes[0]} along length`
 }
 
@@ -68,22 +79,84 @@ function renderHeaderLabel(label: string) {
   ))
 }
 
+type ColumnKey =
+  | 'rank'
+  | 'units_per_case'
+  | 'units_per_pallet'
+  | 'units_per_inner'
+  | 'inner_arrangement'
+  | 'inner_size'
+  | 'paperboard_per_unit'
+  | 'arrangement'
+  | 'outside'
+  | 'case_fill'
+  | 'pallet_fill'
+  | 'board_per_unit'
+  | 'board_weight_per_unit'
+  | 'gross'
+
 type ColumnDef = {
-  key: SortKey
+  key: ColumnKey
   label: string
-  sortValue: (c: Candidate) => number
-  render: (c: Candidate, u: UnitSystem) => string
+  sortValue: (c: CandidateV3) => number
+  render: (c: CandidateV3, u: UnitSystem) => string
 }
 
-const COLUMNS: ColumnDef[] = [
-  { key: 'rank', label: 'Rank', sortValue: (c) => c.rank, render: (c) => String(c.rank) },
+const RANK_COLUMN: ColumnDef = { key: 'rank', label: 'Rank', sortValue: (c) => c.rank, render: (c) => String(c.rank) }
+
+const UNITS_PALLET_COLUMN: ColumnDef = {
+  key: 'units_per_pallet',
+  label: 'Units/pallet',
+  sortValue: (c) => c.units_per_pallet,
+  render: (c) => c.units_per_pallet.toLocaleString('en-US'),
+}
+
+const UNITS_CASE_COLUMN: ColumnDef = {
+  key: 'units_per_case',
+  label: 'Units/case',
+  sortValue: (c) => c.units_per_case,
+  render: (c) => String(c.units_per_case),
+}
+
+/** §9: "with an inner, show units/inner, inner arrangement (`3×2×1`), inner size,
+ * paperboard/unit" — only rendered when at least one visible candidate has an inner
+ * (`columnsFor`); a candidate with no inner (shouldn't occur alongside one that does, since
+ * a single request's `inner` is either present for every candidate or absent for all) shows
+ * "—" defensively. */
+const INNER_COLUMNS: ColumnDef[] = [
   {
-    key: 'units_per_pallet',
-    label: 'Units/pallet',
-    sortValue: (c) => c.units_per_pallet,
-    render: (c) => c.units_per_pallet.toLocaleString('en-US'),
+    key: 'units_per_inner',
+    label: 'Units/inner',
+    sortValue: (c) => c.inner?.arrangement.units ?? 0,
+    render: (c) => (c.inner ? String(c.inner.arrangement.units) : '—'),
   },
-  { key: 'units_per_case', label: 'Units/case', sortValue: (c) => c.units_per_case, render: (c) => String(c.units_per_case) },
+  {
+    key: 'inner_arrangement',
+    label: 'Inner arrangement',
+    sortValue: (c) => (c.inner ? c.inner.arrangement.nx * c.inner.arrangement.ny * c.inner.arrangement.nz : 0),
+    render: (c) => (c.inner ? formatInnerArrangement(c.inner.arrangement) : '—'),
+  },
+  {
+    key: 'inner_size',
+    label: 'Inner size',
+    sortValue: (c) => (c.inner ? c.inner.outside_mm.length * c.inner.outside_mm.width * c.inner.outside_mm.height : 0),
+    render: (c, u) => (c.inner ? formatOutsideDims(c.inner.outside_mm, u) : '—'),
+  },
+  {
+    key: 'paperboard_per_unit',
+    label: 'Paperboard/unit',
+    sortValue: (c) => c.paperboard_weight_per_unit_g,
+    render: (c, u) => formatBoardWeightPerUnit(c.paperboard_weight_per_unit_g, u),
+  },
+]
+
+/** Always-present columns other than Rank/Units-per-pallet/Units-per-case (§9: those three
+ * come first, in that order, then the inner columns when present, per the brief). "Board/unit"
+ * and "Board weight/unit" are renamed "Case board/unit" and "Total board/unit" (§9) — same
+ * fields, same formulas, label only; `board_area_per_unit_m2`/`board_weight_per_unit_g` are
+ * inherited unchanged from v2 (§5.4), and the weight field already *is* the paperboard +
+ * corrugated total once an inner is present. */
+const REST_COLUMNS: ColumnDef[] = [
   {
     key: 'arrangement',
     label: 'Arrangement',
@@ -100,22 +173,39 @@ const COLUMNS: ColumnDef[] = [
   { key: 'pallet_fill', label: 'Pallet fill', sortValue: (c) => c.pallet.cube_efficiency, render: (c) => formatPercent(c.pallet.cube_efficiency) },
   {
     key: 'board_per_unit',
-    label: 'Board/unit',
+    label: 'Case board/unit',
     sortValue: (c) => c.board_area_per_unit_m2,
     render: (c, u) => formatBoardAreaPerUnit(c.board_area_per_unit_m2, u),
   },
   {
     key: 'board_weight_per_unit',
-    label: 'Board weight/unit',
+    label: 'Total board/unit',
     sortValue: (c) => c.board_weight_per_unit_g,
     render: (c, u) => formatBoardWeightPerUnit(c.board_weight_per_unit_g, u),
   },
   { key: 'gross', label: 'Gross', sortValue: (c) => c.gross_weight_kg, render: (c, u) => formatWeight(c.gross_weight_kg, u) },
 ]
 
+/** Builds the visible column list: Rank, Units/pallet, Units/case always first and in that
+ * order (Phase 2 rule, §9), then the inner columns when `hasInner`, then the rest. */
+function columnsFor(hasInner: boolean): ColumnDef[] {
+  return [RANK_COLUMN, UNITS_PALLET_COLUMN, UNITS_CASE_COLUMN, ...(hasInner ? INNER_COLUMNS : []), ...REST_COLUMNS]
+}
+
 type Badge = { label: string; title?: string; variant: 'success' | 'neutral' }
 
-function badgesFor(c: Candidate): Badge[] {
+/** The two §5.3 derived warnings aren't in `candidateV3Schema`'s inherited `warnings` enum
+ * (a gap in the frozen W1 schema — flagged in this task's report); `warnings` is read as
+ * `string[]` here so a real backend value isn't rejected by this component even though the
+ * zod type doesn't yet admit it. */
+function derivedBadgeFor(c: CandidateV3): Badge | null {
+  const warnings = c.warnings as string[]
+  const keys = (['DERIVED_INNER_BLANK', 'DERIVED_PAPERBOARD'] as const).filter((k) => warnings.includes(k))
+  if (keys.length === 0) return null
+  return { label: 'Derived', title: keys.map((k) => DERIVED_WARNING_TEXT[k]).join('; '), variant: 'neutral' }
+}
+
+function badgesFor(c: CandidateV3): Badge[] {
   const badges: Badge[] = []
   if (c.best_tradeoff) badges.push({ label: '★ Best trade-off', title: BEST_TRADEOFF_TOOLTIP, variant: 'success' })
   badges.push(
@@ -123,13 +213,15 @@ function badgesFor(c: Candidate): Badge[] {
       ? { label: 'Proven', variant: 'success' }
       : { label: 'Not proven', title: NOT_PROVEN_TOOLTIP, variant: 'neutral' },
   )
-  if (c.warnings.includes('HEAVY_CASE')) badges.push({ label: 'Heavy', variant: 'neutral' })
+  if ((c.warnings as string[]).includes('HEAVY_CASE')) badges.push({ label: 'Heavy', variant: 'neutral' })
+  const derived = derivedBadgeFor(c)
+  if (derived) badges.push(derived)
   return badges
 }
 
 /** Builds the `/api/cases` POST body for "Save this case" from a candidate's outside size and
  * the case spec/product name currently in the store (Wave B ruling: `createCase` from `casesApi.ts`). */
-function buildNewCustomCase(candidate: Candidate): NewCustomCase {
+function buildNewCustomCase(candidate: CandidateV3): NewCustomCase {
   const { case: caseSpec, product } = useCaseStore.getState().inputs
   const dims = candidate.outside_mm
   const name = product.name.trim() !== '' ? `${product.name.trim()} case` : `Case ${trimDec1(dims.length)} × ${trimDec1(dims.width)} × ${trimDec1(dims.height)}`
@@ -147,10 +239,11 @@ function buildNewCustomCase(candidate: Candidate): NewCustomCase {
 }
 
 /**
- * The candidate table (W5, §8): sortable columns, best-trade-off/proven/heavy badges, a
- * "Save this case" row action and keyboard-operable roving selection with compare checkboxes,
- * mirroring slice 1's `SolutionTable`. Renders nothing when there are no candidates (`CaseNotices`
- * carries that message). Selection and compare live in `useCaseStore`, not `useAppStore`.
+ * The candidate table (W5, §9): sortable columns including the §9 inner columns and renamed
+ * board columns, best-trade-off/proven/heavy/derived badges, a "Save this case" row action
+ * and keyboard-operable roving selection with compare checkboxes, mirroring slice 1's
+ * `SolutionTable`. Renders nothing when there are no candidates (`CaseNotices` carries that
+ * message). Selection and compare live in `useCaseStore`, not `useAppStore`.
  */
 export function CandidateTable({ result, isCurrent = true }: { result: CaseResultForTable; isCurrent?: boolean }) {
   const unitSystem = useAppStore((s) => s.unitSystem)
@@ -158,19 +251,21 @@ export function CandidateTable({ result, isCurrent = true }: { result: CaseResul
   const select = useCaseStore((s) => s.select)
   const compareKeys = useCaseStore((s) => s.compareKeys)
   const toggleCompare = useCaseStore((s) => s.toggleCompare)
-  const [sort, setSort] = useState<SortState>(null)
+  const [sort, setSort] = useState<{ key: ColumnKey; direction: 'asc' | 'desc' } | null>(null)
   const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set())
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
 
   const byRank = useMemo(() => [...result.candidates].sort((a, b) => a.rank - b.rank), [result.candidates])
+  const hasInner = useMemo(() => byRank.some((c) => c.inner !== null), [byRank])
+  const columns = useMemo(() => columnsFor(hasInner), [hasInner])
 
   const visible = useMemo(() => {
     if (!sort) return byRank
-    const col = COLUMNS.find((c) => c.key === sort.key)!
+    const col = columns.find((c) => c.key === sort.key)!
     const sorted = [...byRank].sort((a, b) => col.sortValue(a) - col.sortValue(b))
     if (sort.direction === 'desc') sorted.reverse()
     return sorted
-  }, [byRank, sort])
+  }, [byRank, sort, columns])
 
   useEffect(() => {
     if (!isCurrent) return
@@ -185,7 +280,7 @@ export function CandidateTable({ result, isCurrent = true }: { result: CaseResul
   const rankOne = byRank.find((c) => c.rank === 1)
   const showSortNote = rankOne !== undefined && !rankOne.best_tradeoff
 
-  function handleSort(key: SortKey) {
+  function handleSort(key: ColumnKey) {
     setSort((prev) => {
       if (!prev || prev.key !== key) return { key, direction: 'asc' }
       return { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
@@ -239,7 +334,7 @@ export function CandidateTable({ result, isCurrent = true }: { result: CaseResul
     }
   }
 
-  function handleSave(candidate: Candidate) {
+  function handleSave(candidate: CandidateV3) {
     createCase(buildNewCustomCase(candidate))
       .then(() => setSavedKeys((prev) => new Set(prev).add(candidate.candidate_key)))
       .catch(() => {
@@ -254,7 +349,7 @@ export function CandidateTable({ result, isCurrent = true }: { result: CaseResul
         <thead>
           <tr>
             <th scope="col">Compare</th>
-            {COLUMNS.map((c) => (
+            {columns.map((c) => (
               <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
                 <button type="button" onClick={() => handleSort(c.key)}>
                   {renderHeaderLabel(c.label)}
@@ -297,7 +392,7 @@ export function CandidateTable({ result, isCurrent = true }: { result: CaseResul
                     onChange={() => toggleCompare(c.candidate_key)}
                   />
                 </td>
-                {COLUMNS.map((col) => (
+                {columns.map((col) => (
                   <td key={col.key} data-testid={`cell-${col.key}`}>
                     {col.render(c, unitSystem)}
                   </td>

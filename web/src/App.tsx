@@ -13,7 +13,6 @@ import { CandidateTable } from './components/case/CandidateTable.tsx'
 import { CaseNotices } from './components/case/CaseNotices.tsx'
 import { CandidateCompare } from './components/case/CandidateCompare.tsx'
 import { CaseViewer3D } from './components/case/CaseViewer3D.tsx'
-import type { CaseDesignResult } from './lib/caseSchema.ts'
 import { useSolve } from './lib/useSolve.ts'
 import { useCaseDesign } from './lib/useCaseDesign.ts'
 import { useAppStore } from './state/store.ts'
@@ -53,12 +52,6 @@ function CaseAppBody() {
   const patchInputs = useCaseStore((s) => s.patchInputs)
   const setLimitsOpen = useCaseStore((s) => s.setLimitsOpen)
   const selectedCandidate = data?.candidates.find((c) => c.candidate_key === selectedKey)
-  // W2: `data` is now a `CaseDesignResultV3` (designCases/useCaseDesign send/return v3); the
-  // §5.4 candidate fields are a strict superset of v2's, but `schema_version`/`meta.reason`
-  // differ, so TS needs this cast until CaseNotices/CandidateTable/CandidateCompare (W5) take
-  // v3 props directly. No runtime behaviour change — same object, just re-typed for these
-  // still-v2-typed components.
-  const dataAsV2 = data as unknown as CaseDesignResult | undefined
 
   return (
     <div className="app-layout">
@@ -72,7 +65,7 @@ function CaseAppBody() {
       </aside>
       <main className="app-centre">
         <CaseNotices
-          result={dataAsV2}
+          result={data}
           error={error}
           mode={sizingKind}
           onSwitchToSearch={() => patchInputs({ sizing: { kind: 'search', counts: [12] } })}
@@ -82,9 +75,9 @@ function CaseAppBody() {
           onOpenLimits={() => setLimitsOpen(true)}
         />
         <CaseViewer3D candidate={selectedCandidate} product={product} caseSpec={caseSpec} isCurrent={isCurrent} />
-        {dataAsV2 && <CandidateCompare result={dataAsV2} />}
+        {data && <CandidateCompare result={data} />}
       </main>
-      <footer className="app-bottom">{dataAsV2 && <CandidateTable result={dataAsV2} isCurrent={isCurrent} />}</footer>
+      <footer className="app-bottom">{data && <CandidateTable result={data} isCurrent={isCurrent} />}</footer>
     </div>
   )
 }

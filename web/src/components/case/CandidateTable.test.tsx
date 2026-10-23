@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { CandidateTable } from './CandidateTable.tsx'
 import { useAppStore } from '../../state/store.ts'
 import { useCaseStore } from '../../state/caseStore.ts'
-import { makeCandidate, makeCaseResult } from '../../test/caseFactories.ts'
+import { makeCandidateV3, makeCandidateV3WithInner, makeCaseResultV3 } from '../../test/caseFactories.ts'
 import * as casesApi from '../../lib/casesApi.ts'
 
 vi.mock('../../lib/casesApi.ts', async (importOriginal) => {
@@ -21,8 +21,8 @@ beforeEach(() => {
 describe('CandidateTable — row rendering', () => {
   it('shows arrangement, units/pallet (grouped) and outside size in metric', () => {
     useAppStore.setState({ unitSystem: 'metric' })
-    const c = makeCandidate()
-    render(<CandidateTable result={makeCaseResult([c])} />)
+    const c = makeCandidateV3()
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
 
     const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
     expect(row).toHaveTextContent('4 × 3 × 1')
@@ -32,9 +32,9 @@ describe('CandidateTable — row rendering', () => {
 })
 
 describe('CandidateTable — column order', () => {
-  it('orders units/pallet before units/case per spec §8', () => {
-    const c = makeCandidate()
-    render(<CandidateTable result={makeCaseResult([c])} />)
+  it('orders units/pallet before units/case per spec §8 (no inner)', () => {
+    const c = makeCandidateV3()
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
 
     const headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
     const palletIdx = headers.findIndex((h) => h === 'Units/pallet')
@@ -50,12 +50,127 @@ describe('CandidateTable — column order', () => {
     expect(palletCellIdx).toBeGreaterThan(-1)
     expect(palletCellIdx).toBeLessThan(caseCellIdx)
   })
+
+  it('places units/pallet, then units/case, then the inner columns, when a candidate has an inner (brief §W5)', () => {
+    const c = makeCandidateV3WithInner()
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    const idx = (label: string) => headers.findIndex((h) => h === label)
+    expect(idx('Units/pallet')).toBeGreaterThan(-1)
+    expect(idx('Units/case')).toBeGreaterThan(-1)
+    expect(idx('Units/inner')).toBeGreaterThan(-1)
+    expect(idx('Inner arrangement')).toBeGreaterThan(-1)
+    expect(idx('Inner size')).toBeGreaterThan(-1)
+    expect(idx('Paperboard/unit')).toBeGreaterThan(-1)
+
+    expect(idx('Units/pallet')).toBeLessThan(idx('Units/case'))
+    expect(idx('Units/case')).toBeLessThan(idx('Units/inner'))
+    expect(idx('Units/inner')).toBeLessThan(idx('Inner arrangement'))
+    expect(idx('Inner arrangement')).toBeLessThan(idx('Inner size'))
+    expect(idx('Inner size')).toBeLessThan(idx('Paperboard/unit'))
+  })
+
+  it('does not show the inner columns when no candidate has an inner', () => {
+    const c = makeCandidateV3()
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    expect(headers.includes('Units/inner')).toBe(false)
+    expect(headers.includes('Inner arrangement')).toBe(false)
+    expect(headers.includes('Inner size')).toBe(false)
+    expect(headers.includes('Paperboard/unit')).toBe(false)
+  })
 })
 
-describe('CandidateTable — badges', () => {
+describe('CandidateTable — renamed board columns', () => {
+  it('renames Board/unit to Case board/unit, keeping its (corrugated-only) meaning', () => {
+    const c = makeCandidateV3()
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    expect(headers.includes('Board/unit')).toBe(false)
+    expect(headers.includes('Case board/unit')).toBe(true)
+  })
+
+  it('renames Board weight/unit to Total board/unit', () => {
+    const c = makeCandidateV3()
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    expect(headers.includes('Board weight/unit')).toBe(false)
+    expect(headers.includes('Total board/unit')).toBe(true)
+  })
+})
+
+describe('CandidateTable — inner columns, row rendering', () => {
+  it('shows units/inner, inner arrangement, inner size and paperboard/unit for an inner candidate', () => {
+    useAppStore.setState({ unitSystem: 'metric' })
+    const c = makeCandidateV3WithInner()
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
+    expect(within(row).getByTestId('cell-units_per_inner')).toHaveTextContent('6')
+    expect(within(row).getByTestId('cell-inner_arrangement')).toHaveTextContent('3 × 2 × 1')
+    expect(within(row).getByTestId('cell-inner_size')).toHaveTextContent('301.9 × 101.9 × 201.9 mm')
+    expect(within(row).getByTestId('cell-paperboard_per_unit')).toHaveTextContent('23.5 g')
+  })
+
+  it('shows the total board/unit as the sum of paperboard and corrugated weight per unit', () => {
+    useAppStore.setState({ unitSystem: 'metric' })
+    const c = makeCandidateV3WithInner()
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
+    expect(within(row).getByTestId('cell-board_weight_per_unit')).toHaveTextContent('39.9 g')
+  })
+})
+
+describe('CandidateTable — derived badge', () => {
+  it('shows a Derived badge naming DERIVED_INNER_BLANK in its tooltip', () => {
+    const c = makeCandidateV3WithInner({ warnings: ['DERIVED_INNER_BLANK'] as never })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
+    const badge = within(row).getByText('Derived')
+    expect(badge.getAttribute('title')).toMatch(/blank/i)
+  })
+
+  it('shows a Derived badge naming DERIVED_PAPERBOARD in its tooltip, distinct from DERIVED_INNER_BLANK', () => {
+    const c = makeCandidateV3WithInner({ warnings: ['DERIVED_PAPERBOARD'] as never })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
+    const badge = within(row).getByText('Derived')
+    expect(badge.getAttribute('title')).toMatch(/paperboard/i)
+  })
+
+  it('shows no Derived badge when neither derived warning is present', () => {
+    const c = makeCandidateV3WithInner({ warnings: [] })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
+    expect(within(row).queryByText('Derived')).not.toBeInTheDocument()
+  })
+})
+
+describe('CandidateTable — best trade-off tooltip', () => {
+  it("names units per pallet, case fill and total board weight per unit", () => {
+    const c = makeCandidateV3({ rank: 1, best_tradeoff: true })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
+    const badge = within(row).getByText('★ Best trade-off')
+    expect(badge).toHaveAttribute('title', expect.stringContaining('units per pallet'))
+    expect(badge).toHaveAttribute('title', expect.stringContaining('case fill'))
+    expect(badge).toHaveAttribute('title', expect.stringContaining('total board weight per unit'))
+  })
+})
+
+describe('CandidateTable — badges (existing, v3 types)', () => {
   it('shows the best-trade-off star on the Pareto row and no note when rank 1 has it', () => {
-    const c = makeCandidate({ rank: 1, best_tradeoff: true })
-    render(<CandidateTable result={makeCaseResult([c])} />)
+    const c = makeCandidateV3({ rank: 1, best_tradeoff: true })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
 
     const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
     expect(within(row).getByTestId('cell-badges')).toHaveTextContent('★')
@@ -63,16 +178,16 @@ describe('CandidateTable — badges', () => {
   })
 
   it('shows the note when rank 1 does not carry the best-trade-off badge', () => {
-    const rank1 = makeCandidate({ candidate_key: 'rank1', rank: 1, best_tradeoff: false })
-    const rank2 = makeCandidate({ candidate_key: 'rank2', rank: 2, best_tradeoff: true })
-    render(<CandidateTable result={makeCaseResult([rank1, rank2])} />)
+    const rank1 = makeCandidateV3({ candidate_key: 'rank1', rank: 1, best_tradeoff: false })
+    const rank2 = makeCandidateV3({ candidate_key: 'rank2', rank: 2, best_tradeoff: true })
+    render(<CandidateTable result={makeCaseResultV3([rank1, rank2])} />)
 
     expect(screen.getByText('Sorted by units per pallet; the best trade-offs are marked')).toBeInTheDocument()
   })
 
   it('gives the Not-proven badge the §8 tooltip text', () => {
-    const c = makeCandidate({ pallet: { ...makeCandidate().pallet, proven_optimal: false } })
-    render(<CandidateTable result={makeCaseResult([c])} />)
+    const c = makeCandidateV3({ pallet: { ...makeCandidateV3().pallet, proven_optimal: false } })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
 
     const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
     const badge = within(row).getByText('Not proven')
@@ -80,8 +195,8 @@ describe('CandidateTable — badges', () => {
   })
 
   it('shows a Heavy badge when the HEAVY_CASE warning is present', () => {
-    const c = makeCandidate({ warnings: ['HEAVY_CASE'] })
-    render(<CandidateTable result={makeCaseResult([c])} />)
+    const c = makeCandidateV3({ warnings: ['HEAVY_CASE'] })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
     const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
     expect(within(row).getByTestId('cell-badges')).toHaveTextContent('Heavy')
   })
@@ -89,9 +204,9 @@ describe('CandidateTable — badges', () => {
 
 describe('CandidateTable — keyboard and roving tabindex', () => {
   it('ArrowDown moves selection and DOM focus to the next row', () => {
-    const a = makeCandidate({ candidate_key: 'a', rank: 1 })
-    const b = makeCandidate({ candidate_key: 'b', rank: 2 })
-    render(<CandidateTable result={makeCaseResult([a, b])} />)
+    const a = makeCandidateV3({ candidate_key: 'a', rank: 1 })
+    const b = makeCandidateV3({ candidate_key: 'b', rank: 2 })
+    render(<CandidateTable result={makeCaseResultV3([a, b])} />)
 
     const rowA = screen.getByTestId('candidate-row-a')
     rowA.focus()
@@ -104,9 +219,9 @@ describe('CandidateTable — keyboard and roving tabindex', () => {
 
   it('Space on a focused compare checkbox toggles compare without changing selection (slice 1 regression)', async () => {
     const user = userEvent.setup()
-    const a = makeCandidate({ candidate_key: 'a', rank: 1 })
-    const b = makeCandidate({ candidate_key: 'b', rank: 2 })
-    render(<CandidateTable result={makeCaseResult([a, b])} />)
+    const a = makeCandidateV3({ candidate_key: 'a', rank: 1 })
+    const b = makeCandidateV3({ candidate_key: 'b', rank: 2 })
+    render(<CandidateTable result={makeCaseResultV3([a, b])} />)
 
     expect(useCaseStore.getState().selectedKey).toBe('a')
 
@@ -121,10 +236,10 @@ describe('CandidateTable — keyboard and roving tabindex', () => {
 
 describe('CandidateTable — isCurrent gating', () => {
   it('blocks selection when isCurrent is false', () => {
-    const a = makeCandidate({ candidate_key: 'a', rank: 1 })
-    const b = makeCandidate({ candidate_key: 'b', rank: 2 })
+    const a = makeCandidateV3({ candidate_key: 'a', rank: 1 })
+    const b = makeCandidateV3({ candidate_key: 'b', rank: 2 })
     useCaseStore.setState({ selectedKey: 'a' })
-    render(<CandidateTable result={makeCaseResult([a, b])} isCurrent={false} />)
+    render(<CandidateTable result={makeCaseResultV3([a, b])} isCurrent={false} />)
 
     fireEvent.click(screen.getByTestId('candidate-row-b'))
     expect(useCaseStore.getState().selectedKey).toBe('a')
@@ -133,7 +248,7 @@ describe('CandidateTable — isCurrent gating', () => {
 
 describe('CandidateTable — zero candidates', () => {
   it('renders nothing', () => {
-    const { container } = render(<CandidateTable result={makeCaseResult([])} />)
+    const { container } = render(<CandidateTable result={makeCaseResultV3([])} />)
     expect(container).toBeEmptyDOMElement()
   })
 })
@@ -141,7 +256,7 @@ describe('CandidateTable — zero candidates', () => {
 describe('CandidateTable — Save this case', () => {
   it('calls createCase with the candidate outside dims and the current case spec', async () => {
     const user = userEvent.setup()
-    const c = makeCandidate()
+    const c = makeCandidateV3()
     useCaseStore.setState({ inputs: { ...useCaseStore.getState().inputs, product: { ...useCaseStore.getState().inputs.product, name: 'Widget' } } })
     vi.mocked(casesApi.createCase).mockResolvedValue({
       id: 'new-id',
@@ -159,7 +274,7 @@ describe('CandidateTable — Save this case', () => {
       updated_at: '2026-01-01T00:00:00Z',
     })
 
-    render(<CandidateTable result={makeCaseResult([c])} />)
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
     await user.click(screen.getByRole('button', { name: 'Save this case' }))
 
     expect(casesApi.createCase).toHaveBeenCalledTimes(1)

@@ -7,7 +7,7 @@ import { CaseActions } from './CaseActions.tsx'
 import { CandidateTable } from './CandidateTable.tsx'
 import { useCaseStore } from '../../state/caseStore.ts'
 import { useAppStore } from '../../state/store.ts'
-import { makeCandidate, makeCaseResult } from '../../test/caseFactories.ts'
+import { makeCandidateV3, makeCaseResultV3 } from '../../test/caseFactories.ts'
 import * as api from '../../lib/api.ts'
 import { ApiError } from '../../lib/api.ts'
 import * as caseApi from '../../lib/caseApi.ts'
@@ -264,7 +264,7 @@ describe('CaseActions — Unit toggle (V1 fix round 2, controller finding 2: cas
 
   it('toggling it updates useAppStore.unitSystem and the case designer\'s own displayed units follow (CandidateTable)', async () => {
     const user = userEvent.setup()
-    const candidate = makeCandidate()
+    const candidate = makeCandidateV3()
     const client = new QueryClient()
     function Wrapper({ children }: { children: ReactNode }) {
       return <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -272,7 +272,7 @@ describe('CaseActions — Unit toggle (V1 fix round 2, controller finding 2: cas
     render(
       <>
         <CaseActions />
-        <CandidateTable result={makeCaseResult([candidate])} />
+        <CandidateTable result={makeCaseResultV3([candidate])} />
       </>,
       { wrapper: Wrapper },
     )
