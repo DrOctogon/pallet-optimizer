@@ -26,11 +26,14 @@ import { useNumberField } from '../../lib/useNumberField.ts'
 import { PalletPicker } from '../PalletPicker.tsx'
 import { CasePresetPicker } from '../CasePresetPicker.tsx'
 import type { CasePresetDims } from '../CasePresetPicker.tsx'
+import { LevelStepper } from './LevelStepper.tsx'
+import { InnerCartonSection } from './InnerCartonSection.tsx'
 
 type LibraryCaseEntry = CaseDesignInputs['library_cases'][number]
 
-/** Generic text-field wrapper around a `useNumberField` controller (mirrors `InputPanel`'s). */
-function NumField({ id, label, controller }: { id: string; label: string; controller: ReturnType<typeof useNumberField> }) {
+/** Generic text-field wrapper around a `useNumberField` controller (mirrors `InputPanel`'s).
+ * Exported for `InnerCartonSection.tsx` (task W3), which reuses the same pattern. */
+export function NumField({ id, label, controller }: { id: string; label: string; controller: ReturnType<typeof useNumberField> }) {
   const errorId = `${id}-error`
   return (
     <div className="field">
@@ -60,7 +63,7 @@ const UPRIGHT_OPTIONS: { value: Upright; label: string }[] = [
   { value: 'L', label: 'Length vertical' },
 ]
 
-function UprightCheckboxes({ idPrefix, value, onToggle }: { idPrefix: string; value: Upright[]; onToggle: (u: Upright) => void }) {
+export function UprightCheckboxes({ idPrefix, value, onToggle }: { idPrefix: string; value: Upright[]; onToggle: (u: Upright) => void }) {
   return (
     <>
       {UPRIGHT_OPTIONS.map((o) => (
@@ -78,8 +81,9 @@ function UprightCheckboxes({ idPrefix, value, onToggle }: { idPrefix: string; va
  * `open`/`onOpenChange` optionally make it controlled (task W7, controller addition): the
  * Limits disclosure is driven by `useCaseStore.limitsOpen` so `CaseNotices`'s "Open Limits"
  * button can expand it from outside this file; omitted, it falls back to local state
- * (Advanced's usage), unchanged from before. */
-function Disclosure({
+ * (Advanced's usage), unchanged from before. Exported for `InnerCartonSection.tsx` (task
+ * W3), whose own glue/tuck/uprights fields sit behind the same "Advanced" pattern. */
+export function Disclosure({
   id,
   title,
   children,
@@ -458,6 +462,7 @@ function sizingErrorFor(error: ApiError | null | undefined): string | null {
 
 function SearchSizingTab({ designError }: { designError: ApiError | null | undefined }) {
   const sizing = useCaseStore((s) => s.inputs.sizing)
+  const inner = useCaseStore((s) => s.inputs.inner)
   const patchInputs = useCaseStore((s) => s.patchInputs)
   const [text, setText] = useState(() => (sizing.kind === 'search' ? sizing.counts.join(', ') : ''))
   const [localError, setLocalError] = useState<string | null>(null)
@@ -487,10 +492,12 @@ function SearchSizingTab({ designError }: { designError: ApiError | null | undef
   const apiError = sizingErrorFor(designError)
   const message = localError ?? apiError
   const errorId = 'sizing-counts-error'
+  // §9: "When on, the case Search count field is labelled 'Inners per case'."
+  const label = inner ? 'Inners per case' : 'Counts'
 
   return (
     <div className="field" data-testid="sizing-search">
-      <label htmlFor="sizing-counts">Counts</label>
+      <label htmlFor="sizing-counts">{label}</label>
       <input
         id="sizing-counts"
         type="text"
@@ -661,10 +668,16 @@ function LibrarySizingTab() {
  */
 function SizingSection({ unitSystem, designError }: { unitSystem: UnitSystem; designError: ApiError | null | undefined }) {
   const sizingKind = useCaseStore((s) => s.inputs.sizing.kind)
+  const inner = useCaseStore((s) => s.inputs.inner)
   const patchInputs = useCaseStore((s) => s.patchInputs)
+  // §4.1/§9: a Designed inner requires case sizing.kind === "search" (caseSchemaV3.ts's
+  // superRefine) — Fixed and My cases are disabled while it's active, with a note.
+  const designedInnerActive = inner !== null && inner.sizing.kind === 'designed'
+  const disabledNoteId = 'case-sizing-disabled-note'
 
   function selectTab(next: SizingTab) {
     if (next === sizingKind) return
+    if (next !== 'search' && designedInnerActive) return
     if (next === 'search') patchInputs({ sizing: { kind: 'search', counts: [12] } })
     if (next === 'fixed') patchInputs({ sizing: { kind: 'fixed', basis: 'inside', dims_mm: { length: 100, width: 100, height: 100 } } })
     if (next === 'library') patchInputs({ sizing: { kind: 'library', case_ids: [] } })
@@ -677,13 +690,30 @@ function SizingSection({ unitSystem, designError }: { unitSystem: UnitSystem; de
         <button type="button" role="tab" aria-selected={sizingKind === 'search'} onClick={() => selectTab('search')}>
           Search
         </button>
-        <button type="button" role="tab" aria-selected={sizingKind === 'fixed'} onClick={() => selectTab('fixed')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sizingKind === 'fixed'}
+          disabled={designedInnerActive}
+          aria-describedby={designedInnerActive ? disabledNoteId : undefined}
+          onClick={() => selectTab('fixed')}
+        >
           Fixed
         </button>
-        <button type="button" role="tab" aria-selected={sizingKind === 'library'} onClick={() => selectTab('library')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sizingKind === 'library'}
+          disabled={designedInnerActive}
+          aria-describedby={designedInnerActive ? disabledNoteId : undefined}
+          onClick={() => selectTab('library')}
+        >
           My cases
         </button>
       </div>
+      {designedInnerActive && (
+        <p id={disabledNoteId}>Fixed and My cases case sizing are off while the inner carton is Designed; case sizing follows the inner&apos;s search instead.</p>
+      )}
       {sizingKind === 'search' && <SearchSizingTab designError={designError} />}
       {sizingKind === 'fixed' && <FixedSizingTab unitSystem={unitSystem} />}
       {sizingKind === 'library' && <LibrarySizingTab />}
@@ -900,16 +930,24 @@ export function CaseInputPanel({ designError }: { designError?: ApiError | null 
   const setLimitsOpen = useCaseStore((s) => s.setLimitsOpen)
   return (
     <div className="input-panel case-input-panel" data-testid="case-input-panel">
-      <ProductSection unitSystem={unitSystem} />
-      <CaseSpecSection unitSystem={unitSystem} />
-      <Disclosure id="case-advanced-fields" title="Advanced">
-        <AdvancedSection unitSystem={unitSystem} />
-      </Disclosure>
-      <SizingSection unitSystem={unitSystem} designError={designError} />
-      <Disclosure id="case-limits-fields" title="Limits" open={limitsOpen} onOpenChange={setLimitsOpen}>
-        <CaseLimitsSection unitSystem={unitSystem} />
-      </Disclosure>
-      <CasePalletConstraintsSection unitSystem={unitSystem} />
+      <LevelStepper />
+      <div id="case-section-product" tabIndex={-1}>
+        <ProductSection unitSystem={unitSystem} />
+      </div>
+      <InnerCartonSection />
+      <div id="case-section-case" tabIndex={-1}>
+        <CaseSpecSection unitSystem={unitSystem} />
+        <Disclosure id="case-advanced-fields" title="Advanced">
+          <AdvancedSection unitSystem={unitSystem} />
+        </Disclosure>
+        <SizingSection unitSystem={unitSystem} designError={designError} />
+        <Disclosure id="case-limits-fields" title="Limits" open={limitsOpen} onOpenChange={setLimitsOpen}>
+          <CaseLimitsSection unitSystem={unitSystem} />
+        </Disclosure>
+      </div>
+      <div id="case-section-pallet" tabIndex={-1}>
+        <CasePalletConstraintsSection unitSystem={unitSystem} />
+      </div>
     </div>
   )
 }

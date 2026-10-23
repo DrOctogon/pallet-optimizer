@@ -198,3 +198,60 @@ describe('CaseInputPanel — sabotage check (caliper imperial conversion)', () =
     expect(value).toBe('0.157')
   })
 })
+
+describe('CaseInputPanel — Level stepper and section ids (task W3, spec §9)', () => {
+  it('renders the stepper above the sections, and each section carries its case-section-<id>', () => {
+    renderPanel()
+    expect(document.getElementById('case-section-product')).toBeInTheDocument()
+    expect(document.getElementById('case-section-inner')).toBeInTheDocument()
+    expect(document.getElementById('case-section-case')).toBeInTheDocument()
+    expect(document.getElementById('case-section-pallet')).toBeInTheDocument()
+    // No case-section-vehicle yet: W4/W7 land it later; the stepper's Vehicle button
+    // must be disabled rather than throw when clicked (covered in LevelStepper's own tests).
+    expect(document.getElementById('case-section-vehicle')).not.toBeInTheDocument()
+  })
+
+  it('clicking the stepper\'s Case segment focuses the Case section', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(screen.getByRole('button', { name: /^Case section$/ }))
+    expect(document.activeElement).toBe(document.getElementById('case-section-case'))
+  })
+})
+
+describe('CaseInputPanel — Inner carton interplay with case sizing (task W3, spec §9)', () => {
+  it('labels the Search count field "Inners per case" once an inner is switched on', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    expect(screen.getByLabelText('Counts')).toBeInTheDocument()
+
+    await user.click(screen.getByLabelText('Use an inner carton'))
+    expect(screen.queryByLabelText('Counts')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Inners per case')).toBeInTheDocument()
+  })
+
+  it('disables Fixed and My cases, with a note, while the inner is Designed', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+
+    // newInnerSpec() defaults to Designed sizing.
+    await user.click(screen.getByLabelText('Use an inner carton'))
+
+    expect(screen.getByRole('tab', { name: /^Fixed$/ })).toBeDisabled()
+    expect(screen.getByRole('tab', { name: 'My cases' })).toBeDisabled()
+    expect(screen.getByText(/fixed and my cases/i)).toBeInTheDocument()
+    // Case sizing is forced to Search so the request stays valid (a Designed inner
+    // requires case sizing.kind === "search", caseSchemaV3.ts's superRefine).
+    expect(useCaseStore.getState().inputs.sizing.kind).toBe('search')
+  })
+
+  it('re-enables Fixed and My cases once the inner switches to Fixed sizing', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(screen.getByLabelText('Use an inner carton'))
+    await user.click(screen.getByRole('tab', { name: 'Fixed inner' }))
+
+    expect(screen.getByRole('tab', { name: /^Fixed$/ })).not.toBeDisabled()
+    expect(screen.getByRole('tab', { name: 'My cases' })).not.toBeDisabled()
+  })
+})
