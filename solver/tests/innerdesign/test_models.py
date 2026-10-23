@@ -262,6 +262,59 @@ def test_designed_inner_with_library_case_sizing_rejected():
     assert ("inner", "sizing") in _locs(exc_info.value)
 
 
+def _lib_case(case_id: str) -> dict:
+    return {
+        "id": case_id,
+        "name": "My case",
+        "basis": "inside",
+        "dims_mm": {"length": 400.0, "width": 150.0, "height": 200.0},
+        "style": "rsc",
+        "board": {"key": "c", "name": "C flute single wall", "caliper_mm": 4.0, "grammage_gsm": 481.6},
+        "allowances": None,
+        "blank": {"joint_mm": 35.0, "flap_gap_mm": 3.0},
+        "dividers": {"enabled": False, "thickness_mm": 2.0, "grammage_gsm": 400.0},
+        "rounding_mm": 1.0,
+    }
+
+
+def _fixed_inner_with_library_case_sizing(case_ids: list[str], library_cases: list[dict]) -> dict:
+    """A Fixed inner (so step 4's cap path runs, not step 2's Designed-inner
+    rule) paired with case library sizing, to isolate the library-ids-match
+    rule re-check (v2's rule, independent of the sizing swap) from the
+    unrelated Designed-inner-needs-Search-sizing rule."""
+    data = copy.deepcopy(v3_ok())
+    data["inner"]["sizing"] = {
+        "kind": "fixed",
+        "basis": "inside",
+        "dims_mm": {"length": 100, "width": 100, "height": 100},
+        "units": 6,
+    }
+    data = _set_path(data, "sizing", {"kind": "library", "case_ids": case_ids})
+    data = _set_path(data, "library_cases", library_cases)
+    return data
+
+
+def test_fixed_inner_with_library_sizing_matching_library_cases_accepted():
+    data = _fixed_inner_with_library_case_sizing(["case-1"], [_lib_case("case-1")])
+    CaseDesignInputsV3.model_validate(data)  # must not raise
+
+
+def test_fixed_inner_with_library_sizing_mismatched_library_cases_rejected():
+    # library_cases is empty but sizing.case_ids names a case: the swap at
+    # step 1 would otherwise mask this (R4 fix: re-checked against the real
+    # sizing/library_cases, independent of the swap).
+    data = _fixed_inner_with_library_case_sizing(["case-1"], [])
+    with pytest.raises(ValidationError) as exc_info:
+        CaseDesignInputsV3.model_validate(data)
+    assert ("library_cases",) in _locs(exc_info.value)
+    message = str(
+        next(err for err in exc_info.value.errors() if tuple(err["loc"]) == ("library_cases",))["ctx"][
+            "error"
+        ]
+    )
+    assert message == "library_cases ids must match sizing.case_ids exactly, in order"
+
+
 def test_max_load_height_must_exceed_pallet_height_on_v3():
     bad = _set_path(v3_ok(), "constraints.max_load_height_mm", v3_ok()["pallet"]["height_mm"])
     with pytest.raises(ValidationError) as exc_info:

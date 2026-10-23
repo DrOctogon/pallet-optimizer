@@ -193,6 +193,33 @@ class CaseDesignInputsV3(_Wire):
                 "CaseDesignInputsV3", exc.errors(include_url=False)
             ) from None
 
+        # Step 1b: the swap above replaces `sizing` with a trivial Fixed
+        # sizing whenever `inner` is present, so the v2 library-ids-match
+        # rule (casedesign/models.py's `_cross_field_rules`, keyed on the
+        # dict's *substitute* `sizing.kind`) never fires for the real
+        # `sizing`/`library_cases` in that case. That rule isn't cap-related
+        # (R4), so re-check it here against the real fields, with the same
+        # loc/message as v2. When `inner` is None, no swap happened and v2
+        # already checked this against the real sizing above.
+        if self.inner is not None and self.sizing.kind == "library":
+            resolved_ids = [case.id for case in self.library_cases]
+            if resolved_ids != self.sizing.case_ids:
+                raise pydantic_core.ValidationError.from_exception_data(
+                    "CaseDesignInputsV3",
+                    [
+                        {
+                            "type": "value_error",
+                            "loc": ("library_cases",),
+                            "input": resolved_ids,
+                            "ctx": {
+                                "error": ValueError(
+                                    "library_cases ids must match sizing.case_ids exactly, in order"
+                                )
+                            },
+                        }
+                    ],
+                )
+
         if self.inner is None:
             return self
 
