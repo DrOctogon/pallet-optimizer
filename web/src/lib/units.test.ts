@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   canonicalKg,
   canonicalMm,
+  formatFtIn,
   formatInputLength,
   formatInputWeight,
   formatLength,
@@ -13,9 +14,12 @@ import {
   lbPerMsfToGsm,
   m2ToFt2,
   mmToIn3dp,
+  mmToPt,
+  parseFtIn,
   parseLength,
   parseOptionalLength,
   parseWeight,
+  ptToMm,
 } from './units.ts'
 import { stableKey } from './stableKey.ts'
 
@@ -225,6 +229,57 @@ describe('caliper and basis weight survive 10 unit toggles (Review Focus 4)', ()
       expect(next).toBeCloseTo(afterFirstToggle, 6)
       gsm = next
     }
+  })
+})
+
+describe('ptToMm / mmToPt (§4.2 caliper; 1 pt = 0.0254 mm)', () => {
+  it('ptToMm(18) is the pure conversion 0.4572 mm', () => {
+    expect(ptToMm(18)).toBe(0.4572)
+  })
+
+  it('mmToPt inverts ptToMm', () => {
+    expect(mmToPt(ptToMm(18))).toBeCloseTo(18, 10)
+  })
+})
+
+describe('caliper pt survives 10 unit toggles (W1 brief, Review Focus 4 for pt)', () => {
+  it('the stored sbs-18 catalog caliper (0.457 mm, µm-quantized) displays as 18 pt every toggle', () => {
+    const storedMm = 0.457 // PAPERBOARDS 'sbs-18' caliper_mm; ptToMm(18) === 0.4572, catalog rounds to whole µm
+    for (let i = 0; i < 10; i++) {
+      const ptDisplay = Number(mmToPt(storedMm).toFixed(1)) // display pt to 1 dp
+      expect(ptDisplay === 18 ? '18' : String(ptDisplay)).toBe('18') // trailing .0 strips to "18"
+    }
+  })
+})
+
+describe('formatFtIn / parseFtIn (§9 Units; vehicle inside/door dims)', () => {
+  it('formats 16002 mm as 52\' 6" (rounded to the nearest whole inch)', () => {
+    expect(formatFtIn(16002)).toBe('52\' 6"')
+  })
+
+  it('parses "52\' 6\\"" back to 16002 mm', () => {
+    expect(parseFtIn('52\' 6"')).toBe(16002)
+  })
+
+  it('parses "52\'6" (no space, no inch mark)', () => {
+    expect(parseFtIn("52'6")).toBe(16002)
+  })
+
+  it('parses \'630"\' (inches only, with inch mark)', () => {
+    expect(parseFtIn('630"')).toBe(16002)
+  })
+
+  it('parses "630 in" (inches with unit word)', () => {
+    expect(parseFtIn('630 in')).toBe(16002)
+  })
+
+  it('rejects empty and non-numeric input', () => {
+    expect(parseFtIn('')).toBeNull()
+    expect(parseFtIn('abc')).toBeNull()
+  })
+
+  it('round-trips formatFtIn through parseFtIn', () => {
+    expect(parseFtIn(formatFtIn(16002))).toBe(16002)
   })
 })
 

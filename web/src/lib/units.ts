@@ -153,3 +153,51 @@ export function m2ToFt2(m2: number): number {
 export function gToOz(g: number): number {
   return g / 28.349523125
 }
+
+// --- Vehicle units (caliper pt, ft-in; spec §4.2, §9 "Units") -------------
+
+const PT_PER_MM = 0.0254
+
+/** Converts a paperboard caliper pt value to mm (1 pt = 0.0254 mm exactly; no display rounding). */
+export function ptToMm(pt: number): number {
+  return pt * PT_PER_MM
+}
+
+/** Converts a paperboard caliper mm value back to pt (exact; no display rounding applied). */
+export function mmToPt(mm: number): number {
+  return mm / PT_PER_MM
+}
+
+const FT_IN_RE = /^(\d+(?:\.\d+)?)\s*'\s*(\d+(?:\.\d+)?)\s*(?:"|in\.?)?$/i
+const IN_ONLY_RE = /^(\d+(?:\.\d+)?)\s*(?:"|in\.?)$/i
+
+/** Formats a length (mm) as feet-and-inches, rounded to the nearest whole inch, e.g. `"52' 6\""`. */
+export function formatFtIn(mm: number): string {
+  const totalInches = Math.round(mm / MM_PER_IN)
+  const feet = Math.trunc(totalInches / 12)
+  const inches = totalInches - feet * 12
+  return `${feet}' ${inches}"`
+}
+
+/** Parses a feet-and-inches length field (mm, canonicalized). Accepts `52' 6"`, `52'6`, `630"`, `630 in`. */
+export function parseFtIn(text: string): number | null {
+  const trimmed = text.trim()
+  if (trimmed === '') return null
+
+  const feetInches = trimmed.match(FT_IN_RE)
+  if (feetInches) {
+    const feet = Number(feetInches[1])
+    const inches = Number(feetInches[2])
+    if (!Number.isFinite(feet) || !Number.isFinite(inches)) return null
+    return canonicalMm((feet * 12 + inches) * MM_PER_IN)
+  }
+
+  const inchesOnly = trimmed.match(IN_ONLY_RE)
+  if (inchesOnly) {
+    const inches = Number(inchesOnly[1])
+    if (!Number.isFinite(inches)) return null
+    return canonicalMm(inches * MM_PER_IN)
+  }
+
+  return null
+}
