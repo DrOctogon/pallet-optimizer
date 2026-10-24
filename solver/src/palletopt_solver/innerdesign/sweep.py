@@ -393,7 +393,13 @@ def _design_cases_v3_with_inner(
                 pallet=cand.pallet_summary,
                 units_per_pallet=cand.units_per_pallet,
                 upper_bound_units=cand.upper_bound_units,
-                board_area_per_unit_m2=cand.board_area_per_unit_m2,
+                # §5.3: both area fields use the product-unit denominator,
+                # just like the corresponding weight fields. The case-stage
+                # value is per inner at this seam, so sum the per-product
+                # paperboard and corrugated areas from _joint_extra.
+                board_area_per_unit_m2=round(
+                    extra.paperboard_area_per_unit_m2 + extra.corrugated_area_per_unit_m2, 6
+                ),
                 board_weight_per_unit_g=extra.board_weight_per_unit_g,
                 best_tradeoff=flag,
                 warnings=warn,

@@ -233,6 +233,12 @@ def test_criterion1_fixed_then_search() -> None:
     assert inner.board_area_m2 == pytest.approx(0.356544)
     assert inner.board_weight_kg == pytest.approx(0.141191)
     assert inner.gross_weight_kg == pytest.approx(3.141191)
+    # §5.3: board area per product unit uses the same denominator as weight.
+    assert top.paperboard_area_per_unit_m2 == pytest.approx(0.059424, abs=1e-6)
+    assert top.corrugated_area_per_unit_m2 == pytest.approx(0.034359, abs=1e-6)
+    assert top.board_area_per_unit_m2 == pytest.approx(
+        top.paperboard_area_per_unit_m2 + top.corrugated_area_per_unit_m2, abs=1e-6
+    )
 
 
 # --- test_units_per_pallet_is_product_units (bug: was inners/pallet) -------
