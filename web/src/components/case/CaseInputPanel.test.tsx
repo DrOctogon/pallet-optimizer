@@ -255,3 +255,25 @@ describe('CaseInputPanel — Inner carton interplay with case sizing (task W3, s
     expect(screen.getByRole('tab', { name: 'My cases' })).not.toBeDisabled()
   })
 })
+
+describe('CaseInputPanel — Designed-inner-over-the-cap message (§9.1)', () => {
+  it('shows caseStore.fieldErrors["inner.sizing"] inline under "Inners per case", linked by aria-describedby', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(screen.getByLabelText('Use an inner carton'))
+    act(() => {
+      useCaseStore.getState().setFieldError('inner.sizing', 'This would check up to 40,000 inner and case combinations (limit 30,000); narrow the ranges.')
+    })
+
+    const input = screen.getByLabelText('Inners per case')
+    expect(input).toHaveAccessibleDescription(/40,000 inner and case combinations/)
+  })
+
+  it('does not show the cap message when fieldErrors["inner.sizing"] is unset', async () => {
+    const user = userEvent.setup()
+    renderPanel()
+    await user.click(screen.getByLabelText('Use an inner carton'))
+
+    expect(screen.queryByText(/inner and case combinations/)).not.toBeInTheDocument()
+  })
+})

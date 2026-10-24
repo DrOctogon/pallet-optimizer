@@ -173,7 +173,7 @@ describe('CaseNotices — search too large (422 on sizing)', () => {
 })
 
 describe('CaseNotices — Designed inner over the cap (§9.1, 422 on ["inner","sizing"])', () => {
-  it('shows the cap message from fieldErrors["inner.sizing"], linked by aria-describedby ids', () => {
+  it('shows the cap message from fieldErrors["inner.sizing"] in the no-fit notices', () => {
     useCaseStore.getState().setFieldError('inner.sizing', 'This would check up to 40,000 inner and case combinations (limit 30,000); narrow the ranges.')
     const result = makeCaseResultV3()
     renderNotices({ result, error: null, mode: 'search' })

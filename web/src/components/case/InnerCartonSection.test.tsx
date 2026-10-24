@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { InnerCartonSection } from './InnerCartonSection.tsx'
 import { useAppStore } from '../../state/store.ts'
@@ -7,6 +7,13 @@ import { useCaseStore } from '../../state/caseStore.ts'
 
 function renderSection() {
   return render(<InnerCartonSection />)
+}
+
+async function renderOn() {
+  const user = userEvent.setup()
+  renderSection()
+  await user.click(screen.getByLabelText('Use an inner carton'))
+  return user
 }
 
 beforeEach(() => {
@@ -42,13 +49,6 @@ describe('InnerCartonSection — the switch', () => {
 })
 
 describe('InnerCartonSection — once on', () => {
-  async function renderOn() {
-    const user = userEvent.setup()
-    renderSection()
-    await user.click(screen.getByLabelText('Use an inner carton'))
-    return user
-  }
-
   it('shows a Fixed/Designed tablist with two tabs and aria-selected', async () => {
     await renderOn()
     const tablist = screen.getByRole('tablist', { name: /inner sizing/i })
@@ -122,5 +122,22 @@ describe('InnerCartonSection — once on', () => {
     for (const input of [...screen.getAllByRole('textbox'), ...screen.getAllByRole('radio'), ...screen.getAllByRole('combobox')]) {
       expect(input).toHaveAccessibleName()
     }
+  })
+})
+
+describe('InnerCartonSection — Designed-inner-over-the-cap message (§9.1)', () => {
+  it('shows caseStore.fieldErrors["inner.sizing"] inline under "Units per inner", linked by aria-describedby', async () => {
+    await renderOn()
+    act(() => {
+      useCaseStore.getState().setFieldError('inner.sizing', 'This would check up to 40,000 inner and case combinations (limit 30,000); narrow the ranges.')
+    })
+
+    const input = screen.getByLabelText('Units per inner')
+    expect(input).toHaveAccessibleDescription(/40,000 inner and case combinations/)
+  })
+
+  it('does not show the cap message when fieldErrors["inner.sizing"] is unset', async () => {
+    await renderOn()
+    expect(screen.queryByText(/inner and case combinations/)).not.toBeInTheDocument()
   })
 })

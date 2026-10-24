@@ -155,9 +155,12 @@ export function CaseNotices({ result, error, mode, onSwitchToSearch, onSwitchToF
   // §9.1: "Designed inner over the cap (422 on ["inner","sizing"]): inline under the
   // units-per-inner and inners-per-case fields ... linked to each field with
   // aria-describedby." `fieldErrors["inner.sizing"]` already carries the exact backend
-  // message (useCaseDesign.ts strips the pydantic prefix). A single element id is referenced
-  // by both fields' `aria-describedby` — see this task's report for the follow-up wiring
-  // those two fields (owned by other tasks) still need on their own inputs.
+  // message (useCaseDesign.ts strips the pydantic prefix). `InnerCartonSection.tsx`'s
+  // "Units per inner" field and `CaseInputPanel.tsx`'s "Inners per case" field each render
+  // this same message inline under themselves (their own `id`s, their own
+  // `aria-describedby`), so the requirement is met at both inputs. This standalone notice
+  // stays as a fallback for layouts where neither input is mounted (e.g. Compare/Pallet
+  // views) so the error is never silently dropped.
   if (innerSizingCapError) {
     return (
       <div className="case-notice case-notice-warning" data-testid="notice-inner-sizing-cap">

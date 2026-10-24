@@ -128,7 +128,7 @@ describe('CandidateTable — inner columns, row rendering', () => {
 
 describe('CandidateTable — derived badge', () => {
   it('shows a Derived badge naming DERIVED_INNER_BLANK in its tooltip', () => {
-    const c = makeCandidateV3WithInner({ warnings: ['DERIVED_INNER_BLANK'] as never })
+    const c = makeCandidateV3WithInner({ warnings: ['DERIVED_INNER_BLANK'] })
     render(<CandidateTable result={makeCaseResultV3([c])} />)
 
     const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
@@ -137,12 +137,23 @@ describe('CandidateTable — derived badge', () => {
   })
 
   it('shows a Derived badge naming DERIVED_PAPERBOARD in its tooltip, distinct from DERIVED_INNER_BLANK', () => {
-    const c = makeCandidateV3WithInner({ warnings: ['DERIVED_PAPERBOARD'] as never })
+    const c = makeCandidateV3WithInner({ warnings: ['DERIVED_PAPERBOARD'] })
     render(<CandidateTable result={makeCaseResultV3([c])} />)
 
     const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
     const badge = within(row).getByText('Derived')
     expect(badge.getAttribute('title')).toMatch(/paperboard/i)
+  })
+
+  it('shows one Derived badge naming both warnings when a v3 candidate carries both (R8)', () => {
+    const c = makeCandidateV3WithInner({ warnings: ['DERIVED_INNER_BLANK', 'DERIVED_PAPERBOARD'] })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const row = screen.getByTestId(`candidate-row-${c.candidate_key}`)
+    const badges = within(row).getAllByText('Derived')
+    expect(badges).toHaveLength(1)
+    expect(badges[0]!.getAttribute('title')).toMatch(/blank/i)
+    expect(badges[0]!.getAttribute('title')).toMatch(/paperboard/i)
   })
 
   it('shows no Derived badge when neither derived warning is present', () => {

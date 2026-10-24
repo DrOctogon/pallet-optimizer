@@ -456,7 +456,16 @@ type SizingTab = 'search' | 'fixed' | 'library'
 function sizingErrorFor(error: ApiError | null | undefined): string | null {
   if (!error || error.status !== 422) return null
   const body = error.body as { detail?: Array<{ loc?: unknown[] }> } | null
-  const isSizing = body?.detail?.some((d) => Array.isArray(d.loc) && d.loc.includes('sizing')) ?? false
+  const isSizing =
+    body?.detail?.some((d) => {
+      if (!Array.isArray(d.loc) || !d.loc.includes('sizing')) return false
+      // Exclude the Designed-inner-over-the-cap detail (loc ends ["inner","sizing"]): that
+      // case is handled separately via `caseStore.fieldErrors["inner.sizing"]` below, so it
+      // isn't shown twice under the same field.
+      const loc = d.loc
+      const isInnerSizingCap = loc.length >= 2 && loc[loc.length - 1] === 'sizing' && loc[loc.length - 2] === 'inner'
+      return !isInnerSizingCap
+    }) ?? false
   return isSizing ? error.message : null
 }
 
@@ -467,6 +476,10 @@ function SearchSizingTab({ designError }: { designError: ApiError | null | undef
   const [text, setText] = useState(() => (sizing.kind === 'search' ? sizing.counts.join(', ') : ''))
   const [localError, setLocalError] = useState<string | null>(null)
   const lastCountsRef = useRef<number[] | null>(sizing.kind === 'search' ? sizing.counts : null)
+  // §9.1: the Designed-inner-over-the-cap 422 message, shown inline under this field too
+  // (its "Inners per case" label makes the connection explicit), linked by its own
+  // aria-describedby id, alongside whatever generic sizing error `sizingErrorFor` catches.
+  const capError = useCaseStore((s) => s.fieldErrors['inner.sizing'])
 
   useEffect(() => {
     if (sizing.kind !== 'search') return
@@ -492,6 +505,8 @@ function SearchSizingTab({ designError }: { designError: ApiError | null | undef
   const apiError = sizingErrorFor(designError)
   const message = localError ?? apiError
   const errorId = 'sizing-counts-error'
+  const capErrorId = 'sizing-counts-cap-error'
+  const describedBy = [message ? errorId : null, capError ? capErrorId : null].filter(Boolean).join(' ') || undefined
   // §9: "When on, the case Search count field is labelled 'Inners per case'."
   const label = inner ? 'Inners per case' : 'Counts'
 
@@ -503,12 +518,17 @@ function SearchSizingTab({ designError }: { designError: ApiError | null | undef
         type="text"
         value={text}
         aria-invalid={message ? true : undefined}
-        aria-describedby={message ? errorId : undefined}
+        aria-describedby={describedBy}
         onChange={handleChange}
       />
       {message && (
         <p id={errorId} role="alert">
           {message}
+        </p>
+      )}
+      {capError && (
+        <p id={capErrorId} role="alert">
+          {capError}
         </p>
       )}
     </div>

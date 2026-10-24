@@ -11,6 +11,15 @@ const innerStyleEnum = z.enum(['rte', 'ste', 'seal_end', 'auto_bottom'])
 const basisEnum = z.enum(['outside', 'inside'])
 const innerSourceEnum = z.enum(['fixed', 'designed'])
 
+/**
+ * R8 (controller ruling): the web v3 candidate warnings must accept exactly the Python
+ * `CandidateWarningV3` set (`innerdesign/models.py`) — v2's `warningEnum` (`HEAVY_CASE`,
+ * `DERIVED_BLANK`, `PALLET_NOT_PROVEN`) plus the two §5.3 derived warnings. Defined here
+ * (not in the frozen `caseSchema.ts`) and overridden onto `candidateV3Schema` below.
+ */
+const candidateWarningV3Enum = z.enum(['HEAVY_CASE', 'DERIVED_BLANK', 'PALLET_NOT_PROVEN', 'DERIVED_INNER_BLANK', 'DERIVED_PAPERBOARD'])
+export type CandidateWarningV3 = z.infer<typeof candidateWarningV3Enum>
+
 const uprightListSchema = z
   .array(uprightEnum)
   .min(1)
@@ -170,8 +179,15 @@ const innerResultSchema = z
  * `candidateSchema` (v2) extended with §5.4's inner block and per-unit paperboard/corrugated
  * split. `units_per_case` keeps its v2 meaning (products per case); `board_weight_per_unit_g`
  * is inherited unchanged from v2 (paperboard + corrugated per unit).
+ *
+ * Uses plain `.extend()`, not `.safeExtend()`: R8 requires widening the inherited `warnings`
+ * enum to admit `DERIVED_INNER_BLANK`/`DERIVED_PAPERBOARD`, and `SafeExtendShape` rejects that
+ * override at the type level (it requires the new field's output to be a *subtype* of the old
+ * one — correct for narrowing, but it also blocks this legitimate widening). `candidateSchema`
+ * carries no `superRefine` (unlike `caseDesignInputsSchema` above), so `.extend()`'s unrestricted
+ * key override is both type- and runtime-safe here; no cast needed.
  */
-export const candidateV3Schema = candidateSchema.safeExtend({
+export const candidateV3Schema = candidateSchema.extend({
   inner: innerResultSchema.nullable(),
   inners_per_case: z.number().int().gt(0),
   case_arrangement: caseArrangementV3Schema,
@@ -179,6 +195,7 @@ export const candidateV3Schema = candidateSchema.safeExtend({
   paperboard_weight_per_unit_g: z.number().gte(0),
   corrugated_area_per_unit_m2: z.number().gte(0),
   corrugated_weight_per_unit_g: z.number().gte(0),
+  warnings: z.array(candidateWarningV3Enum),
 })
 export type CandidateV3 = z.infer<typeof candidateV3Schema>
 

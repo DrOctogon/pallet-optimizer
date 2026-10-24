@@ -157,6 +157,9 @@ function InnerDesignedTab({ inner, patch }: { inner: InnerSpec; patch: (p: Parti
   const [text, setText] = useState(() => initialCounts.join(', '))
   const [localError, setLocalError] = useState<string | null>(null)
   const lastCountsRef = useRef<number[] | null>(isDesigned ? sizingRaw.units_per_inner : null)
+  // §9.1: the Designed-inner-over-the-cap 422 message, shown inline under this field too
+  // (not just in CaseNotices), linked by its own aria-describedby id.
+  const capError = useCaseStore((s) => s.fieldErrors['inner.sizing'])
 
   useEffect(() => {
     if (sizingRaw.kind !== 'designed') return
@@ -182,6 +185,8 @@ function InnerDesignedTab({ inner, patch }: { inner: InnerSpec; patch: (p: Parti
   if (!isDesigned) return null
 
   const errorId = 'inner-units-per-inner-error'
+  const capErrorId = 'inner-units-per-inner-cap-error'
+  const describedBy = [localError ? errorId : null, capError ? capErrorId : null].filter(Boolean).join(' ') || undefined
   return (
     <div className="field" data-testid="inner-sizing-designed">
       <label htmlFor="inner-units-per-inner">Units per inner</label>
@@ -190,12 +195,17 @@ function InnerDesignedTab({ inner, patch }: { inner: InnerSpec; patch: (p: Parti
         type="text"
         value={text}
         aria-invalid={localError ? true : undefined}
-        aria-describedby={localError ? errorId : undefined}
+        aria-describedby={describedBy}
         onChange={handleChange}
       />
       {localError && (
         <p id={errorId} role="alert">
           {localError}
+        </p>
+      )}
+      {capError && (
+        <p id={capErrorId} role="alert">
+          {capError}
         </p>
       )}
     </div>

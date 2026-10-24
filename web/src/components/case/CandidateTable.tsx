@@ -194,13 +194,10 @@ function columnsFor(hasInner: boolean): ColumnDef[] {
 
 type Badge = { label: string; title?: string; variant: 'success' | 'neutral' }
 
-/** The two §5.3 derived warnings aren't in `candidateV3Schema`'s inherited `warnings` enum
- * (a gap in the frozen W1 schema — flagged in this task's report); `warnings` is read as
- * `string[]` here so a real backend value isn't rejected by this component even though the
- * zod type doesn't yet admit it. */
+/** The two §5.3 derived warnings (R8: `candidateV3Schema.warnings` now admits them, so no
+ * cast is needed here). */
 function derivedBadgeFor(c: CandidateV3): Badge | null {
-  const warnings = c.warnings as string[]
-  const keys = (['DERIVED_INNER_BLANK', 'DERIVED_PAPERBOARD'] as const).filter((k) => warnings.includes(k))
+  const keys = (['DERIVED_INNER_BLANK', 'DERIVED_PAPERBOARD'] as const).filter((k) => c.warnings.includes(k))
   if (keys.length === 0) return null
   return { label: 'Derived', title: keys.map((k) => DERIVED_WARNING_TEXT[k]).join('; '), variant: 'neutral' }
 }
@@ -213,7 +210,7 @@ function badgesFor(c: CandidateV3): Badge[] {
       ? { label: 'Proven', variant: 'success' }
       : { label: 'Not proven', title: NOT_PROVEN_TOOLTIP, variant: 'neutral' },
   )
-  if ((c.warnings as string[]).includes('HEAVY_CASE')) badges.push({ label: 'Heavy', variant: 'neutral' })
+  if (c.warnings.includes('HEAVY_CASE')) badges.push({ label: 'Heavy', variant: 'neutral' })
   const derived = derivedBadgeFor(c)
   if (derived) badges.push(derived)
   return badges

@@ -239,6 +239,20 @@ describe('candidateV3Schema', () => {
     bad.pallet_case = { ...bad.pallet_case, length_mm: 20000.1 }
     expect(candidateV3Schema.safeParse(bad).success).toBe(false)
   })
+
+  // R8 (controller ruling): the v3 candidate warnings enum must accept exactly the Python
+  // CandidateWarningV3 set — HEAVY_CASE, DERIVED_BLANK, PALLET_NOT_PROVEN (inherited from v2),
+  // plus DERIVED_INNER_BLANK and DERIVED_PAPERBOARD (§5.3, new in v3).
+  it('parses a candidate carrying both DERIVED_INNER_BLANK and DERIVED_PAPERBOARD (R8)', () => {
+    const c = { ...v3CandidateWithInner(null), warnings: ['DERIVED_INNER_BLANK', 'DERIVED_PAPERBOARD'] }
+    const result = candidateV3Schema.safeParse(c)
+    expect(result.success).toBe(true)
+  })
+
+  it('still rejects a warning outside the CandidateWarningV3 set', () => {
+    const c = { ...v3CandidateWithInner(null), warnings: ['NOT_A_REAL_WARNING'] }
+    expect(candidateV3Schema.safeParse(c).success).toBe(false)
+  })
 })
 
 describe('caseDesignResultV3Schema', () => {
