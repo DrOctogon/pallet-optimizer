@@ -19,26 +19,13 @@ from palletopt_solver.vehicle import (
 
 from . import db
 from .models import CustomVehicle, VehiclesResponse
+from .routes_casedesign import _replace_degraded_pool
 
 router = APIRouter(prefix="/api", tags=["vehicles"])
 
 
 def _db_path(request: Request):
     return request.app.state.db_path
-
-
-def _replace_degraded_pool(app) -> None:
-    """§5.2 "crashed worker", same handling as `routes_casedesign.py`'s
-    helper of the same name: once a request's result comes back with
-    `meta.pool_degraded`, swap in a fresh pool for later requests.
-    Imports `main` lazily to avoid a `main` <-> `routes_vehicles` cycle.
-    """
-    from . import main as _main
-
-    old_executor = app.state.case_executor
-    app.state.case_executor = _main._build_case_executor()
-    if old_executor is not None:
-        old_executor.shutdown(wait=False, cancel_futures=True)
 
 
 @router.post("/vehicle-load", response_model=VehicleLoadResult)
