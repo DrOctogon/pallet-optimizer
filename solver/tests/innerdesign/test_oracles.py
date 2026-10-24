@@ -33,6 +33,25 @@ Sabotage evidence for each of the four is recorded in
 `task-I4-report.md` (edit the helper's formula, run, see the fixture
 test fail, revert, run again, see it pass -- never via git
 stash/reset, per global-constraints.md).
+
+Per R9 (global-constraints.md), the two orientation-composition tests
+use `_small_pallet_fixture` (a distinct-dims 60x40x30mm product on a
+small custom 400x300mm pallet, 300mm max load height) instead of a
+30x20x10mm product on the full GMA pallet, so every `design_cases_v3`
+call here stays well under R9's 2s serial budget.
+
+Fix round 1 (I4): the first small-pallet fixture (600x400mm pallet,
+400mm load height) kept the *average* Hypothesis call fast (33s/50
+examples) but individual calls with every upright set wide open (the
+combination the brief's bruteforce test exists to exercise) still took
+2.7-4.2s -- `exact_phase`'s CP-SAT model scales with cases-per-pallet,
+and a loose 600x400 pallet around a tiny 60x40x30mm case produces a
+few hundred cases per pallet. Shrinking the pallet to 400x300mm/300mm
+load height (still >= the R9-suggested minimum, still holding a whole
+number of cases at every orientation) cuts the worst single call to
+~0.3-0.7s (measured over all 27 upright-set-size combinations) while
+still reaching every one of the 9 `(inner upright, case upright)`
+pairs on the widened [2, 4] sweep used by the equality test below.
 """
 
 from __future__ import annotations
@@ -309,6 +328,41 @@ def _base_fixed() -> dict:
     return _set(data, "inner.allowed_upright", ["H", "W", "L"])
 
 
+def _small_pallet_fixture(data: dict, product_dims_mm: tuple[float, float, float]) -> dict:
+    """R9 (slow oracle fixtures, global-constraints.md): swap in a product
+    with distinct dims >= 30mm per side and a small custom pallet (400 x
+    300mm, 300mm max load height) in place of the full GMA pallet, so a
+    single `design_cases_v3` call stays well under R9's 2s serial budget
+    (measured: worst of 27 upright-set-size combinations ~0.31s for the
+    single-shape Hypothesis fixture, ~0.4-0.7s for the wider [2, 4]
+    multi-shape sweep below, vs. 2.7-4.2s on an earlier, looser 600x400mm
+    pallet and 2-280s+ on the original 30x20x10mm product / full GMA
+    pallet -- see task-I4-report.md's "Fix round 1" note and task-I5-report.md's
+    performance finding). Orientation coverage is unaffected: all three
+    product dimensions stay distinct so composed orientation still
+    matters, and the 400x300mm pallet still realizes every one of the 9
+    `(inner upright, case upright)` pairs on the widened sweep.
+    """
+    length_mm, width_mm, height_mm = product_dims_mm
+    data = copy.deepcopy(data)
+    data["product"] = {
+        "length_mm": length_mm,
+        "width_mm": width_mm,
+        "height_mm": height_mm,
+        "weight_kg": 0.01,
+        "allowed_upright": data["product"]["allowed_upright"],
+    }
+    data["pallet"] = {
+        "name": "Custom 400x300",
+        "length_mm": 400.0,
+        "width_mm": 300.0,
+        "height_mm": 150.0,
+        "weight_kg": 20.0,
+    }
+    data = _set(data, "constraints.max_load_height_mm", 300.0)
+    return data
+
+
 def _library_case(case_id: str, length_mm: float, width_mm: float, height_mm: float) -> dict:
     """A Fixed-basis RSC library case sized to hold a whole number of
     the criterion-1 Fixed inner's outside box (301.914x101.914x201.914mm)."""
@@ -501,17 +555,15 @@ def test_criterion3_two_level_rebuild():
 def test_orientation_composition_bruteforce(product_allowed, inner_allowed, case_allowed):
     """Spec §4.3: the set of `(inner upright, case upright)` pairs a real
     sweep uses is a subset of the 6x6x6 brute-force oracle's allowed set,
-    for a 30x20x10mm product and random non-empty allowed-upright sets."""
+    for a 60x40x30mm product (distinct dims so orientation matters) on a
+    small custom 400x300mm pallet (R9, global-constraints.md -- keeps
+    every `design_cases_v3` call well under 2s serial; see
+    `_small_pallet_fixture`'s docstring for the measured timings) and
+    random non-empty allowed-upright sets."""
     from palletopt_solver.innerdesign import design_cases_v3  # noqa: PLC0415 (awaits I5)
 
-    data = _base_designed()
-    data["product"] = {
-        "length_mm": 30.0,
-        "width_mm": 20.0,
-        "height_mm": 10.0,
-        "weight_kg": 0.01,
-        "allowed_upright": sorted(product_allowed, key=_UPRIGHTS.index),
-    }
+    data = _small_pallet_fixture(_base_designed(), (60.0, 40.0, 30.0))
+    data["product"]["allowed_upright"] = sorted(product_allowed, key=_UPRIGHTS.index)
     data = _set(data, "inner.allowed_upright", sorted(inner_allowed, key=_UPRIGHTS.index))
     data = _set(data, "case.allowed_upright", sorted(case_allowed, key=_UPRIGHTS.index))
     data = _set(data, "inner.sizing", {"kind": "designed", "units_per_inner": [2]})
@@ -534,21 +586,19 @@ def test_orientation_composition_bruteforce_equals_on_small_sweep():
     """Spec §4.3, equality case: with every upright allowed everywhere
     (product, inner, case), the brute-force oracle allows all 9
     `(inner upright, case upright)` pairs; a sweep wide enough to realize
-    every orientation should use every one of them."""
+    every orientation should use every one of them. Same R9 small-pallet
+    fixture as the Hypothesis test above (60x40x30mm product, 400x300mm
+    custom pallet); `units_per_inner`/case-count ranges `[2, 4]` measured
+    to actually realize all 9 pairs in ~0.4s on this pallet (see
+    `_small_pallet_fixture`'s docstring)."""
     from palletopt_solver.innerdesign import design_cases_v3  # noqa: PLC0415 (awaits I5)
 
-    data = _base_designed()
-    data["product"] = {
-        "length_mm": 30.0,
-        "width_mm": 20.0,
-        "height_mm": 10.0,
-        "weight_kg": 0.01,
-        "allowed_upright": ["H", "W", "L"],
-    }
+    data = _small_pallet_fixture(_base_designed(), (60.0, 40.0, 30.0))
+    data["product"]["allowed_upright"] = ["H", "W", "L"]
     data = _set(data, "inner.allowed_upright", ["H", "W", "L"])
     data = _set(data, "case.allowed_upright", ["H", "W", "L"])
-    data = _set(data, "inner.sizing", {"kind": "designed", "units_per_inner": [2, 3]})
-    data = _set(data, "sizing", {"kind": "search", "counts": [2, 3]})
+    data = _set(data, "inner.sizing", {"kind": "designed", "units_per_inner": [2, 4]})
+    data = _set(data, "sizing", {"kind": "search", "counts": [2, 4]})
     inputs = CaseDesignInputsV3.model_validate(data)
 
     result = design_cases_v3(inputs)
