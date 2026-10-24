@@ -247,14 +247,26 @@ def fixed_inner(inputs: CaseDesignInputsV3) -> InnerShape | None:
         count = nxyz[0] * nxyz[1] * nxyz[2]
         if count < units:
             continue
+        # R3: only consider orientations whose effective inner uprights
+        # (computed on the box-fixed orientation, since `box_inside` --
+        # unlike the per-orientation tight pack -- doesn't vary with
+        # `orientation`, so the fix_axes swap decision doesn't either)
+        # are non-empty; the max grid count wins only among those.
+        _, fixed_orientation_candidate, _ = fix_axes(nxyz, orientation, box_inside)
+        if not effective_inner_uprights(
+            fixed_orientation_candidate, product.allowed_upright, inner.allowed_upright
+        ):
+            continue
         if best is None or count > best[0]:
             best = (count, orientation, nxyz, p_um)
     if best is None:
         return None
 
     _, orientation, nxyz, p_um = best
-    inside = inside_for(nxyz, p_um, clearance_um, _NO_DIVIDER_UM)
-    fixed_nxyz, fixed_orientation, fixed_inside = fix_axes(nxyz, orientation, inside)
+    # R2: the Fixed inner keeps the user's entered box (`box_inside`); the
+    # product grid only decided orientation/grid/fit above, it never
+    # re-derives the inner's dims from a tight pack.
+    fixed_nxyz, fixed_orientation, fixed_inside = fix_axes(nxyz, orientation, box_inside)
 
     unit_mg = qw(product.weight_kg)
     key_params = _key_params(inner)

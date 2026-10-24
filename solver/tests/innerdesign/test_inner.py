@@ -183,6 +183,112 @@ def test_fixed_inner_product_too_big_returns_none():
     assert fixed_inner(inputs) is None
 
 
+def test_fixed_inner_keeps_entered_box_with_slack():
+    """R2 repro (fix round 1): a Fixed inside box with slack beyond the
+    tight pack for its chosen grid keeps the user's entered box in
+    `derived.inside`/`outside`, not the product grid's tight-packed
+    dims. 350x150x250mm holds 6 of 100x50x200mm @ 1mm clearance with
+    room to spare (the tight pack is 301x101x201mm)."""
+    inputs = _inputs(
+        inner={
+            "sizing": {
+                "kind": "fixed",
+                "basis": "inside",
+                "dims_mm": {"length": 350, "width": 150, "height": 250},
+                "units": 6,
+            }
+        }
+    )
+    shape = fixed_inner(inputs)
+    assert shape is not None
+    assert shape.units == 6
+    # Grid is the max count >= units; length(350) >= width(150) already,
+    # so fix_axes is a no-op here.
+    assert shape.grid == (3, 2, 1)
+    assert shape.derived.inside == (350000, 150000, 250000)
+    t2 = 2 * CALIPER_UM
+    assert shape.derived.outside == (350000 + t2, 150000 + t2, 250000 + t2)
+
+
+def test_fixed_inner_outside_basis_keeps_entered_box_with_slack():
+    """Same R2 repro via an outside basis: outside = inside + 2t for the
+    same slack box, so `box_inside` resolves to the same entered-box
+    dims and the fix must keep them (not the tight pack)."""
+    inputs = _inputs(
+        inner={
+            "sizing": {
+                "kind": "fixed",
+                "basis": "outside",
+                "dims_mm": {"length": 350.914, "width": 150.914, "height": 250.914},
+                "units": 6,
+            }
+        }
+    )
+    shape = fixed_inner(inputs)
+    assert shape is not None
+    assert shape.units == 6
+    assert shape.grid == (3, 2, 1)
+    assert shape.derived.inside == (350000, 150000, 250000)
+    t2 = 2 * CALIPER_UM
+    assert shape.derived.outside == (350000 + t2, 150000 + t2, 250000 + t2)
+
+
+# --- fixed_inner: Review Focus 2 (R3, empty effective-upright filter) ------
+
+
+def test_fixed_inner_returns_none_when_every_qualifying_orientation_has_no_upright():
+    """R3 repro: product allowed [H, L], inner allowed [W], box inside
+    2000x100x410mm, units 36. The only two orientations reaching grid
+    count >= 36 (('L','W','H') count 38, ('H','W','L') count 36) both
+    have an empty effective inner-upright set for this allowed
+    combination, so `fixed_inner` must return `None`
+    (`INNER_DOES_NOT_FIT`), not a shape with `allowed_upright == ()`."""
+    inputs = _inputs(
+        product={"allowed_upright": ["H", "L"]},
+        inner={
+            "allowed_upright": ["W"],
+            "sizing": {
+                "kind": "fixed",
+                "basis": "inside",
+                "dims_mm": {"length": 2000, "width": 100, "height": 410},
+                "units": 36,
+            },
+        },
+    )
+    assert fixed_inner(inputs) is None
+
+
+def test_fixed_inner_picks_smaller_count_orientation_with_allowed_upright():
+    """R3: among orientations reaching grid count >= units, the one with
+    the largest *raw* count can have an empty effective upright set and
+    must be skipped in favor of a smaller-count orientation that does
+    have one. Box inside 300x150x350mm, product 100x50x200mm allowed
+    [H, L], inner allowed [W], units 5:
+    - ('H','W','L') count 6 (the largest) -> effective upright () -> skipped.
+    - ('L','W','H') count 4 -> below units -> skipped.
+    - ('W','L','H') count 5 -> effective upright ('W',) -> the only
+      qualifying orientation, so it is chosen despite the lower count.
+    """
+    inputs = _inputs(
+        product={"allowed_upright": ["H", "L"]},
+        inner={
+            "allowed_upright": ["W"],
+            "sizing": {
+                "kind": "fixed",
+                "basis": "inside",
+                "dims_mm": {"length": 300, "width": 150, "height": 350},
+                "units": 5,
+            },
+        },
+    )
+    shape = fixed_inner(inputs)
+    assert shape is not None
+    assert shape.units == 5
+    assert shape.grid == (5, 1, 1)
+    assert shape.product_axes == ("W", "L", "H")
+    assert shape.allowed_upright == ("W",)
+
+
 # --- enumerate_designed: Review Focus 2 (cube product/inner dedup) ---------
 
 
