@@ -163,6 +163,22 @@ def test_height_door_too_low():
     assert lr.layout_key is None
 
 
+def test_meta_distinct_footprints_excludes_too_tall_unique_footprint():
+    # R6: a TOO_TALL load never reaches the floor solve, so its footprint
+    # -- even though it is unique and not shared with any surviving load --
+    # must not count toward `meta.distinct_footprints`.
+    too_tall = _load(key="too-tall", length=2000.0, width=1800.0, height=2800.0)
+    normal = _load(key="normal", length=GMA[0], width=GMA[1], height=1500.0)
+    inputs = _inputs(_preset("us-53-van"), [too_tall, normal])
+
+    result = load_vehicle(inputs)
+
+    by_key = {lr.key: lr for lr in result.loads}
+    assert by_key["too-tall"].reason == "TOO_TALL"
+    assert by_key["normal"].count > 0
+    assert result.meta.distinct_footprints == 1
+
+
 def test_door_too_narrow():
     load = _load(length=2400.0, width=2450.0)
     inputs = _inputs(_preset("iso-40"), [load])

@@ -19,6 +19,19 @@ MAX_LOADS = 200
 MAX_FOOTPRINTS = 50
 
 
+def passes_height(load: "UnitLoad", vehicle: "Vehicle") -> bool:
+    """True when `load` passes both of spec §6.4 step 1's height checks:
+    not TOO_TALL (`height <= vehicle.inside_mm.height`) and not
+    DOOR_TOO_LOW (`height <= vehicle.door_mm.height`). Shared by
+    `distinct_footprints` (controller ruling R6) and `load_vehicle`'s
+    per-load height gate (`vehicle/load.py`) so "which loads need a
+    floor solve" has exactly one definition, reused rather than
+    duplicated, for both the §6.5 cap and `meta.distinct_footprints`.
+    """
+    height_um = q(load.height_mm)
+    return height_um <= q(vehicle.inside_mm.height) and height_um <= q(vehicle.door_mm.height)
+
+
 def door_orientations(load: "UnitLoad", vehicle: "Vehicle", allow_rotation: bool) -> tuple[str, ...]:
     """Subset of `("length_across", "width_across")` the load can enter
     the door in (spec §6.4 step 2): "length across" (the footprint length
@@ -63,12 +76,20 @@ def footprint_key(load: "UnitLoad", vehicle: "Vehicle", gap_mm: float, allow_rot
 
 
 def distinct_footprints(inputs) -> int:
-    """Count of distinct §6.2 footprint keys across `inputs.loads` (spec
-    §6.5's cap), computed in the `VehicleLoadInputs` validator. Door
-    filtering only needs `vehicle` and each load's dims, so this is cheap,
-    closed-form, and runs before any solving."""
+    """Count of distinct §6.2 footprint keys among `inputs.loads` that
+    actually need a floor solve (spec §6.5's cap; controller ruling R6):
+    loads failing either height check (TOO_TALL, DOOR_TOO_LOW) or the
+    door-width check are excluded, since none of those ever reach a
+    floor solve. Computed in the `VehicleLoadInputs` validator and reused
+    verbatim by `load_vehicle` for `meta.distinct_footprints` (one
+    definition, not two) -- height and door filtering only need
+    `vehicle` and each load's dims, so this is cheap, closed-form, and
+    runs before any solving.
+    """
     keys = {
-        footprint_key(load, inputs.vehicle, inputs.gap_mm, inputs.allow_rotation) for load in inputs.loads
+        footprint_key(load, inputs.vehicle, inputs.gap_mm, inputs.allow_rotation)
+        for load in inputs.loads
+        if passes_height(load, inputs.vehicle)
     }
     keys.discard(None)
     return len(keys)

@@ -249,6 +249,39 @@ def test_51_loads_sharing_2_footprints_passes():
     VehicleLoadInputs.model_validate(data)  # must not raise
 
 
+def test_50_solvable_plus_1_too_tall_distinct_footprint_passes():
+    # R6: the too-tall load's footprint doesn't need a floor solve, so
+    # it doesn't count toward the 50-footprint cap even though, taken on
+    # its own dims, its footprint is unique among all 51 loads.
+    data = ok_inputs()
+    loads = [
+        ok_load(key=f"load-{i}", length=1000.0 + i, width=900.0, height=1200.0, weight=100.0, units=1)
+        for i in range(50)
+    ]
+    loads.append(
+        ok_load(
+            key="too-tall", length=5000.0, width=2000.0, height=2700.0, weight=100.0, units=1
+        )  # ok_vehicle()'s inside height is 2600: TOO_TALL, and a unique footprint
+    )
+    data["loads"] = loads
+    VehicleLoadInputs.model_validate(data)  # must not raise: only 50 footprints are counted
+
+
+def test_51_solvable_distinct_footprints_still_rejected():
+    # Contrast with the test above: when all 51 distinct footprints
+    # actually need a floor solve (none fails height or the door), the
+    # cap still rejects the request.
+    data = ok_inputs()
+    data["loads"] = [
+        ok_load(key=f"load-{i}", length=1000.0 + i, width=900.0, height=1200.0, weight=100.0, units=1)
+        for i in range(51)
+    ]
+    with pytest.raises(ValidationError) as exc_info:
+        VehicleLoadInputs.model_validate(data)
+    assert ("loads",) in _locs(exc_info.value)
+    assert any("51" in msg for msg in _messages(exc_info.value))
+
+
 def test_unit_load_key_over_120_chars_rejected():
     bad = _set_path(ok_inputs(), "loads.0.key", "x" * 121)
     with pytest.raises(ValidationError) as exc_info:

@@ -30,7 +30,7 @@ from palletopt_solver import (
 )
 from palletopt_solver.pipeline import solve
 from palletopt_solver.units import qw_floor
-from palletopt_solver.vehicle.limits import door_orientations, footprint_key
+from palletopt_solver.vehicle.limits import distinct_footprints, door_orientations, footprint_key
 from palletopt_solver.vehicle.models import (
     Layout,
     LoadResult,
@@ -254,7 +254,12 @@ def load_vehicle(inputs: VehicleLoadInputs, *, executor: Executor | None = None)
     pool_degraded = getattr(floor_results, "pool_degraded", False)
     timings_ms = {"total": round((time.perf_counter() - t0) * 1000, 3)}
     meta = VehicleLoadMeta(
-        distinct_footprints=len(groups), pool_degraded=pool_degraded, timings_ms=timings_ms
+        # R6: the same definition as the §6.5 cap (vehicle.limits.distinct_footprints),
+        # not `len(groups)` -- a height-failing load's footprint must not count here
+        # either, even when it isn't shared with any surviving load's footprint.
+        distinct_footprints=distinct_footprints(inputs),
+        pool_degraded=pool_degraded,
+        timings_ms=timings_ms,
     )
     return VehicleLoadResult(
         schema_version=1, solver_version=SOLVER_VERSION, loads=results, layouts=layouts, meta=meta
