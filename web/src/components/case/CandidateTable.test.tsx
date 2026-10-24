@@ -80,24 +80,47 @@ describe('CandidateTable — column order', () => {
     expect(headers.includes('Inner arrangement')).toBe(false)
     expect(headers.includes('Inner size')).toBe(false)
     expect(headers.includes('Paperboard/unit')).toBe(false)
+    expect(headers.includes('Total board/unit')).toBe(false)
+  })
+
+  it('places total board/unit after the other inner columns when a candidate has an inner', () => {
+    const c = makeCandidateV3WithInner()
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+
+    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    const idx = (label: string) => headers.findIndex((h) => h === label)
+    expect(idx('Total board/unit')).toBeGreaterThan(-1)
+    expect(idx('Paperboard/unit')).toBeLessThan(idx('Total board/unit'))
   })
 })
 
 describe('CandidateTable — renamed board columns', () => {
-  it('renames Board/unit to Case board/unit, keeping its (corrugated-only) meaning', () => {
-    const c = makeCandidateV3()
-    render(<CandidateTable result={makeCaseResultV3([c])} />)
+  it('renames Board/unit to Case board/unit, keeping its (corrugated-only) meaning regardless of an inner', () => {
+    const noInner = makeCandidateV3()
+    const { unmount } = render(<CandidateTable result={makeCaseResultV3([noInner])} />)
+    let headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    expect(headers.includes('Board/unit')).toBe(false)
+    expect(headers.includes('Case board/unit')).toBe(true)
+    unmount()
 
-    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    const withInner = makeCandidateV3WithInner()
+    render(<CandidateTable result={makeCaseResultV3([withInner])} />)
+    headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
     expect(headers.includes('Board/unit')).toBe(false)
     expect(headers.includes('Case board/unit')).toBe(true)
   })
 
-  it('renames Board weight/unit to Total board/unit', () => {
-    const c = makeCandidateV3()
-    render(<CandidateTable result={makeCaseResultV3([c])} />)
+  it('shows Total board/unit (renamed from Board weight/unit) only as an inner-only extra column, not for no-inner candidates', () => {
+    const noInner = makeCandidateV3()
+    const { unmount } = render(<CandidateTable result={makeCaseResultV3([noInner])} />)
+    let headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    expect(headers.includes('Board weight/unit')).toBe(false)
+    expect(headers.includes('Total board/unit')).toBe(false)
+    unmount()
 
-    const headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
+    const withInner = makeCandidateV3WithInner()
+    render(<CandidateTable result={makeCaseResultV3([withInner])} />)
+    headers = screen.getAllByRole('columnheader').map((th) => th.textContent)
     expect(headers.includes('Board weight/unit')).toBe(false)
     expect(headers.includes('Total board/unit')).toBe(true)
   })

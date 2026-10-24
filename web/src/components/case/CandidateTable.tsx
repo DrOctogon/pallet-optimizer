@@ -119,10 +119,13 @@ const UNITS_CASE_COLUMN: ColumnDef = {
 }
 
 /** §9: "with an inner, show units/inner, inner arrangement (`3×2×1`), inner size,
- * paperboard/unit" — only rendered when at least one visible candidate has an inner
- * (`columnsFor`); a candidate with no inner (shouldn't occur alongside one that does, since
- * a single request's `inner` is either present for every candidate or absent for all) shows
- * "—" defensively. */
+ * paperboard/unit, total board/unit" — only rendered when at least one visible candidate has
+ * an inner (`columnsFor`); a candidate with no inner (shouldn't occur alongside one that does,
+ * since a single request's `inner` is either present for every candidate or absent for all)
+ * shows "—" defensively. Controller ruling: "total board/unit" is its own inner-only extra
+ * column (`board_weight_per_unit_g`, the paperboard + corrugated total) alongside the other
+ * inner columns — it is not the same column as the always-present, corrugated-only renamed
+ * "Case board/unit" in `REST_COLUMNS`. */
 const INNER_COLUMNS: ColumnDef[] = [
   {
     key: 'units_per_inner',
@@ -148,14 +151,20 @@ const INNER_COLUMNS: ColumnDef[] = [
     sortValue: (c) => c.paperboard_weight_per_unit_g,
     render: (c, u) => formatBoardWeightPerUnit(c.paperboard_weight_per_unit_g, u),
   },
+  {
+    key: 'board_weight_per_unit',
+    label: 'Total board/unit',
+    sortValue: (c) => c.board_weight_per_unit_g,
+    render: (c, u) => formatBoardWeightPerUnit(c.board_weight_per_unit_g, u),
+  },
 ]
 
 /** Always-present columns other than Rank/Units-per-pallet/Units-per-case (§9: those three
  * come first, in that order, then the inner columns when present, per the brief). "Board/unit"
- * and "Board weight/unit" are renamed "Case board/unit" and "Total board/unit" (§9) — same
- * fields, same formulas, label only; `board_area_per_unit_m2`/`board_weight_per_unit_g` are
- * inherited unchanged from v2 (§5.4), and the weight field already *is* the paperboard +
- * corrugated total once an inner is present. */
+ * is renamed "Case board/unit" (§9) — same field, same formula, label only; `board_area_per_unit_m2`
+ * is inherited unchanged from v2 (§5.4) and keeps its original corrugated-only meaning whether
+ * or not the candidate has an inner. "Total board/unit" (the paperboard + corrugated weight
+ * total) is a separate, inner-only column in `INNER_COLUMNS`, not this one. */
 const REST_COLUMNS: ColumnDef[] = [
   {
     key: 'arrangement',
@@ -176,12 +185,6 @@ const REST_COLUMNS: ColumnDef[] = [
     label: 'Case board/unit',
     sortValue: (c) => c.board_area_per_unit_m2,
     render: (c, u) => formatBoardAreaPerUnit(c.board_area_per_unit_m2, u),
-  },
-  {
-    key: 'board_weight_per_unit',
-    label: 'Total board/unit',
-    sortValue: (c) => c.board_weight_per_unit_g,
-    render: (c, u) => formatBoardWeightPerUnit(c.board_weight_per_unit_g, u),
   },
   { key: 'gross', label: 'Gross', sortValue: (c) => c.gross_weight_kg, render: (c, u) => formatWeight(c.gross_weight_kg, u) },
 ]

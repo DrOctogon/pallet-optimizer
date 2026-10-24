@@ -476,9 +476,10 @@ function SearchSizingTab({ designError }: { designError: ApiError | null | undef
   const [text, setText] = useState(() => (sizing.kind === 'search' ? sizing.counts.join(', ') : ''))
   const [localError, setLocalError] = useState<string | null>(null)
   const lastCountsRef = useRef<number[] | null>(sizing.kind === 'search' ? sizing.counts : null)
-  // §9.1: the Designed-inner-over-the-cap 422 message, shown inline under this field too
-  // (its "Inners per case" label makes the connection explicit), linked by its own
+  // §9.1: the Designed-inner-over-the-cap 422 message, shown inline under this field (its
+  // "Inners per case" label makes the connection explicit), linked by its own
   // aria-describedby id, alongside whatever generic sizing error `sizingErrorFor` catches.
+  // `CaseNotices` no longer duplicates this as a centre banner.
   const capError = useCaseStore((s) => s.fieldErrors['inner.sizing'])
 
   useEffect(() => {

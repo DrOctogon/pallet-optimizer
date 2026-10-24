@@ -173,21 +173,13 @@ describe('CaseNotices — search too large (422 on sizing)', () => {
 })
 
 describe('CaseNotices — Designed inner over the cap (§9.1, 422 on ["inner","sizing"])', () => {
-  it('shows the cap message from fieldErrors["inner.sizing"] in the no-fit notices', () => {
+  it('renders no standalone cap notice — the two real fields own that message, not CaseNotices', () => {
     useCaseStore.getState().setFieldError('inner.sizing', 'This would check up to 40,000 inner and case combinations (limit 30,000); narrow the ranges.')
     const result = makeCaseResultV3()
-    renderNotices({ result, error: null, mode: 'search' })
-
-    const alerts = screen.getAllByText(/This would check up to 40,000 inner and case combinations/)
-    expect(alerts.length).toBeGreaterThan(0)
-    expect(screen.getByTestId('notice-inner-sizing-cap')).toBeInTheDocument()
-  })
-
-  it('renders nothing for this state once fieldErrors["inner.sizing"] clears', () => {
-    const result = makeCaseResultV3()
-    renderNotices({ result, error: null, mode: 'search' })
+    const { container } = renderNotices({ result, error: null, mode: 'search' })
 
     expect(screen.queryByTestId('notice-inner-sizing-cap')).not.toBeInTheDocument()
+    expect(container).toBeEmptyDOMElement()
   })
 })
 

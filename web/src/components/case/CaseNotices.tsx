@@ -131,10 +131,13 @@ type CaseNoticesProps = {
 /**
  * The §9.1 empty/no-fit/too-large states for the Case Designer results area (W5): Fixed
  * inner's `INNER_DOES_NOT_FIT`, Fixed case's `PRODUCT_DOES_NOT_FIT`, "nothing ranked"
- * (search/library, including a Designed inner), the Designed-inner-over-the-cap 422 on
- * `["inner","sizing"]`, the 422-on-`sizing` search-too-large message, and My cases' empty
- * library. Renders nothing once candidates exist (and no cap error is pending). `CandidateTable`
- * carries the table itself; this is only the replacement/supplementary message shown around it.
+ * (search/library, including a Designed inner), the 422-on-`sizing` search-too-large message,
+ * and My cases' empty library. The Designed-inner-over-the-cap 422 on `["inner","sizing"]` is
+ * owned by the two real count fields themselves (`CaseInputPanel`'s "Inners per case" and
+ * `InnerCartonSection`'s "Units per inner", each with its own inline message and
+ * `aria-describedby`), not by this component — there is no third, centre-panel copy of that
+ * message here. Renders nothing once candidates exist. `CandidateTable` carries the table
+ * itself; this is only the replacement/supplementary message shown around it.
  */
 export function CaseNotices({ result, error, mode, onSwitchToSearch, onSwitchToFixed, onOpenLimits, onDesignInner }: CaseNoticesProps) {
   const { data: savedCases } = useSavedCases()
@@ -142,31 +145,11 @@ export function CaseNotices({ result, error, mode, onSwitchToSearch, onSwitchToF
   const sizing = useCaseStore((s) => s.inputs.sizing)
   const caseSpec = useCaseStore((s) => s.inputs.case)
   const inner = useCaseStore((s) => s.inputs.inner)
-  const innerSizingCapError = useCaseStore((s) => s.fieldErrors['inner.sizing'])
 
   if (isSizingTooLargeError(error)) {
     return (
       <div className="case-notice case-notice-warning" data-testid="notice-search-too-large">
         <p>This search would check over 20,000 case shapes; narrow the counts.</p>
-      </div>
-    )
-  }
-
-  // §9.1: "Designed inner over the cap (422 on ["inner","sizing"]): inline under the
-  // units-per-inner and inners-per-case fields ... linked to each field with
-  // aria-describedby." `fieldErrors["inner.sizing"]` already carries the exact backend
-  // message (useCaseDesign.ts strips the pydantic prefix). `InnerCartonSection.tsx`'s
-  // "Units per inner" field and `CaseInputPanel.tsx`'s "Inners per case" field each render
-  // this same message inline under themselves (their own `id`s, their own
-  // `aria-describedby`), so the requirement is met at both inputs. This standalone notice
-  // stays as a fallback for layouts where neither input is mounted (e.g. Compare/Pallet
-  // views) so the error is never silently dropped.
-  if (innerSizingCapError) {
-    return (
-      <div className="case-notice case-notice-warning" data-testid="notice-inner-sizing-cap">
-        <p id="inner-sizing-cap" role="alert">
-          {innerSizingCapError}
-        </p>
       </div>
     )
   }

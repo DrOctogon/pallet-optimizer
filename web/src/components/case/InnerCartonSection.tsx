@@ -157,8 +157,8 @@ function InnerDesignedTab({ inner, patch }: { inner: InnerSpec; patch: (p: Parti
   const [text, setText] = useState(() => initialCounts.join(', '))
   const [localError, setLocalError] = useState<string | null>(null)
   const lastCountsRef = useRef<number[] | null>(isDesigned ? sizingRaw.units_per_inner : null)
-  // §9.1: the Designed-inner-over-the-cap 422 message, shown inline under this field too
-  // (not just in CaseNotices), linked by its own aria-describedby id.
+  // §9.1: the Designed-inner-over-the-cap 422 message, shown inline under this field, linked
+  // by its own aria-describedby id (CaseNotices no longer duplicates this as a centre banner).
   const capError = useCaseStore((s) => s.fieldErrors['inner.sizing'])
 
   useEffect(() => {
