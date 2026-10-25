@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { VehicleSettings } from './vehicleSchema.ts'
 import { boardSchema, casePresetSchema } from './caseSchema.ts'
 import type { Board, CaseDesignInputs, CasePreset } from './caseSchema.ts'
 import { caseDesignResultV3Schema } from './caseSchemaV3.ts'
@@ -55,6 +56,7 @@ export type CaseReportRequest = {
   candidate_key: string
   pallet_solution_key?: string
   unit_system: UnitSystem
+  vehicle_load?: VehicleSettings | null
 }
 
 // NOTE: case CRUD (listCases, createCase, updateCase, deleteCase) lives in casesApi.ts, owned by

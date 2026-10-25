@@ -132,17 +132,17 @@ export function CaseActions({ isCurrent = true }: { isCurrent?: boolean } = {}) 
     setConflict(null)
     try {
       if (!project) {
-        const created = await createProject({ name: projectName, unit_system: unitSystem, inputs, selected_solution_key: selectedKey })
-        loadProject({ id: created.id, name: created.name, version: created.version, inputs: created.inputs as typeof inputs, selected_solution_key: created.selected_solution_key })
+        const created = await createProject({ name: projectName, unit_system: unitSystem, inputs, selected_solution_key: selectedKey, vehicle_load: vehicleLoad })
+        loadProject({ id: created.id, name: created.name, version: created.version, inputs: created.inputs as typeof inputs, selected_solution_key: created.selected_solution_key }, created.vehicle_load)
       } else {
         const updated = await updateProject(project.id, {
           name: projectName,
           unit_system: unitSystem,
           inputs,
-          selected_solution_key: selectedKey,
+          selected_solution_key: selectedKey, vehicle_load: vehicleLoad,
           version: project.version,
         })
-        loadProject({ id: updated.id, name: updated.name, version: updated.version, inputs: updated.inputs as typeof inputs, selected_solution_key: updated.selected_solution_key })
+        loadProject({ id: updated.id, name: updated.name, version: updated.version, inputs: updated.inputs as typeof inputs, selected_solution_key: updated.selected_solution_key }, updated.vehicle_load)
       }
       showToast('Saved')
     } catch (e) {
@@ -166,8 +166,8 @@ export function CaseActions({ isCurrent = true }: { isCurrent?: boolean } = {}) 
 
   async function handleSaveAsCopy() {
     await runAction("Couldn't save a copy.", async () => {
-      const created = await createProject({ name: `${projectName} (copy)`, unit_system: unitSystem, inputs, selected_solution_key: selectedKey })
-      loadProject({ id: created.id, name: created.name, version: created.version, inputs: created.inputs as typeof inputs, selected_solution_key: created.selected_solution_key })
+      const created = await createProject({ name: `${projectName} (copy)`, unit_system: unitSystem, inputs, selected_solution_key: selectedKey, vehicle_load: vehicleLoad })
+      loadProject({ id: created.id, name: created.name, version: created.version, inputs: created.inputs as typeof inputs, selected_solution_key: created.selected_solution_key }, created.vehicle_load)
       setConflict(null)
     })
   }
@@ -188,7 +188,7 @@ export function CaseActions({ isCurrent = true }: { isCurrent?: boolean } = {}) 
     if (!selectedKey) return
     setErrorMsg(null)
     try {
-      const blob = await caseReportPdf({ inputs, candidate_key: selectedKey, pallet_solution_key: palletSolutionKey ?? undefined, unit_system: unitSystem })
+      const blob = await caseReportPdf({ inputs, candidate_key: selectedKey, pallet_solution_key: palletSolutionKey ?? undefined, unit_system: unitSystem, vehicle_load: vehicleLoad })
       const url = URL.createObjectURL(blob)
       triggerDownload(url, 'case-report.pdf')
       URL.revokeObjectURL(url)
@@ -207,7 +207,7 @@ export function CaseActions({ isCurrent = true }: { isCurrent?: boolean } = {}) 
         <button type="button" ref={openButtonRef} onClick={() => setDialogOpen(true)}>
           Open
         </button>
-        <button type="button" onClick={handleSave}>
+        <button type="button" onClick={handleSave} disabled={!isCurrent}>
           Save
         </button>
         <button type="button" ref={myCasesButtonRef} onClick={() => setMyCasesOpen(true)}>
@@ -231,7 +231,7 @@ export function CaseActions({ isCurrent = true }: { isCurrent?: boolean } = {}) 
       {shareTooLongFlag && (
         <div role="alert" className="top-bar-share-too-long">
           <p>Link too long; save the project instead</p>
-          <button type="button" onClick={handleSave}>
+          <button type="button" onClick={handleSave} disabled={!isCurrent}>
             Save
           </button>
         </div>
@@ -246,7 +246,7 @@ export function CaseActions({ isCurrent = true }: { isCurrent?: boolean } = {}) 
           <button type="button" onClick={handleReloadConflict}>
             Reload
           </button>
-          <button type="button" onClick={handleSaveAsCopy}>
+          <button type="button" onClick={handleSaveAsCopy} disabled={!isCurrent}>
             Save as copy
           </button>
         </div>

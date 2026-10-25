@@ -18,7 +18,8 @@ export function dispatchProjectLoad(p: Project): void {
       version: p.version,
       inputs: p.inputs,
       selected_solution_key: p.selected_solution_key,
-    })
+    }, p.vehicle_load)
+    useAppStore.getState().setUnitSystem(p.unit_system)
     return
   }
   useAppStore.getState().setMode('pallet')

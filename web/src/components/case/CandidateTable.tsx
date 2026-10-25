@@ -7,6 +7,8 @@ import type { UnitSystem } from '../../lib/schema.ts'
 import type { CaseDesignResultV3, CandidateV3 } from '../../lib/caseSchemaV3.ts'
 import { createCase } from '../../lib/casesApi.ts'
 import type { NewCustomCase } from '../../lib/casesApi.ts'
+import { rankVehicleRows, VehicleRankCells } from '../vehicle/VehicleRankCells.tsx'
+import type { VehicleRankProps } from '../vehicle/VehicleRankCells.tsx'
 
 /** The slice of `CaseDesignResultV3` this table reads (task W5, §9); deliberately omits
  * `excluded` so a `CaseNotices`-style widened result (see that component's `reason` note)
@@ -245,7 +247,7 @@ function buildNewCustomCase(candidate: CandidateV3): NewCustomCase {
  * `SolutionTable`. Renders nothing when there are no candidates (`CaseNotices` carries that
  * message). Selection and compare live in `useCaseStore`, not `useAppStore`.
  */
-export function CandidateTable({ result, isCurrent = true }: { result: CaseResultForTable; isCurrent?: boolean }) {
+export function CandidateTable({ result, isCurrent = true, ...vehicle }: { result: CaseResultForTable; isCurrent?: boolean } & VehicleRankProps) {
   const unitSystem = useAppStore((s) => s.unitSystem)
   const selectedKey = useCaseStore((s) => s.selectedKey)
   const select = useCaseStore((s) => s.select)
@@ -260,12 +262,12 @@ export function CandidateTable({ result, isCurrent = true }: { result: CaseResul
   const columns = useMemo(() => columnsFor(hasInner), [hasInner])
 
   const visible = useMemo(() => {
-    if (!sort) return byRank
+    if (!sort) return rankVehicleRows(byRank, c => c.candidate_key, vehicle.vehicleRanking)
     const col = columns.find((c) => c.key === sort.key)!
     const sorted = [...byRank].sort((a, b) => col.sortValue(a) - col.sortValue(b))
     if (sort.direction === 'desc') sorted.reverse()
-    return sorted
-  }, [byRank, sort, columns])
+    return rankVehicleRows(sorted, c => c.candidate_key, vehicle.vehicleRanking)
+  }, [byRank, sort, columns, vehicle.vehicleRanking])
 
   useEffect(() => {
     if (!isCurrent) return
@@ -344,18 +346,19 @@ export function CandidateTable({ result, isCurrent = true }: { result: CaseResul
 
   return (
     <div className="candidate-table">
-      {showSortNote && <p data-testid="candidate-sort-note">{SORT_NOTE}</p>}
+      {showSortNote && !vehicle.vehicleSettings?.rank_by_vehicle && <p data-testid="candidate-sort-note">{SORT_NOTE}</p>}
       <table data-testid="candidate-table">
         <thead>
           <tr>
             <th scope="col">Compare</th>
             {columns.map((c) => (
-              <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+              <th key={c.key} scope="col" aria-sort={vehicle.vehicleSettings?.rank_by_vehicle ? 'none' : sort?.key === c.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
                 <button type="button" onClick={() => handleSort(c.key)}>
                   {renderHeaderLabel(c.label)}
                 </button>
               </th>
             ))}
+            {vehicle.vehicleSettings?.rank_by_vehicle && <><th scope="col">Pallets/vehicle</th><th scope="col" aria-sort="descending">Units/vehicle</th></>}
             <th scope="col">Badges</th>
             <th scope="col">Actions</th>
           </tr>
@@ -397,6 +400,7 @@ export function CandidateTable({ result, isCurrent = true }: { result: CaseResul
                     {col.render(c, unitSystem)}
                   </td>
                 ))}
+                <VehicleRankCells {...vehicle} rowKey={c.candidate_key} unitSystem={unitSystem} />
                 <td data-testid="cell-badges" className="badges-cell">
                   <span className="badges-cell-inner">
                     {badges.map((b) => (

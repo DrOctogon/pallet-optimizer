@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import type { UseVehicleLoadResult } from '../../lib/useVehicleLoad.ts'
 import type { InstancedMesh } from 'three'
 import { useQuery } from '@tanstack/react-query'
 import { Canvas } from '@react-three/fiber'
@@ -56,6 +57,7 @@ type CaseViewer3DProps = {
   // newer solve is in flight — same convention as `SolutionTable`/`CandidateTable`'s
   // `isCurrent` prop, task W8). Defaults to true so existing callers/tests are unaffected.
   isCurrent?: boolean
+  vehicleQuery?: UseVehicleLoadResult
 }
 
 /** "17 per layer × 6 layers = 102 cases · Pinwheel · Proven optimal" (task W8, §8/C3). */
@@ -78,7 +80,7 @@ function patternOptionLabel(s: Solution): string {
  * Writes `view` and `palletSolutionKey` to `caseStore` so the toggle and pallet selection
  * round-trip through a share link (W7).
  */
-export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true }: CaseViewer3DProps) {
+export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true, vehicleQuery }: CaseViewer3DProps) {
   const view = useCaseStore((s) => s.view)
   const palletSolutionKey = useCaseStore((s) => s.palletSolutionKey)
   const setView = useCaseStore((s) => s.setView)
@@ -189,6 +191,7 @@ export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true }:
             loadKey={candidate.candidate_key}
             units={(candidate.units_per_case ?? candidate.arrangement.nx * candidate.arrangement.ny * candidate.arrangement.nz) * (palletSolution?.cases_per_pallet ?? 0)}
             unitLabel="units"
+            vehicleQuery={vehicleQuery}
             isCurrent={isCurrent && !palletQuery.isFetching && !palletQuery.isError}
           /> : <>
             {palletSolution && <p data-testid="pallet-summary">{patternSummaryText(palletSolution)}</p>}

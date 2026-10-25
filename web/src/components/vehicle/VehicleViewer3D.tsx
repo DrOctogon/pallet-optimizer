@@ -6,6 +6,7 @@ import type { Inputs, Solution, UnitSystem } from '../../lib/schema.ts'
 import type { Vehicle, VehicleLoadInputs, VehicleSettings } from '../../lib/vehicleSchema.ts'
 import { unitLoadFromSolution } from '../../lib/unitLoad.ts'
 import { useVehicleLoad } from '../../lib/useVehicleLoad.ts'
+import type { UseVehicleLoadResult } from '../../lib/useVehicleLoad.ts'
 import { VehiclePicker } from './VehiclePicker.tsx'
 import { VehicleSummary } from './VehicleSummary.tsx'
 import { hasWebGL } from '../Viewer3D.tsx'
@@ -24,6 +25,7 @@ export type VehicleViewer3DProps = {
   units?: number
   unitLabel?: 'cases' | 'units'
   isCurrent?: boolean
+  vehicleQuery?: UseVehicleLoadResult
 }
 
 export function VehicleViewer3D(props: VehicleViewer3DProps) {
@@ -32,10 +34,11 @@ export function VehicleViewer3D(props: VehicleViewer3DProps) {
   return <VehicleViewer key={props.unitSystem} {...props} />
 }
 
-function VehicleViewer({ solution, inputs, settings, onSettingsChange, unitSystem, loadKey, units, unitLabel = 'cases', isCurrent = true }: VehicleViewer3DProps) {
+function VehicleViewer({ solution, inputs, settings, onSettingsChange, unitSystem, loadKey, units, unitLabel = 'cases', isCurrent = true, vehicleQuery }: VehicleViewer3DProps) {
   const load = useMemo(() => solution ? unitLoadFromSolution(loadKey ?? solution.solution_key, solution, inputs.pallet, units ?? solution.cases_per_pallet) : null, [solution, inputs.pallet, loadKey, units])
-  const request = useMemo<VehicleLoadInputs | null>(() => settings && load && isCurrent ? { schema_version: 1, mode: 'vehicle_load', vehicle: settings.vehicle, loads: [load], gap_mm: settings.gap_mm, allow_rotation: settings.allow_rotation } : null, [settings, load, isCurrent])
-  const query = useVehicleLoad(request)
+  const request = useMemo<VehicleLoadInputs | null>(() => !vehicleQuery && settings && load && isCurrent ? { schema_version: 1, mode: 'vehicle_load', vehicle: settings.vehicle, loads: [load], gap_mm: settings.gap_mm, allow_rotation: settings.allow_rotation } : null, [vehicleQuery, settings, load, isCurrent])
+  const ownQuery = useVehicleLoad(request)
+  const query = vehicleQuery ?? ownQuery
   const current = isCurrent && query.isCurrent
   const result = current ? query.data?.loads.find(r => r.key === load?.key) : undefined
   const placements = useMemo(() => current && query.data && result ? vehiclePlacements(query.data, result.layout_key) : [], [current, query.data, result])

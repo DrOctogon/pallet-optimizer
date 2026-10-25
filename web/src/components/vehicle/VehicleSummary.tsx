@@ -19,7 +19,7 @@ function floorPositions(load: UnitLoad, settings: VehicleSettings): number {
   }))
 }
 
-function vehicleReason(result: VehicleLoadEntry, load: UnitLoad, settings: VehicleSettings, unitSystem: UnitSystem): string | null {
+export function vehicleReason(result: VehicleLoadEntry, load: UnitLoad, settings: VehicleSettings, unitSystem: UnitSystem): string | null {
   const { vehicle } = settings
   const dim = (n: number) => unitSystem === 'metric' ? `${number(n)} mm` : formatVehicleLength(n, unitSystem)
   switch (result.reason) {

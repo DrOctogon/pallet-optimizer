@@ -114,7 +114,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
       familyFilter: [],
       readOnly: false,
       shared: null,
-      vehicleLoad: null,
+      vehicleLoad: p.vehicle_load ?? null,
       palletView: 'pallet',
     })
   },

@@ -1,4 +1,6 @@
 import { z } from 'zod'
+import { vehicleSettingsSchema } from './vehicleSchema.ts'
+import type { VehicleSettings } from './vehicleSchema.ts'
 import { inputsSchema, solveResultSchema } from './schema.ts'
 import type { Inputs, SolveResult, UnitSystem } from './schema.ts'
 import { caseDesignInputsSchema } from './caseSchema.ts'
@@ -106,6 +108,7 @@ export const projectSchema = z
     unit_system: z.enum(['imperial', 'metric']),
     inputs: projectInputsSchema,
     selected_solution_key: z.string().nullable(),
+    vehicle_load: vehicleSettingsSchema.nullable().optional(),
     version: z.number().int(),
     created_at: z.string(),
     updated_at: z.string(),
@@ -121,6 +124,7 @@ export type ProjectIn = {
   unit_system: UnitSystem
   inputs: Inputs | CaseDesignInputs | CaseDesignInputsV3
   selected_solution_key: string | null
+  vehicle_load?: VehicleSettings | null
 }
 
 export type ReportRequest = {
@@ -128,6 +132,7 @@ export type ReportRequest = {
   unit_system: UnitSystem
   inputs: Inputs
   solution_key: string
+  vehicle_load?: VehicleSettings | null
   snapshot_png_base64?: string
 }
 
