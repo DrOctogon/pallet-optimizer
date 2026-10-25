@@ -8,6 +8,9 @@ import type { Inputs, Solution } from '../lib/schema.ts'
 import { isOverhanging, toInstances, viewBounds, type ViewBounds } from '../three/instances.ts'
 import { useEdgeGeometry } from '../three/edges.ts'
 import { CAMERA_FILL_FRACTION, CAMERA_FOV_DEG } from '../three/cameraFit.ts'
+import { useAppStore } from '../state/store.ts'
+import { useSolve } from '../lib/useSolve.ts'
+import { VehicleViewer3D } from './vehicle/VehicleViewer3D.tsx'
 import { useFittedCameraPosition } from '../three/useFittedCameraPosition.ts'
 
 type ViewMode = '3D' | 'Top' | 'Front' | 'Side'
@@ -175,7 +178,32 @@ function CameraRig({ view, bounds, fitContent }: { view: ViewMode; bounds: ViewB
  * selected, and a WebGL-unavailable message when the browser can't do WebGL — both paths
  * keep `<Canvas>` (and thus jsdom's missing WebGL) out of the render tree.
  */
-export function Viewer3D({ solution, inputs, fitContent }: { solution: Solution | undefined; inputs: Inputs; fitContent?: boolean }) {
+export function Viewer3D({ solution, inputs, fitContent, isCurrent = true }: { solution: Solution | undefined; inputs: Inputs; fitContent?: boolean; isCurrent?: boolean }) {
+  const palletView = useAppStore(s => s.palletView)
+  const setPalletView = useAppStore(s => s.setPalletView)
+  const settings = useAppStore(s => s.vehicleLoad)
+  const setSettings = useAppStore(s => s.setVehicleLoad)
+  const unitSystem = useAppStore(s => s.unitSystem)
+  // Case Designer already owns its three-way toggle; never nest the pallet tool's one.
+  if (fitContent) return <PalletViewer3D solution={solution} inputs={inputs} fitContent />
+  return <div>
+    <div className="viewer3d-toolbar" role="group" aria-label="Pallet view">
+      <button type="button" aria-pressed={palletView === 'pallet'} onClick={() => setPalletView('pallet')}>On pallet</button>
+      <button type="button" aria-pressed={palletView === 'vehicle'} onClick={() => setPalletView('vehicle')}>On vehicle</button>
+    </div>
+    {palletView === 'vehicle' ? <PalletVehicleView solution={solution} inputs={inputs} settings={settings} onSettingsChange={setSettings} unitSystem={unitSystem} isCurrent={isCurrent} /> : <PalletViewer3D solution={solution} inputs={inputs} />}
+  </div>
+}
+
+function PalletVehicleView(props: React.ComponentProps<typeof VehicleViewer3D>) {
+  // Reuse the shared solve observer (same cached query as App) rather than trusting a
+  // placeholder solution paired with freshly edited inputs. App's legacy caller need
+  // not change, and the Case Designer's independent pallet query is unaffected.
+  const solve = useSolve()
+  return <VehicleViewer3D {...props} isCurrent={props.isCurrent !== false && solve.isCurrent} />
+}
+
+function PalletViewer3D({ solution, inputs, fitContent }: { solution: Solution | undefined; inputs: Inputs; fitContent?: boolean }) {
   const [view, setView] = useState<ViewMode>('3D')
   const [visibleLayers, setVisibleLayers] = useState<number>(solution?.layers ?? 1)
 

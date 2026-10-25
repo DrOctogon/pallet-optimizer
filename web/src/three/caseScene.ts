@@ -1,4 +1,6 @@
+import { Matrix4 } from 'three'
 import type { Candidate, CaseDesignInputs } from '../lib/caseSchema.ts'
+import type { CandidateV3 } from '../lib/caseSchemaV3.ts'
 import type { Upright } from '../lib/schema.ts'
 
 export type Product = CaseDesignInputs['product']
@@ -12,6 +14,8 @@ export type Placement3 = Box3
 export type CaseScene = {
   /** One box per product unit, positioned on the `nx × ny × nz` grid inside the case. */
   products: Placement3[]
+  inners: Box3[]
+  productsHidden: boolean
   /** 6 slabs of board caliper thickness forming the outside (case) box. */
   walls: Box3[]
   /** `(nx-1)` slabs splitting columns plus `(ny-1)` slabs splitting rows; empty when disabled. */
@@ -21,7 +25,7 @@ export type CaseScene = {
 }
 
 /** The product's mm length along a given case axis label ("L"/"W"/"H" per `arrangement.product_axes`). */
-function productDim(product: Product, axis: Upright): number {
+function productDim(product: Pick<Product, 'length_mm' | 'width_mm' | 'height_mm'>, axis: Upright): number {
   switch (axis) {
     case 'L':
       return product.length_mm
@@ -40,15 +44,65 @@ function productDim(product: Product, axis: Upright): number {
  * dividers only need the candidate's already-derived `inside_mm`/`outside_mm` (§4.3's inside
  * and outside formulas are not recomputed here) plus the board caliper and divider thickness.
  */
-export function buildCaseScene(c: Candidate, product: Product, caseSpec: CaseSpec): CaseScene {
-  const { nx, ny, nz, product_axes } = c.arrangement
-  const [axisX, axisY, axisZ] = product_axes
-  const px = productDim(product, axisX)
-  const py = productDim(product, axisY)
-  const pz = productDim(product, axisZ)
+export type CaseSceneCandidate = Pick<Candidate, 'arrangement' | 'inside_mm' | 'outside_mm'> & Partial<Pick<CandidateV3, 'inner' | 'case_arrangement'>>
 
-  const products: Placement3[] = []
-  for (let iz = 0; iz < nz; iz++) {
+export const MAX_PRODUCT_INSTANCES = 20000
+const AXIS_INDEX = { L: 0, W: 1, H: 2 } as const
+
+export function innerBoxes(c: CaseSceneCandidate): Box3[] {
+  if (!c.inner || !c.case_arrangement) return []
+  const { nx, ny, nz, inner_axes } = c.case_arrangement
+  const d = c.inner.outside_mm
+  const dims = [d.length, d.width, d.height]
+  const [dx, dy, dz] = inner_axes.map(a => dims[AXIS_INDEX[a]]!)
+  const boxes: Box3[] = []
+  for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) {
+    boxes.push({ x_mm: x * dx!, y_mm: y * dy!, z_mm: z * dz!, dx_mm: dx!, dy_mm: dy!, dz_mm: dz! })
+  }
+  return boxes
+}
+
+/** Product dimensions are input data, not part of the result candidate. Permute both the
+ * local grid and its board padding into the case's inner orientation. Fixed boxes can
+ * contain unused grid cells; draw only the declared number of units. */
+function innerProducts(c: CaseSceneCandidate, product: Product): Box3[] {
+  if (!c.inner || !c.case_arrangement) return []
+  const a = c.inner.arrangement
+  const ca = c.case_arrangement
+  if (ca.nx * ca.ny * ca.nz * a.units > MAX_PRODUCT_INSTANCES) return []
+  const dims = a.product_axes.map(axis => productDim(product, axis))
+  const inside = c.inner.inside_mm
+  const outside = c.inner.outside_mm
+  const padding = [(outside.length - inside.length) / 2, (outside.width - inside.width) / 2, (outside.height - inside.height) / 2]
+  const indices = ca.inner_axes.map(axis => AXIS_INDEX[axis])
+  const out: Box3[] = []
+  for (const box of innerBoxes(c)) {
+    let n = 0
+    for (let z = 0; z < a.nz; z++) for (let y = 0; y < a.ny; y++) for (let x = 0; x < a.nx; x++) {
+      if (n++ >= a.units) continue
+      const local = [x * dims[0]!, y * dims[1]!, z * dims[2]!].map((v, i) => v + padding[i]!)
+      out.push({ x_mm: box.x_mm + local[indices[0]!]!, y_mm: box.y_mm + local[indices[1]!]!, z_mm: box.z_mm + local[indices[2]!]!, dx_mm: dims[indices[0]!]!, dy_mm: dims[indices[1]!]!, dz_mm: dims[indices[2]!]! })
+    }
+  }
+  return out
+}
+
+export function productsInInners(c: CaseSceneCandidate, product: Product): Matrix4[] {
+  return boxMatrices(innerProducts(c, product))
+}
+
+export function boxMatrices(boxes: Box3[]): Matrix4[] {
+  return boxes.map(b => new Matrix4().makeScale(b.dx_mm / 1000, b.dz_mm / 1000, b.dy_mm / 1000).setPosition((b.x_mm + b.dx_mm / 2) / 1000, (b.z_mm + b.dz_mm / 2) / 1000, (b.y_mm + b.dy_mm / 2) / 1000))
+}
+
+export function buildCaseScene(c: CaseSceneCandidate, product: Product, caseSpec: CaseSpec): CaseScene {
+  const { nx, ny, nz } = c.inner && c.case_arrangement ? c.case_arrangement : c.arrangement
+  const axes = c.inner && c.case_arrangement ? c.case_arrangement.inner_axes : c.arrangement.product_axes
+  const item = c.inner ? { length_mm: c.inner.outside_mm.length, width_mm: c.inner.outside_mm.width, height_mm: c.inner.outside_mm.height } : product
+  const [px, py, pz] = axes.map(axis => productDim(item, axis)) as [number, number, number]
+
+  const products: Placement3[] = c.inner ? innerProducts(c, product) : []
+  for (let iz = 0; !c.inner && iz < nz; iz++) {
     for (let iy = 0; iy < ny; iy++) {
       for (let ix = 0; ix < nx; ix++) {
         products.push({ x_mm: ix * px, y_mm: iy * py, z_mm: iz * pz, dx_mm: px, dy_mm: py, dz_mm: pz })
@@ -102,6 +156,8 @@ export function buildCaseScene(c: Candidate, product: Product, caseSpec: CaseSpe
 
   return {
     products,
+    inners: innerBoxes(c),
+    productsHidden: !!c.inner && products.length === 0,
     walls,
     dividers,
     bounds: { length_mm: outsideL, width_mm: outsideW, height_mm: outsideH },
