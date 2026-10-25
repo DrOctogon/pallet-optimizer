@@ -10,10 +10,11 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, Request
 from palletopt_solver import Inputs
 from palletopt_solver.casedesign.models import CaseDesignInputs
+from palletopt_solver.innerdesign.models import CaseDesignInputsV3
 from pydantic import ValidationError
 
 from . import db
-from .models import Project, ProjectIn, ProjectSummary, ProjectUpdate
+from .models import Project, ProjectIn, ProjectSummary, ProjectUpdate, VehicleSettings
 
 logger = logging.getLogger("palletopt_api")
 
@@ -30,16 +31,20 @@ def _db_path(request: Request):
 _INPUTS_MODELS_BY_SCHEMA_AND_MODE = {
     (1, "single_sku_case"): Inputs,
     (2, "case_design"): CaseDesignInputs,
+    (3, "case_design"): CaseDesignInputsV3,
 }
 
 
-def _row_to_project(row) -> Project:
+def _row_to_project(row, vehicle_load_json: str | None) -> Project:
     try:
         raw = json.loads(row["inputs_json"])
         model = _INPUTS_MODELS_BY_SCHEMA_AND_MODE.get((raw.get("schema_version"), raw.get("mode")))
         if model is None:
             raise ValueError(f"unsupported (schema_version, mode) pair: {raw!r}")
         inputs = model.model_validate(raw)
+        vehicle_load = (
+            VehicleSettings.model_validate(json.loads(vehicle_load_json)) if vehicle_load_json else None
+        )
     except (ValueError, TypeError, ValidationError, json.JSONDecodeError):
         logger.exception("stored project %s has an unsupported inputs schema", row["id"])
         raise HTTPException(status_code=500, detail={"error": "unsupported_project_schema"}) from None
@@ -49,6 +54,7 @@ def _row_to_project(row) -> Project:
         unit_system=row["unit_system"],
         inputs=inputs,
         selected_solution_key=row["selected_solution_key"],
+        vehicle_load=vehicle_load,
         version=row["version"],
         created_at=row["created_at"],
         updated_at=row["updated_at"],
@@ -82,8 +88,9 @@ def create_project(project_in: ProjectIn, request: Request) -> Project:
         "created_at": project.created_at,
         "updated_at": project.updated_at,
     }
+    vehicle_load_json = project.vehicle_load.model_dump_json() if project.vehicle_load is not None else None
     with db.connect(_db_path(request)) as conn:
-        db.insert_project(conn, row)
+        db.insert_project(conn, row, vehicle_load_json)
     return project
 
 
@@ -91,9 +98,10 @@ def create_project(project_in: ProjectIn, request: Request) -> Project:
 def get_project(project_id: str, request: Request) -> Project:
     with db.connect(_db_path(request)) as conn:
         row = db.get_project(conn, project_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail={"error": "not_found"})
-    return _row_to_project(row)
+        if row is None:
+            raise HTTPException(status_code=404, detail={"error": "not_found"})
+        vehicle_load_json = db.get_project_vehicle(conn, project_id)
+    return _row_to_project(row, vehicle_load_json)
 
 
 @router.put("/{project_id}", response_model=Project)
@@ -102,8 +110,10 @@ def update_project(project_id: str, update: ProjectUpdate, request: Request) -> 
     one atomic `UPDATE ... WHERE id = ? AND version = ?` (see `db.py`), so
     two concurrent PUTs racing on the same stale version can never both
     succeed: at most one `rowcount == 1`, the other gets 0 and a 409.
+    `project_vehicle` is written/deleted in that same transaction.
     """
     now = datetime.now(UTC).isoformat()
+    vehicle_load_json = update.vehicle_load.model_dump_json() if update.vehicle_load is not None else None
     with db.connect(_db_path(request)) as conn:
         rowcount = db.update_project(
             conn,
@@ -116,6 +126,7 @@ def update_project(project_id: str, update: ProjectUpdate, request: Request) -> 
                 "updated_at": now,
                 "expected_version": update.version,
             },
+            vehicle_load_json,
         )
         if rowcount == 0:
             current = db.get_project(conn, project_id)
@@ -126,7 +137,8 @@ def update_project(project_id: str, update: ProjectUpdate, request: Request) -> 
                 detail={"error": "version_conflict", "current_version": current["version"]},
             )
         row = db.get_project(conn, project_id)
-    return _row_to_project(row)
+        vehicle_load_json = db.get_project_vehicle(conn, project_id)
+    return _row_to_project(row, vehicle_load_json)
 
 
 @router.delete("/{project_id}", status_code=204)

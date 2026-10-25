@@ -15,6 +15,7 @@ from palletopt_solver.casedesign.models import (
     Dims3,
     Dividers,
 )
+from palletopt_solver.innerdesign.models import CaseDesignInputsV3
 from palletopt_solver.vehicle import Vehicle
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -55,12 +56,24 @@ class VehiclesResponse(BaseModel):
     custom: list[CustomVehicle]
 
 
-# A project's `inputs` is either a v1 `Inputs` (slice 1) or a v2
-# `CaseDesignInputs` (Case Designer), discriminated on the shared `mode`
-# field (design spec §7). `_row_to_project` in `routes_projects.py` peeks
-# `(schema_version, mode)` itself before validating, so this annotation
-# only needs to describe the wire shape for request/response bodies.
-ProjectInputs = Annotated[Inputs | CaseDesignInputs, Field(discriminator="mode")]
+class VehicleSettings(BaseModel):
+    """Shared by share payloads, projects and PDF requests (design spec
+    §6, §7, §8, global-constraints.md Wire Formats): a `Vehicle` plus the
+    vehicle-load request knobs. PDF requests ignore `rank_by_vehicle`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vehicle: Vehicle
+    gap_mm: float = Field(ge=0, le=200)
+    allow_rotation: bool
+    rank_by_vehicle: bool
+
+
+# v2 and v3 share mode="case_design"; schema_version distinguishes all
+# three project input formats, including the original pallet tool.
+ProjectInputs = Annotated[
+    Inputs | CaseDesignInputs | CaseDesignInputsV3, Field(discriminator="schema_version")
+]
 
 
 class ProjectIn(BaseModel):
@@ -70,6 +83,7 @@ class ProjectIn(BaseModel):
     unit_system: Literal["imperial", "metric"]
     inputs: ProjectInputs
     selected_solution_key: str | None = None
+    vehicle_load: VehicleSettings | None = None
 
 
 class ProjectUpdate(ProjectIn):
