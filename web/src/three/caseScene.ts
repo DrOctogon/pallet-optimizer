@@ -76,10 +76,12 @@ function innerProducts(c: CaseSceneCandidate, product: Product): Box3[] {
   const padding = [(outside.length - inside.length) / 2, (outside.width - inside.width) / 2, (outside.height - inside.height) / 2]
   const indices = ca.inner_axes.map(axis => AXIS_INDEX[axis])
   const out: Box3[] = []
+  const count = Math.min(a.units, a.nx * a.ny * a.nz)
   for (const box of innerBoxes(c)) {
-    let n = 0
-    for (let z = 0; z < a.nz; z++) for (let y = 0; y < a.ny; y++) for (let x = 0; x < a.nx; x++) {
-      if (n++ >= a.units) continue
+    for (let n = 0; n < count; n++) {
+      const x = n % a.nx
+      const y = Math.floor(n / a.nx) % a.ny
+      const z = Math.floor(n / (a.nx * a.ny))
       const local = [x * dims[0]!, y * dims[1]!, z * dims[2]!].map((v, i) => v + padding[i]!)
       out.push({ x_mm: box.x_mm + local[indices[0]!]!, y_mm: box.y_mm + local[indices[1]!]!, z_mm: box.z_mm + local[indices[2]!]!, dx_mm: dims[indices[0]!]!, dy_mm: dims[indices[1]!]!, dz_mm: dims[indices[2]!]! })
     }

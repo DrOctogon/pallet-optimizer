@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { innerBoxes, productsInInners, type CaseSceneCandidate } from './caseScene.ts'
-import { vehiclePlacements, casesOnVehicle, vehicleDoor, vehicleFrame } from './vehicleScene.ts'
+import { vehiclePlacements, casesOnVehicle, vehicleDoor, vehicleFrame, palletsOnVehicle } from './vehicleScene.ts'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { fitCameraPosition, CAMERA_FOV_DEG, CAMERA_FILL_FRACTION } from './cameraFit.ts'
 import { makeSolution } from '../test/factories.ts'
@@ -31,6 +31,29 @@ describe('inner scenes', () => {
   })
   it('truncates a fixed inner grid to its declared units', () => {
     expect(productsInInners({ ...candidate, inner: { ...candidate.inner!, arrangement: { ...candidate.inner!.arrangement, units: 1 } } }, product)).toHaveLength(2)
+  })
+  it('bounds sparse huge-grid traversal by declared units, not capacity', () => {
+    let reads = 0
+    const arrangement = new Proxy({ ...candidate.inner!.arrangement, nx: 1000000, ny: 1000000, nz: 1000000, units: 1 }, {
+      get(target, key, receiver) {
+        // Deterministic work budget: abort a regressed traversal before it can hang the suite.
+        if (++reads > 100) throw new Error('unused grid traversal exceeded read budget')
+        return Reflect.get(target, key, receiver)
+      },
+    })
+    expect(productsInInners({ ...candidate, inner: { ...candidate.inner!, arrangement } }, product)).toHaveLength(2)
+    expect(reads).toBeLessThanOrEqual(100)
+  })
+  it('enumerates x then y then z, stopping at units or capacity', () => {
+    const c = { ...candidate, case_arrangement: { nx: 1, ny: 1, nz: 1, inner_axes: ['L', 'W', 'H'] as ['L', 'W', 'H'] }, inner: { ...candidate.inner!, arrangement: { ...candidate.inner!.arrangement, nx: 2, ny: 2, nz: 2, units: 7 } } }
+    const positions = (units: number) => productsInInners({ ...c, inner: { ...c.inner, arrangement: { ...c.inner.arrangement, units } } }, product).map(m => [m.elements[12], m.elements[13], m.elements[14]])
+    expect(positions(7)).toEqual([
+      [0.006, 0.016, 0.011], [0.016, 0.016, 0.011],
+      [0.006, 0.016, 0.031], [0.016, 0.016, 0.031],
+      [0.006, 0.046, 0.011], [0.016, 0.046, 0.011],
+      [0.006, 0.046, 0.031],
+    ])
+    expect(positions(9)).toHaveLength(8)
   })
   it('renders exactly 20,000 products, but hides above that threshold before allocation', () => {
     const c = { ...candidate, case_arrangement: { ...candidate.case_arrangement!, nx: 10000 } }
@@ -76,6 +99,23 @@ describe('vehicle scenes', () => {
     expect(matrices[0]!.elements[0]).toBeCloseTo(0.3)
     expect(matrices[0]!.elements[10]).toBeCloseTo(0.4)
     expect(matrices[1]!.elements[13] - matrices[0]!.elements[13]).toBeCloseTo(inputs.case.height_mm / 1000)
+  })
+  it.each([false, true])('positions actual decks and overhanging cases within the envelope (turned=%s)', turned => {
+    const sceneInputs = { ...inputs, pallet: { ...inputs.pallet, length_mm: 1000, width_mm: 800, height_mm: 100 } }
+    const solution = makeSolution({ layer_a: [{ x_mm: -100, y_mm: -50, dx_mm: 1300, dy_mm: 1000 }], layer_b: null, layer_sequence: ['A'] })
+    const placements = [{ x_mm: 2000, y_mm: 3000, z_mm: 0, dx_mm: turned ? 1000 : 1300, dy_mm: turned ? 1300 : 1000, dz_mm: 0 }]
+    const context = { solution, inputs: sceneInputs }
+    const deck = palletsOnVehicle(placements, context)[0]!.elements
+    expect([deck[0], deck[5], deck[10]]).toEqual(turned ? [0.8, 0.1, 1] : [1, 0.1, 0.8])
+    expect([deck[12], deck[13], deck[14]]).toEqual(turned ? [2.55, 0.05, 3.6] : [2.6, 0.05, 3.45])
+    const load = casesOnVehicle(placements, context)[0]!.elements
+    expect([load[12], load[14]]).toEqual(turned ? [2.5, 3.65] : [2.65, 3.5])
+    // Both negative-origin and far-edge overhang remain visible relative to the actual deck.
+    expect(load[12]! - load[0]! / 2).toBeLessThan(deck[12]! - deck[0]! / 2)
+    expect(load[14]! + load[10]! / 2).toBeGreaterThan(deck[14]! + deck[10]! / 2)
+    const solid = palletsOnVehicle(placements, context, 1500)[0]!.elements
+    expect([solid[0], solid[5], solid[10]]).toEqual(turned ? [1, 1.5, 1.3] : [1.3, 1.5, 1])
+    expect([solid[12], solid[13], solid[14]]).toEqual(turned ? [2.5, 0.75, 3.65] : [2.65, 0.75, 3.5])
   })
   it('includes 50,000 case instances and uses solid unit loads above that threshold', () => {
     const p = vehiclePlacements(result, 'trimmed')[0]!

@@ -9,8 +9,7 @@ import { useVehicleLoad } from '../../lib/useVehicleLoad.ts'
 import { VehiclePicker } from './VehiclePicker.tsx'
 import { VehicleSummary } from './VehicleSummary.tsx'
 import { hasWebGL } from '../Viewer3D.tsx'
-import { casesOnVehicle, vehicleDoor, vehicleFrame, vehiclePlacements, MAX_VEHICLE_CASE_INSTANCES } from '../../three/vehicleScene.ts'
-import { boxMatrices } from '../../three/caseScene.ts'
+import { casesOnVehicle, palletsOnVehicle, vehicleDoor, vehicleFrame, vehiclePlacements, MAX_VEHICLE_CASE_INSTANCES } from '../../three/vehicleScene.ts'
 import { CAMERA_FILL_FRACTION, CAMERA_FOV_DEG } from '../../three/cameraFit.ts'
 import { useFittedCameraPosition } from '../../three/useFittedCameraPosition.ts'
 import { useEdgeGeometry } from '../../three/edges.ts'
@@ -42,7 +41,7 @@ function VehicleViewer({ solution, inputs, settings, onSettingsChange, unitSyste
   const placements = useMemo(() => current && query.data && result ? vehiclePlacements(query.data, result.layout_key) : [], [current, query.data, result])
   const matrices = useMemo(() => solution ? casesOnVehicle(placements, { solution, inputs }) : [], [placements, solution, inputs])
   const solid = !!solution && placements.length * solution.cases_per_pallet > MAX_VEHICLE_CASE_INSTANCES
-  const decks = useMemo(() => boxMatrices(placements.map(p => ({ ...p, dz_mm: solid ? load?.height_mm ?? 0 : inputs.pallet.height_mm }))), [placements, solid, load?.height_mm, inputs.pallet.height_mm])
+  const decks = useMemo(() => solution ? palletsOnVehicle(placements, { solution, inputs }, solid ? load?.height_mm ?? 0 : undefined) : [], [placements, solution, inputs, solid, load?.height_mm])
   return <div className="vehicle-viewer3d">
     <VehiclePicker value={settings} onChange={onSettingsChange} unitSystem={unitSystem} />
     {!settings ? <div data-testid="vehicle-empty" className="viewer3d-empty" style={{ borderStyle: 'dashed', borderWidth: '2px', borderColor: 'var(--border, #8a8178)', padding: '2rem', minHeight: '10rem' }}>Pick a vehicle to see how many pallets fit</div> : <>
