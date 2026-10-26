@@ -19,12 +19,15 @@ from palletopt_solver.innerdesign import (
     CaseDesignInputsV3,
     design_cases_v3,
 )
-from palletopt_solver.vehicle import VehicleLoadInputs, load_vehicle
 from pydantic import Field
 
 from .models import CaseDesignReportRequest
 from .report_case import build_case_report
-from .report_vehicle import build_unit_load
+from .report_vehicle import (
+    UnitLoadOutOfVehicleBoundsError,
+    build_unit_load,
+    solve_vehicle_for_report,
+)
 
 logger = logging.getLogger("palletopt_api")
 
@@ -171,18 +174,21 @@ def case_design_report_endpoint(req: CaseDesignReportRequest, request: Request) 
     vehicle_result = None
     vehicle_unit_load = None
     if req.vehicle_load is not None:
-        vehicle_unit_load = build_unit_load("case", req.inputs.pallet, solution, candidate.units_per_pallet)
-        vehicle_result = load_vehicle(
-            VehicleLoadInputs(
-                schema_version=1,
-                mode="vehicle_load",
-                vehicle=req.vehicle_load.vehicle,
-                loads=[vehicle_unit_load],
-                gap_mm=req.vehicle_load.gap_mm,
-                allow_rotation=req.vehicle_load.allow_rotation,
-            ),
-            executor=executor,
-        )
+        try:
+            vehicle_unit_load = build_unit_load(
+                "case", req.inputs.pallet, solution, candidate.units_per_pallet
+            )
+            vehicle_result = solve_vehicle_for_report(req.vehicle_load, vehicle_unit_load, executor=executor)
+        except UnitLoadOutOfVehicleBoundsError as exc:
+            return JSONResponse(
+                status_code=422,
+                content={
+                    "detail": [{"loc": ["body", "vehicle_load"], "msg": str(exc), "type": "value_error"}]
+                },
+            )
+        except Exception:
+            logger.exception("vehicle load solve failed")
+            return JSONResponse(status_code=500, content={"error": "report_failed"})
 
     try:
         pdf_bytes = build_case_report(

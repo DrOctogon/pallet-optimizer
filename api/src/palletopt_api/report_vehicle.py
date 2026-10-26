@@ -42,6 +42,46 @@ from .report import TIMES, draw_key_line, fmt_length, fmt_pct, fmt_weight
 AXLE_NOTE = "Weight distribution and axle loads: not assessed (planned for a later phase)"
 PLAN_CAPTION = "Plan view \u2014 pallets numbered from the front wall; door end marked"
 
+# Mirrors `palletopt_solver.vehicle.models.UnitLoad`'s field bounds
+# (footprint sides 300..5,000 mm, height 1..4,500 mm) so `build_unit_load`
+# can reject an out-of-range solved footprint/height in plain words
+# *before* constructing `UnitLoad` (which would otherwise raise a bare
+# `pydantic.ValidationError`, not this app's controlled error shape).
+_FOOTPRINT_MIN_MM = 300
+_FOOTPRINT_MAX_MM = 5000
+_HEIGHT_MIN_MM = 1
+_HEIGHT_MAX_MM = 4500
+
+
+class UnitLoadOutOfVehicleBoundsError(ValueError):
+    """Raised by `build_unit_load` when a freshly solved pallet/case
+    footprint or height is outside the vehicle-load schema's `UnitLoad`
+    bounds (e.g. a legal >5,000 mm pallet/case, which slice 1 allows up to
+    20,000 mm). Routes catch this and return a 422 at
+    `loc = ["body", "vehicle_load"]` with `str(exc)` as the message,
+    instead of letting pydantic's `UnitLoad(...)` construction raise an
+    uncontrolled 500.
+    """
+
+
+def _fmt_mm(value_mm: float) -> str:
+    return f"{value_mm:,.0f}"
+
+
+def _check_unit_load_bounds(length_mm: float, width_mm: float, height_mm: float) -> None:
+    footprint_ok = (
+        _FOOTPRINT_MIN_MM <= length_mm <= _FOOTPRINT_MAX_MM
+        and _FOOTPRINT_MIN_MM <= width_mm <= _FOOTPRINT_MAX_MM
+    )
+    height_ok = _HEIGHT_MIN_MM <= height_mm <= _HEIGHT_MAX_MM
+    if footprint_ok and height_ok:
+        return
+    raise UnitLoadOutOfVehicleBoundsError(
+        f"This pallet load is {_fmt_mm(length_mm)} {TIMES} {_fmt_mm(width_mm)} {TIMES} "
+        f"{_fmt_mm(height_mm)} mm; vehicle loading supports {_FOOTPRINT_MIN_MM:,}\u2013"
+        f"{_FOOTPRINT_MAX_MM:,} mm on each side and up to {_HEIGHT_MAX_MM:,} mm tall."
+    )
+
 
 def build_unit_load(key: str, pallet: Pallet, solution: Solution, units: int) -> UnitLoad:
     """Spec §6.1 "Unit-load footprint": a vehicle-load `UnitLoad` built from
@@ -49,12 +89,22 @@ def build_unit_load(key: str, pallet: Pallet, solution: Solution, units: int) ->
     vehicle page. Shared by `report.py` (pallet tool; `units =
     solution.cases_per_pallet`) and `report_case.py` (Case Designer;
     `units = candidate.units_per_pallet`).
+
+    Validates the solved dims against `UnitLoad`'s own bounds first
+    (`_check_unit_load_bounds`) and raises `UnitLoadOutOfVehicleBoundsError`
+    in plain words rather than letting `UnitLoad(...)` itself raise a bare
+    `pydantic.ValidationError` for a legal, in-schema slice 1 solution
+    (final-review-api.md Critical finding).
     """
+    length_mm = max(pallet.length_mm, solution.load_length_mm)
+    width_mm = max(pallet.width_mm, solution.load_width_mm)
+    height_mm = solution.load_height_mm
+    _check_unit_load_bounds(length_mm, width_mm, height_mm)
     return UnitLoad(
         key=key,
-        length_mm=max(pallet.length_mm, solution.load_length_mm),
-        width_mm=max(pallet.width_mm, solution.load_width_mm),
-        height_mm=solution.load_height_mm,
+        length_mm=length_mm,
+        width_mm=width_mm,
+        height_mm=height_mm,
         gross_weight_kg=solution.gross_weight_kg,
         units=units,
     )

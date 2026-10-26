@@ -445,6 +445,189 @@ def test_case_spec_lines_without_inner_has_no_inner_block(client):
 # --- controller finding: inner's per-unit weight readable, not "0.0 lb" ----
 
 
+# --- final-review-api.md Critical: oversized unit load must 422, not 500 -
+
+
+def _tall_v1_inputs() -> dict:
+    # Pallet height 152.4 mm + case height 5,000 mm = load_height_mm 5,152.4,
+    # over the 4,500 mm vehicle-load height bound.
+    data = copy.deepcopy(_v1_inputs())
+    data["case"]["height_mm"] = 5000.0
+    data["case"]["weight_kg"] = 10.0
+    data["constraints"]["max_load_height_mm"] = 5300.0
+    data["constraints"]["max_layers"] = 1
+    return data
+
+
+def _boundary_v1_inputs() -> dict:
+    # Pallet height 152.4 mm + case height 4,347.6 mm = load_height_mm
+    # exactly 4,500 mm; pallet/case length exactly 5,000 mm: both at the
+    # `UnitLoad` bounds, so this must still succeed (inclusive bounds).
+    data = copy.deepcopy(_v1_inputs())
+    data["pallet"]["length_mm"] = 5000.0
+    data["case"]["length_mm"] = 5000.0
+    data["case"]["height_mm"] = 4347.6
+    data["case"]["weight_kg"] = 10.0
+    data["constraints"]["max_load_height_mm"] = 4500.0
+    data["constraints"]["max_layers"] = 1
+    return data
+
+
+def test_report_oversized_footprint_returns_422_not_500(client):
+    inputs = copy.deepcopy(_v1_inputs())
+    inputs["pallet"]["length_mm"] = 6000.0
+    resp = client.post("/api/solve", json=inputs)
+    assert resp.status_code == 200
+    solution_key = resp.json()["solutions"][0]["solution_key"]
+
+    req = {
+        "project_name": "p",
+        "unit_system": "metric",
+        "inputs": inputs,
+        "solution_key": solution_key,
+        "vehicle_load": _vehicle_settings_dict(),
+    }
+    resp = client.post("/api/report.pdf", json=req)
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert detail[0]["loc"] == ["body", "vehicle_load"]
+    assert "6,000" in detail[0]["msg"]
+    assert "1,016" in detail[0]["msg"]
+    assert (
+        "vehicle loading supports 300\u20135,000 mm on each side and up to 4,500 mm tall" in detail[0]["msg"]
+    )
+
+
+def test_report_too_tall_load_returns_422_not_500(client):
+    inputs = _tall_v1_inputs()
+    resp = client.post("/api/solve", json=inputs)
+    assert resp.status_code == 200
+    solution_key = resp.json()["solutions"][0]["solution_key"]
+
+    req = {
+        "project_name": "p",
+        "unit_system": "metric",
+        "inputs": inputs,
+        "solution_key": solution_key,
+        "vehicle_load": _vehicle_settings_dict(),
+    }
+    resp = client.post("/api/report.pdf", json=req)
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert detail[0]["loc"] == ["body", "vehicle_load"]
+    assert "5,000" in detail[0]["msg"]
+    assert (
+        "vehicle loading supports 300\u20135,000 mm on each side and up to 4,500 mm tall" in detail[0]["msg"]
+    )
+
+
+def test_report_boundary_footprint_and_height_succeeds(client):
+    inputs = _boundary_v1_inputs()
+    resp = client.post("/api/solve", json=inputs)
+    assert resp.status_code == 200
+    solution_key = resp.json()["solutions"][0]["solution_key"]
+
+    req = {
+        "project_name": "p",
+        "unit_system": "metric",
+        "inputs": inputs,
+        "solution_key": solution_key,
+        "vehicle_load": _vehicle_settings_dict(),
+    }
+    resp = client.post("/api/report.pdf", json=req)
+    assert resp.status_code == 200
+    assert resp.content.startswith(b"%PDF-")
+
+
+def _oversized_v2_case_design_request() -> dict:
+    """A legal v2 request whose solved pallet footprint exceeds 5,000 mm:
+    a 5,900 mm pallet with a case (and product) big enough that the
+    pallet-floor grid stays small (so `check_problem_size` doesn't itself
+    reject it as `PALLET_PROBLEM_TOO_LARGE`, which a tiny product/case on
+    a 5,900 mm pallet would trigger before ever reaching the vehicle-load
+    bounds check under test here).
+    """
+    data = copy.deepcopy(_v2_case_design_request())
+    data["product"] = {
+        "name": "",
+        "length_mm": 1000.0,
+        "width_mm": 800.0,
+        "height_mm": 400.0,
+        "weight_kg": 5.0,
+        "allowed_upright": ["H"],
+    }
+    data["sizing"] = {
+        "kind": "fixed",
+        "basis": "inside",
+        "dims_mm": {"length": 1000.0, "width": 800.0, "height": 400.0},
+    }
+    data["pallet"]["length_mm"] = 5900.0
+    return data
+
+
+def test_case_report_oversized_footprint_returns_422_not_500(client):
+    inputs = _oversized_v2_case_design_request()
+    design_resp = client.post("/api/case-design", json=inputs)
+    assert design_resp.status_code == 200
+    candidate_key = design_resp.json()["candidates"][0]["candidate_key"]
+
+    req = _case_report_request(inputs, candidate_key, vehicle_load=_vehicle_settings_dict())
+    resp = client.post("/api/case-design/report.pdf", json=req)
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert detail[0]["loc"] == ["body", "vehicle_load"]
+    assert "5,900" in detail[0]["msg"]
+    assert (
+        "vehicle loading supports 300\u20135,000 mm on each side and up to 4,500 mm tall" in detail[0]["msg"]
+    )
+
+
+def test_report_endpoint_monkeypatched_vehicle_solve_failure_returns_controlled_error(client, monkeypatch):
+    import palletopt_api.routes_solve as routes_solve
+
+    def _boom(settings, unit_load, *, executor=None):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(routes_solve, "solve_vehicle_for_report", _boom)
+
+    inputs = _v1_inputs()
+    resp = client.post("/api/solve", json=inputs)
+    assert resp.status_code == 200
+    solution_key = resp.json()["solutions"][0]["solution_key"]
+
+    req = {
+        "project_name": "p",
+        "unit_system": "imperial",
+        "inputs": inputs,
+        "solution_key": solution_key,
+        "vehicle_load": _vehicle_settings_dict(),
+    }
+    resp = client.post("/api/report.pdf", json=req)
+    assert resp.status_code == 500
+    assert resp.json() == {"error": "solve_failed"}
+
+
+def test_case_report_endpoint_monkeypatched_vehicle_solve_failure_returns_controlled_error(
+    client, monkeypatch
+):
+    import palletopt_api.routes_casedesign as routes_casedesign
+
+    def _boom(settings, unit_load, *, executor=None):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(routes_casedesign, "solve_vehicle_for_report", _boom)
+
+    inputs = _v2_case_design_request()
+    design_resp = client.post("/api/case-design", json=inputs)
+    assert design_resp.status_code == 200
+    candidate_key = design_resp.json()["candidates"][0]["candidate_key"]
+
+    req = _case_report_request(inputs, candidate_key, vehicle_load=_vehicle_settings_dict())
+    resp = client.post("/api/case-design/report.pdf", json=req)
+    assert resp.status_code == 500
+    assert resp.json() == {"error": "report_failed"}
+
+
 def test_paperboard_per_unit_weight_imperial_shows_ounces_not_zero_lb(client):
     """Same bug as `report_case.py`'s outer board-per-unit line, for the
     inner block's 'Paperboard per unit' line."""
