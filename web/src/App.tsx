@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { QueryClient, QueryClientProvider, useQueries } from '@tanstack/react-query'
-import { solveRequest } from './lib/api.ts'
+import { ApiError, solveRequest } from './lib/api.ts'
 import { stableKey } from './lib/stableKey.ts'
 import { unitLoadFromSolution } from './lib/unitLoad.ts'
 import { useVehicleRanking } from './lib/useVehicleRanking.ts'
@@ -239,7 +239,25 @@ function AppBody() {
 function App() {
   // Created per mount (not module-level) so each `<App />` instance — and each test
   // render — gets its own cache; the production entry point mounts App exactly once.
-  const [queryClient] = useState(() => new QueryClient())
+  //
+  // `retry` (bug fix round 1, bug 2): react-query's own default retries every failure —
+  // including a permanent 4xx validation error, e.g. a 422 over a cap — 3 times with
+  // exponential backoff (~1s + 2s + 4s). That turns an already-rejected request into a
+  // ~7s delay plus 3 extra failed network calls before the inline error ever renders.
+  // A 4xx is never going to succeed on retry, so give up immediately for those; keep the
+  // existing default (up to 3 retries) for network errors and 5xx, which can be
+  // transient. None of `useSolve`/`useCaseDesign`/`useVehicleLoad`/`useVehicleRanking`
+  // set a per-query `retry`, so this one shared default governs all of them.
+  const [queryClient] = useState(() => new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: (failureCount, error) => {
+          if (error instanceof ApiError && error.status >= 400 && error.status <= 499) return false
+          return failureCount < 3
+        },
+      },
+    },
+  }))
   return (
     <QueryClientProvider client={queryClient}>
       <AppBody />

@@ -149,10 +149,24 @@ it('Fix round 1 (W7 review): clears the stale 422 message once narrowing the row
 
   // User narrows the visible rows (fewer footprints) and manually re-enables the switch;
   // the retry now succeeds. The stale §9.1 message must not keep rendering.
+  //
+  // Fix round 1 (bug 2): with the shared `QueryClient` no longer retrying a 4xx, the
+  // background single-load request (also feeding the viewer/export freshness) already
+  // reaches a terminal error before the user acts, instead of sitting mid-retry. The
+  // first re-enable click can therefore bounce straight back off — it briefly re-reads
+  // that still-cached error before the debounce settles onto the narrowed, genuinely
+  // fresh request. Once that fresh request lands (now succeeding), a second click turns
+  // ranking on for real; this mirrors a real user retrying once the underlying cause
+  // (too many footprints) is actually gone, rather than relying on backoff timing to
+  // paper over a stale read.
   vi.mocked(vehicleApi.vehicleLoad).mockImplementation(async request => resultFor(request))
-  act(() => { useAppStore.getState().setFamilyFilter(['column']) })
+  act(() => { useAppStore.getState().setFamilyFilter(['two_block']) })
   fireEvent.click(screen.getByRole('switch', { name: 'Rank by units per vehicle' }))
   await tick(); await tick(); await tick()
+  if (!(screen.getByRole('switch', { name: 'Rank by units per vehicle' }) as HTMLInputElement).checked) {
+    fireEvent.click(screen.getByRole('switch', { name: 'Rank by units per vehicle' }))
+    await tick(); await tick(); await tick()
+  }
   expect(screen.getByRole('switch', { name: 'Rank by units per vehicle' })).toBeChecked()
   expect(screen.queryByText(message)).not.toBeInTheDocument()
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()

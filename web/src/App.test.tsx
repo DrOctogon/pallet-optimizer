@@ -399,3 +399,46 @@ describe('App — Case mode Share/PDF are disabled while the design result is no
     expect(screen.getByRole('button', { name: 'PDF' })).not.toBeDisabled()
   })
 })
+
+/**
+ * No retry on client 4xx errors (Important bug, fix round 1): the shared `QueryClient`
+ * (`App.tsx`) used to rely on react-query's default `retry` (3 attempts with backoff),
+ * which also retries a permanent validation error — e.g. a 422 — turning an instantly
+ * rejected request into a ~7s delay plus 3 extra failed network calls before the error
+ * ever surfaces. `retry` must give up immediately for any `ApiError` with a 4xx status,
+ * while still retrying network errors and 5xx up to the existing default of 3 attempts.
+ */
+describe('App — shared QueryClient does not retry client 4xx errors (bug 2)', () => {
+  it('surfaces a 422 after exactly one request, with no retry backoff delay', async () => {
+    vi.mocked(api.solveRequest).mockRejectedValue(new api.ApiError(422, { detail: [] }, 'over the limit of 30,000'))
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    // No real delay needed: a 4xx must not wait out any retry backoff before erroring.
+    expect(api.solveRequest).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't calculate: over the limit of 30,000")
+
+    // Advancing well past the default backoff window (~1s + 2s + 4s) must not add calls.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000)
+    })
+    expect(api.solveRequest).toHaveBeenCalledTimes(1)
+  })
+
+  it('still retries a transient 503 up to the default 3 times', async () => {
+    vi.mocked(api.solveRequest).mockRejectedValue(new api.ApiError(503, null, 'server unavailable'))
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000)
+    })
+    expect(api.solveRequest).toHaveBeenCalledTimes(4)
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't calculate: server unavailable")
+  })
+})
