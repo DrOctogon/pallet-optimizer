@@ -1,0 +1,191 @@
+{
+  "paperboards": [
+    {
+      "key": "sbs-16",
+      "name": "SBS 16 pt",
+      "caliper_mm": 0.406,
+      "grammage_gsm": 352.0,
+      "derived": false
+    },
+    {
+      "key": "sbs-18",
+      "name": "SBS 18 pt",
+      "caliper_mm": 0.457,
+      "grammage_gsm": 396.0,
+      "derived": false
+    },
+    {
+      "key": "sbs-24",
+      "name": "SBS 24 pt",
+      "caliper_mm": 0.61,
+      "grammage_gsm": 528.0,
+      "derived": false
+    },
+    {
+      "key": "fbb-18",
+      "name": "Folding boxboard 18 pt",
+      "caliper_mm": 0.457,
+      "grammage_gsm": 396.0,
+      "derived": true
+    },
+    {
+      "key": "ccnb-20",
+      "name": "Recycled CCNB 20 pt",
+      "caliper_mm": 0.508,
+      "grammage_gsm": 440.0,
+      "derived": true
+    }
+  ],
+  "styles": [
+    {
+      "key": "rte",
+      "label": "Reverse tuck end",
+      "description": "top and bottom flaps tuck inward from opposite sides."
+    },
+    {
+      "key": "ste",
+      "label": "Straight tuck end",
+      "description": "top and bottom flaps hinge from the same panel and tuck straight in."
+    },
+    {
+      "key": "seal_end",
+      "label": "Seal end (full overlap)",
+      "description": "end flaps overlap fully and are glued shut."
+    },
+    {
+      "key": "auto_bottom",
+      "label": "Auto-bottom (crash lock)",
+      "description": "a tuck-end top over a self-locking crash-lock bottom."
+    }
+  ],
+  "vehicles": [
+    {
+      "key": "iso-20",
+      "name": "20' container",
+      "kind": "container",
+      "inside_mm": {
+        "length": 5898.0,
+        "width": 2352.0,
+        "height": 2393.0
+      },
+      "door_mm": {
+        "width": 2340.0,
+        "height": 2274.0
+      },
+      "max_payload_kg": 28200.0,
+      "source": "Maersk and Hapag-Lloyd spec sheets; payload: the lower of the two"
+    },
+    {
+      "key": "iso-40",
+      "name": "40' container",
+      "kind": "container",
+      "inside_mm": {
+        "length": 12032.0,
+        "width": 2352.0,
+        "height": 2393.0
+      },
+      "door_mm": {
+        "width": 2340.0,
+        "height": 2274.0
+      },
+      "max_payload_kg": 26700.0,
+      "source": "Maersk and Hapag-Lloyd spec sheets; lower of Hapag-Lloyd 26,700 vs Maersk 28,800"
+    },
+    {
+      "key": "iso-40hc",
+      "name": "40' high cube",
+      "kind": "container",
+      "inside_mm": {
+        "length": 12032.0,
+        "width": 2352.0,
+        "height": 2698.0
+      },
+      "door_mm": {
+        "width": 2340.0,
+        "height": 2577.0
+      },
+      "max_payload_kg": 26460.0,
+      "source": "Maersk and Hapag-Lloyd spec sheets; lower ends"
+    },
+    {
+      "key": "iso-45hc",
+      "name": "45' high cube",
+      "kind": "container",
+      "inside_mm": {
+        "length": 13556.0,
+        "width": 2352.0,
+        "height": 2698.0
+      },
+      "door_mm": {
+        "width": 2340.0,
+        "height": 2585.0
+      },
+      "max_payload_kg": 25660.0,
+      "source": "Hapag-Lloyd published ranges, lower ends"
+    },
+    {
+      "key": "us-53-van",
+      "name": "53' dry van",
+      "kind": "trailer",
+      "inside_mm": {
+        "length": 16002.0,
+        "width": 2489.2,
+        "height": 2743.2
+      },
+      "door_mm": {
+        "width": 2387.6,
+        "height": 2387.6
+      },
+      "max_payload_kg": 18143.6948,
+      "source": "migway, repackify, otrucking, cargo-planner; door: majority view"
+    },
+    {
+      "key": "us-48-van",
+      "name": "48' dry van",
+      "kind": "trailer",
+      "inside_mm": {
+        "length": 14478.0,
+        "width": 2489.2,
+        "height": 2743.2
+      },
+      "door_mm": {
+        "width": 2387.6,
+        "height": 2387.6
+      },
+      "max_payload_kg": 18143.6948,
+      "source": "migway, repackify, otrucking, cargo-planner"
+    },
+    {
+      "key": "eu-136-curtain",
+      "name": "13.6 m curtainsider",
+      "kind": "trailer",
+      "inside_mm": {
+        "length": 13600.0,
+        "width": 2450.0,
+        "height": 2600.0
+      },
+      "door_mm": {
+        "width": 2450.0,
+        "height": 2600.0
+      },
+      "max_payload_kg": 24000.0,
+      "source": "loadoptima, calcargo, loadplan; side loading, so the door equals the inside cross-section"
+    },
+    {
+      "key": "eu-136-mega",
+      "name": "13.6 m mega trailer",
+      "kind": "trailer",
+      "inside_mm": {
+        "length": 13600.0,
+        "width": 2480.0,
+        "height": 3000.0
+      },
+      "door_mm": {
+        "width": 2480.0,
+        "height": 3000.0
+      },
+      "max_payload_kg": 22000.0,
+      "source": "loadoptima, calcargo, loadplan"
+    }
+  ]
+}
