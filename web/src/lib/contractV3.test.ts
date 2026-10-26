@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { caseDesignInputsV3Schema, caseDesignResultV3Schema } from './caseSchemaV3.ts'
 import { vehicleLoadInputsSchema, vehicleLoadResultSchema } from './vehicleSchema.ts'
-import { PAPERBOARDS } from './paperboardDefaults.ts'
+import { PAPERBOARDS, INNER_STYLES } from './paperboardDefaults.ts'
 import { VEHICLE_PRESETS } from './vehicleDefaults.ts'
 import caseRequestV3 from '../../../docs/contract/case-design-request.v3.example.json'
 import caseResultV3 from '../../../docs/contract/case-design-result.v3.example.json'
@@ -55,11 +55,7 @@ describe('catalog.v3.json', () => {
     expect(catalogV3.vehicles).toEqual(VEHICLE_PRESETS)
   })
 
-  it('styles has one entry per inner style, key/label present', () => {
-    expect(catalogV3.styles.map((s) => s.key)).toEqual(['rte', 'ste', 'seal_end', 'auto_bottom'])
-    for (const style of catalogV3.styles) {
-      expect(style.label.length).toBeGreaterThan(0)
-      expect(style.description.length).toBeGreaterThan(0)
-    }
+  it('styles deep-equals paperboardDefaults.ts INNER_STYLES', () => {
+    expect(catalogV3.styles).toEqual(INNER_STYLES)
   })
 })

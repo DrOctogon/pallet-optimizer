@@ -19,8 +19,10 @@ PAPERBOARDS: tuple[PaperBoard, ...] = (
 # --- §9 a11y copy: one line per inner style -------------------------------
 
 INNER_STYLE_DESCRIPTIONS: dict[InnerStyle, str] = {
-    "rte": "Reverse tuck end: top and bottom flaps tuck inward from opposite sides.",
-    "ste": "Straight tuck end: top and bottom flaps hinge from the same panel and tuck straight in.",
-    "seal_end": "Seal end (full overlap): end flaps overlap fully and are glued shut.",
-    "auto_bottom": "Auto-bottom (crash lock): a tuck-end top over a self-locking crash-lock bottom.",
+    "rte": "Reverse tuck end: The top and bottom tucks fold in from opposite panels.",
+    "ste": "Straight tuck end: The top and bottom flaps hinge from the same panel and tuck the same way.",
+    "seal_end": "Seal end: Both ends are full-overlap flaps that are glued shut, with no tucks.",
+    "auto_bottom": (
+        "Auto-bottom (crash lock): A crash-lock bottom pops flat to close, with a reverse tuck top."
+    ),
 }

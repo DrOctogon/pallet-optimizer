@@ -29,8 +29,10 @@ def test_paperboards_served(client):
 def test_paperboards_style_label_and_description(client):
     body = client.get("/api/paperboards").json()
     rte = next(s for s in body["styles"] if s["key"] == "rte")
+    # Wording matches web INNER_STYLES (controller finding: catalog wording
+    # had diverged from the reviewed UI copy; Python now mirrors it).
     assert rte["label"] == "Reverse tuck end"
-    assert rte["description"] == "top and bottom flaps tuck inward from opposite sides."
+    assert rte["description"] == "The top and bottom tucks fold in from opposite panels."
 
 
 # --- POST /api/vehicle-load --------------------------------------------------

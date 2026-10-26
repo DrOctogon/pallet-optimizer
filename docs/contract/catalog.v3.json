@@ -40,22 +40,22 @@
     {
       "key": "rte",
       "label": "Reverse tuck end",
-      "description": "top and bottom flaps tuck inward from opposite sides."
+      "description": "The top and bottom tucks fold in from opposite panels."
     },
     {
       "key": "ste",
       "label": "Straight tuck end",
-      "description": "top and bottom flaps hinge from the same panel and tuck straight in."
+      "description": "The top and bottom flaps hinge from the same panel and tuck the same way."
     },
     {
       "key": "seal_end",
-      "label": "Seal end (full overlap)",
-      "description": "end flaps overlap fully and are glued shut."
+      "label": "Seal end",
+      "description": "Both ends are full-overlap flaps that are glued shut, with no tucks."
     },
     {
       "key": "auto_bottom",
       "label": "Auto-bottom (crash lock)",
-      "description": "a tuck-end top over a self-locking crash-lock bottom."
+      "description": "A crash-lock bottom pops flat to close, with a reverse tuck top."
     }
   ],
   "vehicles": [
