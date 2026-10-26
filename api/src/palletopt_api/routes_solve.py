@@ -9,9 +9,11 @@ import logging
 from fastapi import APIRouter, Response
 from fastapi.responses import JSONResponse
 from palletopt_solver import Inputs, solve
+from palletopt_solver.vehicle import VehicleLoadInputs, load_vehicle
 
 from .models import ReportRequest
 from .report import InvalidSnapshotError, build_report, decode_snapshot
+from .report_vehicle import build_unit_load
 
 logger = logging.getLogger("palletopt_api")
 
@@ -50,8 +52,23 @@ def report_endpoint(req: ReportRequest) -> Response:
     if solution is None:
         return JSONResponse(status_code=404, content={"error": "unknown_solution_key"})
 
+    vehicle_result = None
+    vehicle_unit_load = None
+    if req.vehicle_load is not None:
+        vehicle_unit_load = build_unit_load("pallet", req.inputs.pallet, solution, solution.cases_per_pallet)
+        vehicle_result = load_vehicle(
+            VehicleLoadInputs(
+                schema_version=1,
+                mode="vehicle_load",
+                vehicle=req.vehicle_load.vehicle,
+                loads=[vehicle_unit_load],
+                gap_mm=req.vehicle_load.gap_mm,
+                allow_rotation=req.vehicle_load.allow_rotation,
+            )
+        )
+
     try:
-        pdf_bytes = build_report(req, result, solution, snapshot_png)
+        pdf_bytes = build_report(req, result, solution, snapshot_png, vehicle_result, vehicle_unit_load)
     except Exception:
         logger.exception("report build failed")
         return JSONResponse(status_code=500, content={"error": "solve_failed"})

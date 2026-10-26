@@ -19,10 +19,12 @@ from palletopt_solver.innerdesign import (
     CaseDesignInputsV3,
     design_cases_v3,
 )
+from palletopt_solver.vehicle import VehicleLoadInputs, load_vehicle
 from pydantic import Field
 
 from .models import CaseDesignReportRequest
 from .report_case import build_case_report
+from .report_vehicle import build_unit_load
 
 logger = logging.getLogger("palletopt_api")
 
@@ -116,16 +118,21 @@ def paperboards_endpoint() -> dict:
 
 @router.post("/case-design/report.pdf")
 def case_design_report_endpoint(req: CaseDesignReportRequest, request: Request) -> Response:
-    """`POST /api/case-design/report.pdf` (§9, task P11): re-solves
-    server-side (never trusts client-supplied candidate geometry), picks
-    the candidate by `candidate_key`, re-solves its `pallet_case` via
-    `solve()` (the same logic `/api/solve` uses), then renders the
-    two-page PDF for `pallet_solution_key` (or the best solution when
-    null).
+    """`POST /api/case-design/report.pdf` (§9, §10, task P11, A4):
+    re-solves server-side (never trusts client-supplied candidate
+    geometry), dispatching v2/v3 inputs the same way `/api/case-design`
+    does, picks the candidate by `candidate_key`, re-solves its
+    `pallet_case` via `solve()` (the same logic `/api/solve` uses), then
+    renders the PDF (case spec, pallet page, and an optional vehicle page
+    when `req.vehicle_load` is set) for `pallet_solution_key` (or the
+    best solution when null).
     """
     executor = request.app.state.case_executor
     try:
-        result = design_cases(req.inputs, executor=executor)
+        if isinstance(req.inputs, CaseDesignInputsV3):
+            result = design_cases_v3(req.inputs, executor=executor)
+        else:
+            result = design_cases(req.inputs, executor=executor)
     except Exception:
         logger.exception("case design failed")
         return JSONResponse(status_code=500, content={"error": "case_design_failed"})
@@ -161,8 +168,26 @@ def case_design_report_endpoint(req: CaseDesignReportRequest, request: Request) 
         logger.error("candidate %s has no pallet solutions on re-solve", req.candidate_key)
         return JSONResponse(status_code=500, content={"error": "solve_failed"})
 
+    vehicle_result = None
+    vehicle_unit_load = None
+    if req.vehicle_load is not None:
+        vehicle_unit_load = build_unit_load("case", req.inputs.pallet, solution, candidate.units_per_pallet)
+        vehicle_result = load_vehicle(
+            VehicleLoadInputs(
+                schema_version=1,
+                mode="vehicle_load",
+                vehicle=req.vehicle_load.vehicle,
+                loads=[vehicle_unit_load],
+                gap_mm=req.vehicle_load.gap_mm,
+                allow_rotation=req.vehicle_load.allow_rotation,
+            ),
+            executor=executor,
+        )
+
     try:
-        pdf_bytes = build_case_report(req, candidate, pallet_result, solution)
+        pdf_bytes = build_case_report(
+            req, candidate, pallet_result, solution, vehicle_result, vehicle_unit_load
+        )
     except Exception:
         logger.exception("case design report build failed")
         return JSONResponse(status_code=500, content={"error": "report_failed"})

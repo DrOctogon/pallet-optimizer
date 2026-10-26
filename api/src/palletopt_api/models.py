@@ -139,6 +139,9 @@ class ReportRequest(BaseModel):
     """Request body for `POST /api/report.pdf` (design spec §9). The server
     re-solves from `inputs` rather than trusting client-supplied geometry;
     `solution_key` picks which of the fresh solutions to report on.
+    `vehicle_load` (design spec §10, R13) is optional: when set, the PDF
+    gains a vehicle page built from a fresh server-side `load_vehicle()`
+    call, never from client-supplied counts.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -148,19 +151,31 @@ class ReportRequest(BaseModel):
     inputs: Inputs
     solution_key: str
     snapshot_png_base64: str | None = None
+    vehicle_load: VehicleSettings | None = None
+
+
+# design spec §7: the report endpoint accepts v2 or v3 case-design inputs,
+# discriminated the same way `/api/case-design` and `ProjectInputs` are
+# (R13/task-A4-brief.md: a v3 request with an inner must report on it).
+CaseDesignReportInputs = Annotated[
+    CaseDesignInputs | CaseDesignInputsV3, Field(discriminator="schema_version")
+]
 
 
 class CaseDesignReportRequest(BaseModel):
-    """Request body for `POST /api/case-design/report.pdf` (design spec §9;
-    task P11). The server re-solves from `inputs` (via `design_cases`, then
-    `solve()` on the chosen candidate's `pallet_case`) rather than trusting
-    client-supplied geometry; `candidate_key` picks the case candidate,
-    `pallet_solution_key` picks the pallet solution (null = the best one).
+    """Request body for `POST /api/case-design/report.pdf` (design spec §9,
+    §10; task P11, A4). The server re-solves from `inputs` (via
+    `design_cases`/`design_cases_v3`, then `solve()` on the chosen
+    candidate's `pallet_case`) rather than trusting client-supplied
+    geometry; `candidate_key` picks the case candidate, `pallet_solution_key`
+    picks the pallet solution (null = the best one). `vehicle_load` (R13)
+    is optional, same as `ReportRequest`'s.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    inputs: CaseDesignInputs
+    inputs: CaseDesignReportInputs
     candidate_key: str
     pallet_solution_key: str | None = None
     unit_system: Literal["imperial", "metric"]
+    vehicle_load: VehicleSettings | None = None
