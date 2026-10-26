@@ -3,7 +3,6 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { VehicleViewer3D } from './VehicleViewer3D.tsx'
-import { Viewer3D } from '../Viewer3D.tsx'
 import { CaseViewer3D } from '../case/CaseViewer3D.tsx'
 import { useAppStore } from '../../state/store.ts'
 import { useCaseStore } from '../../state/caseStore.ts'
@@ -48,31 +47,12 @@ describe('VehicleViewer3D', () => {
     rerender(<VehicleViewer3D {...props} solution={makeSolution()} isCurrent={false} />)
     expect(useVehicleLoad).toHaveBeenLastCalledWith(null)
   })
-  it('masks stale vehicle results and sends no load for a stale source pallet solve', () => {
-    const data = { schema_version: 1 as const, solver_version: '0.1.0', loads: [{ key: 'H|column|column', count: 30, floor_count: 30, payload_count: 34, units_per_vehicle: 60, limiting: 'floor' as const, reason: null, turned_count: 30, orientations: 'both' as const, payload_used_kg: 15621.6, payload_used_frac: 0.86, floor_used_frac: 0.9, cube_used_frac: 0.5, layout_key: null }], layouts: {}, meta: { distinct_footprints: 1, pool_degraded: false, timings_ms: {} } }
-    vi.mocked(useVehicleLoad).mockReturnValue({ data, isCurrent: false, error: null, isFetching: true })
-    useAppStore.setState({ palletView: 'vehicle', vehicleLoad: settings })
-    const { rerender } = render(<Viewer3D solution={makeSolution()} inputs={inputs} />, { wrapper })
-    expect(screen.getByRole('status')).toHaveTextContent('Updating…')
-    expect(screen.queryByText(/30 pallets/)).not.toBeInTheDocument()
-    vi.mocked(useSolve).mockReturnValue({ isCurrent: false, enabled: true, error: null, isFetching: true })
-    rerender(<Viewer3D solution={makeSolution()} inputs={{ ...inputs }} />)
-    expect(useVehicleLoad).toHaveBeenLastCalledWith(null)
-  })
   it('updates the canonical request immediately for gap, vehicle and rotation edits', () => {
     const props = { inputs, solution: makeSolution(), onSettingsChange: () => {}, unitSystem: 'metric' as const }
     const { rerender } = render(<VehicleViewer3D {...props} settings={settings} />, { wrapper })
     const edited = { ...settings, vehicle: VEHICLE_PRESETS[0]!, gap_mm: 25, allow_rotation: false }
     rerender(<VehicleViewer3D {...props} settings={edited} />)
     expect(vi.mocked(useVehicleLoad).mock.lastCall![0]).toMatchObject({ vehicle: edited.vehicle, gap_mm: 25, allow_rotation: false })
-  })
-  it('pallet tool toggles its own persisted view before the WebGL fallback', async () => {
-    render(<Viewer3D solution={makeSolution()} inputs={inputs} />, { wrapper })
-    await userEvent.click(screen.getByRole('button', { name: 'On vehicle' }))
-    expect(useAppStore.getState().palletView).toBe('vehicle')
-    expect(screen.getByText('Pick a vehicle to see how many pallets fit')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'On pallet' }))
-    expect(useAppStore.getState().palletView).toBe('pallet')
   })
   it('case designer offers On vehicle and solves the selected candidate pallet without a nested pallet toggle', async () => {
     const caseInputs = useCaseStore.getState().inputs

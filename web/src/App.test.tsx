@@ -135,6 +135,35 @@ describe('App — results live region (Important #4)', () => {
 })
 
 /**
+ * Single Pallet view toggle (Important bug, fix round 1): `PalletAppBody` and `Viewer3D`
+ * used to each render their own `role="group" aria-label="Pallet view"` toggle bound to
+ * the same `palletView` store field — a duplicate landmark/controls pair for assistive
+ * tech. Exactly one must exist, in both pallet and vehicle views, and it must still let
+ * the user switch back from On vehicle to On pallet.
+ */
+describe('App — single Pallet view toggle (bug 1)', () => {
+  it('renders exactly one Pallet view toggle in pallet view and in vehicle view, and toggles both ways', async () => {
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+
+    expect(screen.getAllByRole('group', { name: 'Pallet view' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'On pallet' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'On vehicle' }))
+    expect(screen.getAllByRole('group', { name: 'Pallet view' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'On vehicle' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('vehicle-empty')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'On pallet' }))
+    expect(screen.getAllByRole('group', { name: 'Pallet view' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'On pallet' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByTestId('vehicle-empty')).not.toBeInTheDocument()
+  })
+})
+
+/**
  * Mode switch and routing (task W4, §8): the mode switch lives in the header for both
  * modes. Switching to Case design swaps the whole layout for the case-design shell with
  * W5–W7 placeholder slots; switching back renders the untouched slice 1 layout with its
