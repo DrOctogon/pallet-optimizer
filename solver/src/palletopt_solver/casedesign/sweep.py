@@ -639,7 +639,7 @@ def solve_all(
     payloads = [request.model_dump_json() for _, request in jobs]
 
     pool_degraded = False
-    if executor is not None and not exact and len(jobs) > _POOL_MIN_JOBS:
+    if executor is not None and len(jobs) > _POOL_MIN_JOBS:
         try:
             raw_results = list(executor.map(solve_job, payloads, itertools.repeat(exact)))
         except BrokenProcessPool:
@@ -677,7 +677,7 @@ def apply_solve_result(cand: Candidate_, result: SolveResult) -> None:
 # --- §5.1 step 8: exact phase for the top 10 ----------------------------
 
 
-def run_exact_phase(working: dict[str, Candidate_]) -> None:
+def run_exact_phase(working: dict[str, Candidate_], *, executor: Executor | None = None) -> None:
     exact_done: set[str] = set()
     rounds = 0
     while rounds < climits.EXACT_ROUNDS:
@@ -692,7 +692,7 @@ def run_exact_phase(working: dict[str, Candidate_]) -> None:
         if not need:
             break
         jobs = [(k, working[k].pallet_inputs) for k in need]
-        results, _ = solve_all(jobs, exact=True, executor=None)
+        results, _ = solve_all(jobs, exact=True, executor=executor)
         for k in need:
             exact_done.add(k)
             apply_solve_result(working[k], results[k])
@@ -811,7 +811,7 @@ def design_cases(inputs: CaseDesignInputs, *, executor: Executor | None = None) 
     working = {key: cand for key, cand in solve_set if cand.pallet_summary is not None}
 
     t0 = time.perf_counter()
-    run_exact_phase(working)
+    run_exact_phase(working, executor=executor)
     timings["exact"] = round((time.perf_counter() - t0) * 1000, 1)
 
     ranked = rank(working, lambda c: c.board_area_per_unit_m2)

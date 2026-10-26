@@ -342,7 +342,7 @@ def _design_cases_v3_with_inner(
     working = {key: cand for key, cand in solve_set if cand.pallet_summary is not None}
 
     t0 = time.perf_counter()
-    run_exact_phase(working)
+    run_exact_phase(working, executor=executor)
     timings["exact"] = round((time.perf_counter() - t0) * 1000, 1)
 
     # §5.3: `units_per_pallet` must be PRODUCT units per pallet
