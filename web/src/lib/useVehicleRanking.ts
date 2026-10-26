@@ -20,10 +20,21 @@ export function useVehicleRanking(settings: VehicleSettings | null, loads: UnitL
   const query = useVehicleLoad(request)
   const [rankError, setRankError] = useState<string | null>(null)
   useEffect(() => {
-    if (settings?.rank_by_vehicle && query.error?.kind === 'too_many_footprints') {
+    // Fix round 1 (W7 review, Important): guard every branch on `rank_by_vehicle` being
+    // on. Without this guard, clearing `rankError` whenever `query.error` was falsy also
+    // fired for the unrelated background single-load request that keeps running while
+    // ranking is off (used for the viewer/export freshness), wiping the still-correct
+    // §9.1 message the moment the switch was turned off — before the user ever retried.
+    if (!settings?.rank_by_vehicle) return
+    if (query.error?.kind === 'too_many_footprints') {
       const count = query.error.message.match(/has (\d+) distinct pallet footprints/)?.[1]
       setRankError(count ? `Too many different pallet footprints to rank at once (${count}, limit 50); filter the table or turn off overhang.` : query.error.message)
       onChange({ ...settings, rank_by_vehicle: false })
+    } else {
+      // Ranking turned on again, the request inputs changed, or the retry simply
+      // succeeded: the stale message must not keep rendering (role="alert") next to a
+      // working switch.
+      setRankError(null)
     }
   }, [query.error?.kind, query.error?.message, settings, onChange])
   const current = isCurrent && contextCurrent && query.isCurrent

@@ -135,6 +135,29 @@ it('422 loads turns ranking off with the §9.1 message next to the switch', asyn
   expect(screen.getByText(message)).toBeInTheDocument()
 })
 
+it('Fix round 1 (W7 review): clears the stale 422 message once narrowing the rows and re-enabling succeeds', async () => {
+  const first = makeSolution()
+  const second = makeSolution({ solution_key: 'b', family: 'two_block' })
+  vi.mocked(api.solveRequest).mockResolvedValue(makeResult([first, second]))
+  useAppStore.getState().setVehicleLoad({ ...settings, rank_by_vehicle: true })
+  const message = 'Too many different pallet footprints to rank at once (51, limit 50); filter the table or turn off overhang.'
+  vi.mocked(vehicleApi.vehicleLoad).mockRejectedValue(new api.ApiError(422, { detail: [{ loc: ['body', 'loads'], msg: 'Value error, this request has 51 distinct pallet footprints, over the limit of 50; reduce the number of different pallet shapes' }] }, 'this request has 51 distinct pallet footprints, over the limit of 50; reduce the number of different pallet shapes'))
+  render(<App />)
+  await tick(); await tick(); await tick(8000)
+  expect(screen.getByRole('switch', { name: 'Rank by units per vehicle' })).not.toBeChecked()
+  expect(screen.getByText(message)).toBeInTheDocument()
+
+  // User narrows the visible rows (fewer footprints) and manually re-enables the switch;
+  // the retry now succeeds. The stale §9.1 message must not keep rendering.
+  vi.mocked(vehicleApi.vehicleLoad).mockImplementation(async request => resultFor(request))
+  act(() => { useAppStore.getState().setFamilyFilter(['column']) })
+  fireEvent.click(screen.getByRole('switch', { name: 'Rank by units per vehicle' }))
+  await tick(); await tick(); await tick()
+  expect(screen.getByRole('switch', { name: 'Rank by units per vehicle' })).toBeChecked()
+  expect(screen.queryByText(message)).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 it('Case rank sends one batch of distinct candidate keys using actual pallet-solve envelopes', async () => {
   const first = makeCandidateV3({ candidate_key: 'first' })
   const second = makeCandidateV3({ candidate_key: 'second', rank: 2, units_per_case: 6 })
