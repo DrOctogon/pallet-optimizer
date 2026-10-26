@@ -81,6 +81,22 @@ def _fmt_area_m2(value_m2: float, unit_system: str) -> str:
     return f"{value_m2:.4f} m\u00b2"
 
 
+# Fix (controller finding, task-A4 PDF readability): per-unit paperboard/
+# board weights are gram-scale, so `fmt_weight`'s one-decimal kg/lb (shared
+# with whole-case/whole-pallet weights, which are kg-scale) rounds them to
+# "0.0 lb"/"0.0 kg". Metric: grams, 1dp. Imperial: ounces (same conversion
+# as the web's `units.ts` `gToOz`, 1 oz = 28.349523125 g), 2dp. Only the
+# "Paperboard per unit"/"Board per unit" lines use this; every other
+# weight (gross weight, pallet weight, ...) keeps `fmt_weight` unchanged.
+_G_PER_OZ = 28.349523125
+
+
+def _fmt_weight_per_unit_g(value_g: float, unit_system: str) -> str:
+    if unit_system == "imperial":
+        return f"{value_g / _G_PER_OZ:.2f} oz"
+    return f"{value_g:.1f} g"
+
+
 def _dividers_line(dividers: Dividers, unit_system: str) -> str:
     if not dividers.enabled:
         return "Dividers: none"
@@ -115,7 +131,7 @@ def _inner_block_lines(req: CaseDesignReportRequest, candidate: CandidateV3) -> 
         f"{fmt_length(inner_record.blank_mm.height, unit_system)}",
         f"Units per inner: {inner_record.arrangement.units}",
         f"Paperboard per unit: {_fmt_area_m2(candidate.paperboard_area_per_unit_m2, unit_system)}; "
-        f"{fmt_weight(candidate.paperboard_weight_per_unit_g / 1000.0, unit_system)}",
+        f"{_fmt_weight_per_unit_g(candidate.paperboard_weight_per_unit_g, unit_system)}",
     ]
     if inner_spec.board.derived:
         lines.append(INNER_DERIVED_NOTE)
@@ -172,7 +188,7 @@ def case_spec_lines(req: CaseDesignReportRequest, candidate: Candidate | Candida
             f"Gross weight: {fmt_weight(candidate.gross_weight_kg, unit_system)}; "
             f"Case fill: {fmt_pct(candidate.case_fill)}",
             f"Board per unit: {_fmt_area_m2(candidate.board_area_per_unit_m2, unit_system)}; "
-            f"{fmt_weight(candidate.board_weight_per_unit_g / 1000.0, unit_system)}",
+            f"{_fmt_weight_per_unit_g(candidate.board_weight_per_unit_g, unit_system)}",
         ]
     )
     if case_spec.style == "wrap":

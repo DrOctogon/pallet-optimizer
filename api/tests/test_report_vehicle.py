@@ -15,6 +15,7 @@ on every test run.
 """
 
 import copy
+import re
 
 from palletopt_api.models import CaseDesignReportRequest, VehicleSettings
 from palletopt_api.report_case import case_spec_lines
@@ -439,3 +440,26 @@ def test_case_spec_lines_without_inner_has_no_inner_block(client):
     candidate = Candidate.model_validate(candidate_json)
     lines = case_spec_lines(req, candidate)
     assert "Inner carton" not in lines
+
+
+# --- controller finding: inner's per-unit weight readable, not "0.0 lb" ----
+
+
+def test_paperboard_per_unit_weight_imperial_shows_ounces_not_zero_lb(client):
+    """Same bug as `report_case.py`'s outer board-per-unit line, for the
+    inner block's 'Paperboard per unit' line."""
+    inputs = _v3_case_design_request_with_inner(board_key="sbs-18", board_name="SBS 18 pt", derived=False)
+    resp = client.post("/api/case-design", json=inputs)
+    assert resp.status_code == 200
+    candidate_json = resp.json()["candidates"][0]
+
+    from palletopt_solver.innerdesign import CandidateV3
+
+    req = CaseDesignReportRequest(
+        inputs=inputs, candidate_key=candidate_json["candidate_key"], unit_system="imperial"
+    )
+    candidate = CandidateV3.model_validate(candidate_json)
+    lines = case_spec_lines(req, candidate)
+    paperboard_line = next(line for line in lines if line.startswith("Paperboard per unit:"))
+    assert "0.0 lb" not in paperboard_line
+    assert re.search(r"\d+\.\d{2} oz$", paperboard_line), paperboard_line
