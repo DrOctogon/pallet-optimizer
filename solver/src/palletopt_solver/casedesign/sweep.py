@@ -496,6 +496,14 @@ class CaseStageOut:
     distinct: int
     survivors: list[tuple[str, Candidate_]]
     filtered: dict[str, int]
+    # Fix (controller finding, restores v2's pre-seam `timings_ms["bound"]`,
+    # dropped by the S0 refactor): the bounds step (§5.1 step 6, `_add_bounds`)
+    # is no longer separable from enumerate/derive/filter at the call-site of
+    # `case_stage`, so it's timed here, inside the stage, and threaded back
+    # out. Only the v2 path (casedesign.sweep.design_cases) surfaces it as a
+    # `timings_ms` key; v3 (innerdesign) ignores this field — its frozen
+    # contract example never had a `bound` key.
+    bound_ms: float = 0.0
 
 
 def case_stage(
@@ -518,8 +526,16 @@ def case_stage(
 
     kept = _derive_all(product, case.allowed_upright, raw_list)
     survivors, filtered_counts = _apply_filters(limits, kept)
+    t_bound0 = time.perf_counter()
     _add_bounds(pallet, constraints, survivors)
-    return CaseStageOut(raw=len(raw_list), distinct=len(kept), survivors=survivors, filtered=filtered_counts)
+    bound_ms = round((time.perf_counter() - t_bound0) * 1000, 1)
+    return CaseStageOut(
+        raw=len(raw_list),
+        distinct=len(kept),
+        survivors=survivors,
+        filtered=filtered_counts,
+        bound_ms=bound_ms,
+    )
 
 
 # --- §4.4 lazy per-candidate pallet limits -------------------------------
@@ -812,10 +828,17 @@ def design_cases(inputs: CaseDesignInputs, *, executor: Executor | None = None) 
     timings["enumerate"] = round((time.perf_counter() - t0) * 1000, 1)
 
     if stage.raw == 0:
+        timings["bound"] = 0.0
         timings["solve"] = 0.0
         timings["exact"] = 0.0
         timings["total"] = round((time.perf_counter() - t_total0) * 1000, 1)
         return _empty_result(timings)
+
+    # Fix (controller finding): v2's pre-seam `design_cases` timed the bounds
+    # step (§5.1 step 6) separately; `case_stage` now folds it in but reports
+    # it back via `stage.bound_ms`, so the key and its semantics (0.0 when
+    # empty, else the measured bounds-step duration) are unchanged.
+    timings["bound"] = stage.bound_ms
 
     duplicates = stage.raw - stage.distinct
 

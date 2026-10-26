@@ -3,9 +3,11 @@ candidate pipeline composing P1-P4 with the frozen slice-1 solver.
 """
 
 import copy
+import json
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from multiprocessing import get_context
+from pathlib import Path
 
 import pytest
 from palletopt_solver import Inputs, solve
@@ -567,3 +569,32 @@ def test_pool_degraded_fallback():
     degraded_json["meta"]["pool_degraded"] = False
 
     assert serial_json == degraded_json
+
+
+# --- regression: v2 timings_ms key order (controller finding, "bound") -----
+
+_CONTRACT_V2_RESULT = (
+    Path(__file__).resolve().parents[3] / "docs" / "contract" / "case-design-result.v2.example.json"
+)
+
+
+def test_timings_ms_key_order_matches_v2_contract_example():
+    """Commit ee10995's seam refactor dropped `timings_ms["bound"]` from the
+    v2 `design_cases` result (goldens zero timings_ms entirely, so the drop
+    went unnoticed). The frozen v2 contract example pins the key order:
+    enumerate, bound, solve, exact, total."""
+    expected_keys = list(json.loads(_CONTRACT_V2_RESULT.read_text())["meta"]["timings_ms"].keys())
+
+    result = design_cases(_request())
+
+    assert (
+        list(result.meta.timings_ms.keys())
+        == expected_keys
+        == [
+            "enumerate",
+            "bound",
+            "solve",
+            "exact",
+            "total",
+        ]
+    )
