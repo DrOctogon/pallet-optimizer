@@ -8,7 +8,7 @@ functions accept and return Python ints.
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from palletopt_solver.geometry import Rect, bbox, rects_overlap
+from palletopt_solver.geometry import Rect, bbox, bridged_rect_count
 from palletopt_solver.models import Limiting, Transform
 
 # Sentinel for an unbounded `max_layers`: larger than any realistic avail_h
@@ -107,16 +107,7 @@ def bridging_ratio(layer_a: Sequence[Rect], layer_b: Sequence[Rect]) -> float:
     """
     if not layer_b:
         return 0.0
-    bridged = 0
-    for rb in layer_b:
-        overlaps = 0
-        for ra in layer_a:
-            if rects_overlap(ra, rb):
-                overlaps += 1
-                if overlaps >= 2:
-                    break
-        if overlaps >= 2:
-            bridged += 1
+    bridged = bridged_rect_count(layer_a, layer_b)
     return round(bridged / len(layer_b), 6)
 
 

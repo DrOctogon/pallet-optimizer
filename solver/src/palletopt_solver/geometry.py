@@ -7,6 +7,8 @@ public functions accept and return Python ints.
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import numpy as np
+
 from palletopt_solver.models import Family
 
 Rect = tuple[int, int, int, int]  # (x, y, dx, dy)
@@ -55,6 +57,37 @@ def rects_overlap(r: Rect, s: Rect) -> bool:
     ox = min(rx + rdx, sx + sdx) - max(rx, sx)
     oy = min(ry + rdy, sy + sdy) - max(ry, sy)
     return ox > 0 and oy > 0
+
+
+def bridged_rect_count(layer_a: Sequence[Rect], layer_b: Sequence[Rect]) -> int:
+    """Count B footprints overlapping at least two A entries, exactly.
+
+    Compare integer interval endpoints in bounded row chunks. This is the same
+    positive-area test as rects_overlap, including edges and degenerate rects.
+    Form endpoints as Python ints first: int64 suffices for production geometry;
+    object arrays preserve the public Python-int domain beyond int64 as well.
+    """
+    if len(layer_a) < 2 or not layer_b:
+        return 0
+
+    def endpoints(rects):
+        bounds = [(x, y, x + dx, y + dy) for x, y, dx, dy in rects]
+        try:
+            return np.asarray(bounds, dtype=np.int64)
+        except OverflowError:
+            return np.asarray(bounds, dtype=object)
+
+    a = endpoints(layer_a)
+    b = endpoints(layer_b)
+    bridged = 0
+    for start in range(0, len(b), 128):
+        rows = b[start : start + 128]
+        # min(end) > max(start) avoids subtraction overflow and is exactly
+        # equivalent to rects_overlap's min(end) - max(start) > 0.
+        overlaps = np.minimum(rows[:, None, 2], a[None, :, 2]) > np.maximum(rows[:, None, 0], a[None, :, 0])
+        overlaps &= np.minimum(rows[:, None, 3], a[None, :, 3]) > np.maximum(rows[:, None, 1], a[None, :, 1])
+        bridged += int(np.count_nonzero(np.count_nonzero(overlaps, axis=1) >= 2))
+    return bridged
 
 
 def overlap_area(r: Rect, s: Rect) -> int:
