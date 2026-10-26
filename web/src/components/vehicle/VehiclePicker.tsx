@@ -325,9 +325,9 @@ export function VehiclePicker({
   const groups = ['Containers', 'US trailers', 'EU trailers', 'My vehicles']
 
   return (
-    <fieldset data-testid="vehicle-section">
+    <fieldset data-testid="vehicle-section" className="vehicle-section">
       <legend>Vehicle</legend>
-      <div className="field">
+      <div className="field vehicle-select-field">
         <label htmlFor="vehicle-select">Vehicle</label>
         <select id="vehicle-select" value={selectValue} disabled={disabled} onChange={handleSelectChange}>
           {!value && <option value={NONE_VALUE}>No vehicle</option>}
@@ -350,88 +350,101 @@ export function VehiclePicker({
           })}
         </select>
       </div>
-      <p>{GROUP_NOTE}</p>
-      {sourceNote && <p>{sourceNote}</p>}
+      {/* Presentational grouping only (round-2 D1 fix): the "Typical…" note and the
+          source/edited note collapse onto one small muted line instead of two full-width
+          paragraphs — no text/aria change, just a wrapper + CSS. */}
+      <div className="vehicle-notes">
+        <p>{GROUP_NOTE}</p>
+        {sourceNote && <p>{sourceNote}</p>}
+      </div>
 
       {value && (
         <>
-          <VehicleNumberField
-            id="vehicle-inside-length"
-            label="Inside length"
-            canonical={value.vehicle.inside_mm.length}
-            unitSystem={unitSystem}
-            disabled={disabled}
-            format={formatVehicleLength}
-            parse={parseVehicleLength}
-            onValid={(v) => editDims({ inside_mm: { length: v } })}
-            externalError={dimErrors.insideLength}
-          />
-          <VehicleNumberField
-            id="vehicle-inside-width"
-            label="Inside width"
-            canonical={value.vehicle.inside_mm.width}
-            unitSystem={unitSystem}
-            disabled={disabled}
-            format={formatVehicleLength}
-            parse={parseVehicleLength}
-            onValid={(v) => editDims({ inside_mm: { width: v } })}
-            externalError={dimErrors.insideWidth}
-          />
-          <VehicleNumberField
-            id="vehicle-inside-height"
-            label="Inside height"
-            canonical={value.vehicle.inside_mm.height}
-            unitSystem={unitSystem}
-            disabled={disabled}
-            format={formatVehicleLength}
-            parse={parseVehicleLength}
-            onValid={(v) => editDims({ inside_mm: { height: v } })}
-            externalError={dimErrors.insideHeight}
-          />
-          <VehicleNumberField
-            id="vehicle-door-width"
-            label="Door width"
-            canonical={value.vehicle.door_mm.width}
-            unitSystem={unitSystem}
-            disabled={disabled}
-            format={formatVehicleLength}
-            parse={parseVehicleLength}
-            onValid={(v) => editDims({ door_mm: { width: v } })}
-            externalError={dimErrors.doorWidth}
-          />
-          <VehicleNumberField
-            id="vehicle-door-height"
-            label="Door height"
-            canonical={value.vehicle.door_mm.height}
-            unitSystem={unitSystem}
-            disabled={disabled}
-            format={formatVehicleLength}
-            parse={parseVehicleLength}
-            onValid={(v) => editDims({ door_mm: { height: v } })}
-            externalError={dimErrors.doorHeight}
-          />
-          <VehicleNumberField
-            id="vehicle-payload"
-            label="Payload"
-            canonical={value.vehicle.max_payload_kg}
-            unitSystem={unitSystem}
-            disabled={disabled}
-            format={formatInputWeight}
-            parse={parseWeight}
-            onValid={(v) => editDims({ max_payload_kg: v })}
-            externalError={dimErrors.payload}
-          />
+          {/* Presentational wrapper only: lays the six dimension/door/payload fields out as
+              a compact multi-column grid instead of one tall stacked column (round-2 D1 fix). */}
+          <div className="vehicle-dims-grid">
+            <VehicleNumberField
+              id="vehicle-inside-length"
+              label="Inside length"
+              canonical={value.vehicle.inside_mm.length}
+              unitSystem={unitSystem}
+              disabled={disabled}
+              format={formatVehicleLength}
+              parse={parseVehicleLength}
+              onValid={(v) => editDims({ inside_mm: { length: v } })}
+              externalError={dimErrors.insideLength}
+            />
+            <VehicleNumberField
+              id="vehicle-inside-width"
+              label="Inside width"
+              canonical={value.vehicle.inside_mm.width}
+              unitSystem={unitSystem}
+              disabled={disabled}
+              format={formatVehicleLength}
+              parse={parseVehicleLength}
+              onValid={(v) => editDims({ inside_mm: { width: v } })}
+              externalError={dimErrors.insideWidth}
+            />
+            <VehicleNumberField
+              id="vehicle-inside-height"
+              label="Inside height"
+              canonical={value.vehicle.inside_mm.height}
+              unitSystem={unitSystem}
+              disabled={disabled}
+              format={formatVehicleLength}
+              parse={parseVehicleLength}
+              onValid={(v) => editDims({ inside_mm: { height: v } })}
+              externalError={dimErrors.insideHeight}
+            />
+            <VehicleNumberField
+              id="vehicle-door-width"
+              label="Door width"
+              canonical={value.vehicle.door_mm.width}
+              unitSystem={unitSystem}
+              disabled={disabled}
+              format={formatVehicleLength}
+              parse={parseVehicleLength}
+              onValid={(v) => editDims({ door_mm: { width: v } })}
+              externalError={dimErrors.doorWidth}
+            />
+            <VehicleNumberField
+              id="vehicle-door-height"
+              label="Door height"
+              canonical={value.vehicle.door_mm.height}
+              unitSystem={unitSystem}
+              disabled={disabled}
+              format={formatVehicleLength}
+              parse={parseVehicleLength}
+              onValid={(v) => editDims({ door_mm: { height: v } })}
+              externalError={dimErrors.doorHeight}
+            />
+            <VehicleNumberField
+              id="vehicle-payload"
+              label="Payload"
+              canonical={value.vehicle.max_payload_kg}
+              unitSystem={unitSystem}
+              disabled={disabled}
+              format={formatInputWeight}
+              parse={parseWeight}
+              onValid={(v) => editDims({ max_payload_kg: v })}
+              externalError={dimErrors.payload}
+            />
+          </div>
 
-          <button type="button" disabled={disabled} onClick={handleSave}>
-            Save as my vehicle
-          </button>
-          <button type="button" disabled={disabled || !exactMatch?.custom} onClick={handleDelete}>
-            Delete
-          </button>
+          <div className="vehicle-picker-actions">
+            <button type="button" disabled={disabled} onClick={handleSave}>
+              Save as my vehicle
+            </button>
+            <button type="button" disabled={disabled || !exactMatch?.custom} onClick={handleDelete}>
+              Delete
+            </button>
+          </div>
 
-          <GapField unitSystem={unitSystem} disabled={disabled} gapMm={value.gap_mm} onChange={(v) => onChange({ ...value, gap_mm: v })} />
+          <div className="vehicle-gap-field">
+            <GapField unitSystem={unitSystem} disabled={disabled} gapMm={value.gap_mm} onChange={(v) => onChange({ ...value, gap_mm: v })} />
+          </div>
 
-          <label>
+          <label className="vehicle-turned-label">
             <input
               type="checkbox"
               checked={value.allow_rotation}
