@@ -6,6 +6,7 @@ import type { CaseDesignInputsV3, CaseDesignResultV3 } from './caseSchemaV3.ts'
 import { designCases } from './caseApi.ts'
 import { ApiError } from './api.ts'
 import { stableKey } from './stableKey.ts'
+import { useLongRunning } from './useLongRunning.ts'
 
 const DEBOUNCE_MS = 300
 const INNER_SIZING_FIELD = 'inner.sizing'
@@ -17,6 +18,12 @@ export type UseCaseDesignResult = {
   /** True only when `data` is a real response for the current, settled inputs — never
    * for a stale `keepPreviousData` placeholder shown while a newer design is in flight. */
   isCurrent: boolean
+  /** True once the current request (keyed by the settled, debounced inputs) has been in
+   * flight for more than 3s (task W8, controller ruling R11) — the pallet search can
+   * legitimately take ~11s to ~135s for very small products. Drives the non-blocking
+   * `LongSearchNotice`; see `useLongRunning` for why it's keyed on `debouncedInputs`
+   * rather than just `isFetching`. */
+  isLongRunning: boolean
 }
 
 /** A 422 detail whose `loc` ends in `["inner", "sizing"]` (the Designed-inner cap, §9.1),
@@ -71,6 +78,11 @@ export function useCaseDesign(): UseCaseDesignResult {
 
   const queryError = (query.error as ApiError | null) ?? null
 
+  // Keyed on the settled, debounced inputs (not the raw, pre-debounce ones) so the 3s timer
+  // restarts for each *request*, not for every keystroke — and restarts again if the debounce
+  // settles on new inputs while the previous request is still pending (mid-flight change).
+  const isLongRunning = useLongRunning(query.isFetching, stableKey(debouncedInputs))
+
   useEffect(() => {
     const message = innerSizingDetailMessage(queryError)
     if (message !== null) useCaseStore.getState().setFieldError(INNER_SIZING_FIELD, message)
@@ -89,5 +101,6 @@ export function useCaseDesign(): UseCaseDesignResult {
     isFetching: query.isFetching,
     error: queryError,
     isCurrent,
+    isLongRunning,
   }
 }

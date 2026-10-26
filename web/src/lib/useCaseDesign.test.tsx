@@ -179,4 +179,129 @@ describe('useCaseDesign', () => {
       expect(useCaseStore.getState().fieldErrors['inner.sizing']).toBeUndefined()
     })
   })
+
+  describe('isLongRunning (task W8, controller ruling R11)', () => {
+    it('stays false for the first 3s of an in-flight request', async () => {
+      let resolveFirst!: (v: CaseDesignResultV3) => void
+      const first = new Promise<CaseDesignResultV3>((resolve) => {
+        resolveFirst = resolve
+      })
+      vi.mocked(caseApi.designCases).mockImplementationOnce(() => first)
+
+      const { result } = renderHook(() => useCaseDesign(), { wrapper: makeWrapper() })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+      expect(result.current.isFetching).toBe(true)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2999)
+      })
+      expect(result.current.isLongRunning).toBe(false)
+
+      resolveFirst(makeCaseDesignResultV3())
+    })
+
+    it('becomes true once the request has been pending for more than 3s', async () => {
+      let resolveFirst!: (v: CaseDesignResultV3) => void
+      const first = new Promise<CaseDesignResultV3>((resolve) => {
+        resolveFirst = resolve
+      })
+      vi.mocked(caseApi.designCases).mockImplementationOnce(() => first)
+
+      const { result } = renderHook(() => useCaseDesign(), { wrapper: makeWrapper() })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+      expect(result.current.isFetching).toBe(true)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000)
+      })
+      expect(result.current.isLongRunning).toBe(true)
+
+      resolveFirst(makeCaseDesignResultV3())
+    })
+
+    it('clears once the request resolves', async () => {
+      let resolveFirst!: (v: CaseDesignResultV3) => void
+      const first = new Promise<CaseDesignResultV3>((resolve) => {
+        resolveFirst = resolve
+      })
+      vi.mocked(caseApi.designCases).mockImplementationOnce(() => first)
+
+      const { result } = renderHook(() => useCaseDesign(), { wrapper: makeWrapper() })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3500)
+      })
+      expect(result.current.isLongRunning).toBe(true)
+
+      resolveFirst(makeCaseDesignResultV3())
+      await act(async () => {
+        await Promise.resolve()
+      })
+      await vi.waitFor(() => expect(result.current.isLongRunning).toBe(false))
+    })
+
+    it('clears and restarts when inputs change mid-flight, before the old request settled', async () => {
+      let resolveFirst!: (v: CaseDesignResultV3) => void
+      const first = new Promise<CaseDesignResultV3>((resolve) => {
+        resolveFirst = resolve
+      })
+      vi.mocked(caseApi.designCases).mockImplementationOnce(() => first)
+
+      const { result } = renderHook(() => useCaseDesign(), { wrapper: makeWrapper() })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3500)
+      })
+      expect(result.current.isLongRunning).toBe(true)
+
+      const second = new Promise<CaseDesignResultV3>(() => {
+        // never resolves within this test
+      })
+      vi.mocked(caseApi.designCases).mockImplementationOnce(() => second)
+      act(() => {
+        useCaseStore.getState().patchInputs({ pallet: { ...useCaseStore.getState().inputs.pallet, weight_kg: 33 } })
+      })
+
+      // Still mid-debounce: the superseding request hasn't actually started yet, so the old
+      // (still genuinely in-flight) request's notice must not flicker off on every keystroke.
+      expect(result.current.isLongRunning).toBe(true)
+
+      // Debounce settles on the new inputs: a genuinely new request begins, so the old
+      // request's already-elapsed time must not carry over to it.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+      expect(result.current.isLongRunning).toBe(false)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3500)
+      })
+      expect(result.current.isLongRunning).toBe(true)
+
+      resolveFirst(makeCaseDesignResultV3())
+    })
+
+    it('stays false when the request errors before 3s elapses', async () => {
+      vi.mocked(caseApi.designCases).mockRejectedValueOnce(new ApiError(500, null, 'boom'))
+
+      const { result } = renderHook(() => useCaseDesign(), { wrapper: makeWrapper() })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
+      await vi.waitFor(() => expect(result.current.error).not.toBeNull())
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000)
+      })
+      expect(result.current.isLongRunning).toBe(false)
+    })
+  })
 })

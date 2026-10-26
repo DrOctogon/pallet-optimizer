@@ -18,6 +18,7 @@ import { ModeSwitch } from './components/ModeSwitch.tsx'
 import { CaseInputPanel } from './components/case/CaseInputPanel.tsx'
 import { CandidateTable } from './components/case/CandidateTable.tsx'
 import { CaseNotices } from './components/case/CaseNotices.tsx'
+import { LongSearchNotice } from './components/case/LongSearchNotice.tsx'
 import { CandidateCompare } from './components/case/CandidateCompare.tsx'
 import { CaseViewer3D } from './components/case/CaseViewer3D.tsx'
 import { useSolve } from './lib/useSolve.ts'
@@ -51,7 +52,7 @@ type ShareDecodeError = { message: string; seq: number }
  * task-W5-report.md).
  */
 function CaseAppBody() {
-  const { data, error, isCurrent } = useCaseDesign()
+  const { data, error, isCurrent, isLongRunning } = useCaseDesign()
   const sizingKind = useCaseStore((s) => s.inputs.sizing.kind)
   const selectedKey = useCaseStore((s) => s.selectedKey)
   const product = useCaseStore((s) => s.inputs.product)
@@ -104,6 +105,7 @@ function CaseAppBody() {
           }
           onOpenLimits={() => setLimitsOpen(true)}
         />
+        <LongSearchNotice show={isLongRunning} />
         <CaseViewer3D candidate={selectedCandidate} product={product} caseSpec={caseSpec} isCurrent={isCurrent} vehicleQuery={vehicle.query} />
         {data && <CandidateCompare result={data} />}
       </main>
