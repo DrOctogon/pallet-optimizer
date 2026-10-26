@@ -3,14 +3,23 @@
 """
 
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from palletopt_solver import Inputs, solve
 from palletopt_solver.casedesign import design_cases
 from palletopt_solver.casedesign.catalog import BOARDS, CASE_PRESETS
 from palletopt_solver.casedesign.models import CaseDesignInputs
-from palletopt_solver.innerdesign import INNER_STYLE_DESCRIPTIONS, PAPERBOARDS
+from palletopt_solver.innerdesign import (
+    INNER_STYLE_DESCRIPTIONS,
+    PAPERBOARDS,
+    CaseDesignInputsV3,
+    design_cases_v3,
+)
+from pydantic import Field
 
 from .models import CaseDesignReportRequest
 from .report_case import build_case_report
@@ -35,17 +44,48 @@ def _replace_degraded_pool(app) -> None:
         old_executor.shutdown(wait=False, cancel_futures=True)
 
 
-@router.post("/case-design")
-def case_design_endpoint(inputs: CaseDesignInputs, request: Request) -> dict:
+class _CaseDesignRoute(APIRoute):
+    """Preserve Phase 2 error locs on this POST route only."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def preserve_v2_errors(request: Request):
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                errors = [
+                    {**error, "loc": ("body", *error["loc"][2:])}
+                    if tuple(error["loc"][:2]) == ("body", 2)
+                    else error
+                    for error in exc.errors()
+                ]
+                raise RequestValidationError(errors, body=exc.body) from None
+
+        return preserve_v2_errors
+
+
+def case_design_endpoint(
+    inputs: Annotated[CaseDesignInputs | CaseDesignInputsV3, Field(discriminator="schema_version")],
+    request: Request,
+) -> dict:
     executor = request.app.state.case_executor
     try:
-        result = design_cases(inputs, executor=executor)
+        if isinstance(inputs, CaseDesignInputsV3):
+            result = design_cases_v3(inputs, executor=executor)
+        else:
+            result = design_cases(inputs, executor=executor)
     except Exception:
         logger.exception("case design failed")
         return JSONResponse(status_code=500, content={"error": "case_design_failed"})
     if result.meta.pool_degraded and executor is not None:
         _replace_degraded_pool(request.app)
     return result.model_dump(mode="json")
+
+
+router.add_api_route(
+    "/case-design", case_design_endpoint, methods=["POST"], route_class_override=_CaseDesignRoute
+)
 
 
 @router.get("/boards")
