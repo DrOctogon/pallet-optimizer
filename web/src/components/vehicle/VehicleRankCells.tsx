@@ -24,7 +24,7 @@ export function VehicleRankCells({ rowKey, vehicleRanking, vehicleLoads, vehicle
   const load = vehicleLoads?.find(load => load.key === rowKey)
   const reason = entry?.count === 0 && load ? vehicleReason(entry, load, vehicleSettings, unitSystem) ?? (entry.limiting === 'payload' ? 'One pallet exceeds the vehicle payload.' : 'No pallet fits on this vehicle floor.') : undefined
   return <>
-    <td data-testid="cell-pallets_per_vehicle" title={reason ?? undefined} aria-description={reason ?? undefined}>{entry && entry.count > 0 ? entry.count.toLocaleString('en-US') : '—'}</td>
-    <td data-testid="cell-units_per_vehicle">{entry ? entry.units_per_vehicle.toLocaleString('en-US') : '—'}</td>
+    <td data-testid="cell-pallets_per_vehicle" className="col-pallets_per_vehicle" title={reason ?? undefined} aria-description={reason ?? undefined}>{entry && entry.count > 0 ? entry.count.toLocaleString('en-US') : '—'}</td>
+    <td data-testid="cell-units_per_vehicle" className="col-units_per_vehicle">{entry ? entry.units_per_vehicle.toLocaleString('en-US') : '—'}</td>
   </>
 }

@@ -942,19 +942,41 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   overflow-x: auto;
 }
 
-/* Column widths sum to just over 1000px, comfortably under the ~1144px available at
-   1440×900 with the sticky left panel open; `width: 100%` distributes the remaining
-   space across columns proportionally rather than leaving it as dead space on the
-   right. Compare(1), Units/pallet(3), Units/case(4), Arrangement(5) and Badges(12) are
-   widened past their original value so their header text / the "Best trade-off" badge
-   pill fit without a mid-word break or bleeding into the next column (V1 fix round 1
-   findings 2/3) — see the per-column comments below. */
+/* Column widths are keyed by a stable `.col-<key>` class (one per `ColumnKey`, set on
+   both the `<th>` and its matching `<td>`s in CandidateTable.tsx/VehicleRankCells.tsx)
+   instead of `:nth-child(n)` position. Position-based widths silently stopped matching
+   their intended column once the inner-carton columns (§9) could insert five extra
+   columns between Units/case and Arrangement, and the rank-by-vehicle columns two more
+   after Gross: at 1024px with an inner, the `:nth-child` rules' pixel widths summed to
+   exactly the table's available width by the 13th position, leaving every real column
+   past that point — Case board/unit, Gross, Badges, Actions — with no matching rule and
+   `table-layout: fixed`'s 0px default for unspecified columns, so they rendered
+   completely collapsed (0 `clientWidth`) and their content was unreachable even via this
+   container's `overflow-x: auto` (D1 visual-pass finding, DOM-measured). Keying by class
+   instead of position means every column keeps its own width regardless of which other
+   optional columns are present. */
 .candidate-table table {
   width: 100%;
-  min-width: 1090px;
+  min-width: 1048px;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--text-xs);
+}
+
+/* With the five inner columns present, the explicit widths below sum past the base
+   1048px min-width; grow the floor to match so `table-layout: fixed` renders each column
+   at its own specified width (scroll inside `.candidate-table`) instead of shrinking all
+   columns proportionally to fit the smaller floor. */
+.candidate-table:has(.col-units_per_inner) table {
+  min-width: 1608px;
+}
+
+.candidate-table:has(.col-pallets_per_vehicle) table {
+  min-width: 1228px;
+}
+
+.candidate-table:has(.col-units_per_inner):has(.col-pallets_per_vehicle) table {
+  min-width: 1788px;
 }
 
 .candidate-table th,
@@ -993,64 +1015,101 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   z-index: 1;
 }
 
-/* Compare(1) Rank(2) Units/pallet(3) Units/case(4) Arrangement(5) Outside size(6)
-   Case fill(7) Pallet fill(8) Board/unit(9) Board weight/unit(10) Gross(11)
-   Badges(12) Actions(13) — fixed column order from `CandidateTable.tsx`'s `COLUMNS`. */
-.candidate-table th:nth-child(1),
-.candidate-table td:nth-child(1) {
+/* Compare(col-compare) Rank(col-rank) Units/pallet(col-units_per_pallet)
+   Units/case(col-units_per_case) — always present, in that order — then, only with an
+   inner, Units/inner Inner-arrangement Inner-size Paperboard/unit Total-board/unit, then
+   the always-present Arrangement Outside-size Case-fill Pallet-fill Case-board/unit
+   Gross, then, only when ranking by vehicle, Pallets/vehicle Units/vehicle, then the
+   always-present Badges Actions. `CandidateTable.tsx`'s `columnsFor` is the single
+   source of truth for which of these appear and in what order; the widths below apply
+   by class regardless of position. */
+.candidate-table th.col-compare,
+.candidate-table td.col-compare {
   width: 84px;
   text-align: center;
   padding-right: 4px;
 }
 
-.candidate-table th:nth-child(2),
-.candidate-table td:nth-child(2) {
+.candidate-table th.col-rank,
+.candidate-table td.col-rank {
   width: 50px;
 }
 
-.candidate-table th:nth-child(3),
-.candidate-table td:nth-child(3) {
+.candidate-table th.col-units_per_pallet,
+.candidate-table td.col-units_per_pallet {
   width: 100px;
 }
 
-.candidate-table th:nth-child(4),
-.candidate-table td:nth-child(4) {
+.candidate-table th.col-units_per_case,
+.candidate-table td.col-units_per_case {
   width: 88px;
 }
 
-.candidate-table th:nth-child(5),
-.candidate-table td:nth-child(5) {
+/* Inner columns (§9), present only when at least one visible candidate has an inner. */
+.candidate-table th.col-units_per_inner,
+.candidate-table td.col-units_per_inner {
+  width: 92px;
+}
+
+.candidate-table th.col-inner_arrangement,
+.candidate-table td.col-inner_arrangement {
+  width: 130px;
+}
+
+.candidate-table th.col-inner_size,
+.candidate-table td.col-inner_size {
+  width: 112px;
+}
+
+.candidate-table th.col-paperboard_per_unit,
+.candidate-table td.col-paperboard_per_unit {
+  width: 112px;
+}
+
+.candidate-table th.col-board_weight_per_unit,
+.candidate-table td.col-board_weight_per_unit {
+  width: 112px;
+}
+
+.candidate-table th.col-arrangement,
+.candidate-table td.col-arrangement {
   width: 124px;
 }
 
-.candidate-table th:nth-child(6),
-.candidate-table td:nth-child(6) {
+.candidate-table th.col-outside,
+.candidate-table td.col-outside {
   width: 92px;
 }
 
-.candidate-table th:nth-child(7),
-.candidate-table td:nth-child(7) {
+.candidate-table th.col-case_fill,
+.candidate-table td.col-case_fill {
   width: 60px;
 }
 
-.candidate-table th:nth-child(8),
-.candidate-table td:nth-child(8) {
+.candidate-table th.col-pallet_fill,
+.candidate-table td.col-pallet_fill {
   width: 64px;
 }
 
-.candidate-table th:nth-child(9),
-.candidate-table td:nth-child(9) {
+.candidate-table th.col-board_per_unit,
+.candidate-table td.col-board_per_unit {
   width: 80px;
 }
 
-.candidate-table th:nth-child(10),
-.candidate-table td:nth-child(10) {
-  width: 92px;
+.candidate-table th.col-gross,
+.candidate-table td.col-gross {
+  width: 56px;
 }
 
-.candidate-table th:nth-child(11),
-.candidate-table td:nth-child(11) {
-  width: 56px;
+/* Rank-by-units-per-vehicle columns (§9), present only while that switch is on. */
+.candidate-table th.col-pallets_per_vehicle,
+.candidate-table td.col-pallets_per_vehicle {
+  width: 90px;
+}
+
+.candidate-table th.col-units_per_vehicle,
+.candidate-table td.col-units_per_vehicle {
+  width: 90px;
 }
 
 /* Widened from 100px: the "★ Best trade-off" pill alone needs ~125px at this
@@ -1059,13 +1118,13 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
    `flex-wrap` still stacks a second badge onto its own line within this column when
    both don't fit side by side — this only had to grow enough for the single widest
    pill, not for every badge combination at once. */
-.candidate-table th:nth-child(12),
-.candidate-table td:nth-child(12) {
+.candidate-table th.col-badges,
+.candidate-table td.col-badges {
   width: 150px;
 }
 
-.candidate-table th:nth-child(13),
-.candidate-table td:nth-child(13) {
+.candidate-table th.col-actions,
+.candidate-table td.col-actions {
   width: 100px;
 }
 

@@ -350,17 +350,17 @@ export function CandidateTable({ result, isCurrent = true, ...vehicle }: { resul
       <table data-testid="candidate-table">
         <thead>
           <tr>
-            <th scope="col">Compare</th>
+            <th scope="col" className="col-compare">Compare</th>
             {columns.map((c) => (
-              <th key={c.key} scope="col" aria-sort={vehicle.vehicleSettings?.rank_by_vehicle ? 'none' : sort?.key === c.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+              <th key={c.key} scope="col" className={`col-${c.key}`} aria-sort={vehicle.vehicleSettings?.rank_by_vehicle ? 'none' : sort?.key === c.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
                 <button type="button" onClick={() => handleSort(c.key)}>
                   {renderHeaderLabel(c.label)}
                 </button>
               </th>
             ))}
-            {vehicle.vehicleSettings?.rank_by_vehicle && <><th scope="col">Pallets/vehicle</th><th scope="col" aria-sort="descending">Units/vehicle</th></>}
-            <th scope="col">Badges</th>
-            <th scope="col">Actions</th>
+            {vehicle.vehicleSettings?.rank_by_vehicle && <><th scope="col" className="col-pallets_per_vehicle">Pallets/vehicle</th><th scope="col" className="col-units_per_vehicle" aria-sort="descending">Units/vehicle</th></>}
+            <th scope="col" className="col-badges">Badges</th>
+            <th scope="col" className="col-actions">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -383,7 +383,7 @@ export function CandidateTable({ result, isCurrent = true, ...vehicle }: { resul
                 onClick={() => selectRow(c.candidate_key)}
                 onKeyDown={(e) => onRowKeyDown(e, c.candidate_key)}
               >
-                <td>
+                <td className="col-compare">
                   <input
                     type="checkbox"
                     data-testid={`compare-${c.candidate_key}`}
@@ -396,12 +396,12 @@ export function CandidateTable({ result, isCurrent = true, ...vehicle }: { resul
                   />
                 </td>
                 {columns.map((col) => (
-                  <td key={col.key} data-testid={`cell-${col.key}`}>
+                  <td key={col.key} data-testid={`cell-${col.key}`} className={`col-${col.key}`}>
                     {col.render(c, unitSystem)}
                   </td>
                 ))}
                 <VehicleRankCells {...vehicle} rowKey={c.candidate_key} unitSystem={unitSystem} />
-                <td data-testid="cell-badges" className="badges-cell">
+                <td data-testid="cell-badges" className="badges-cell col-badges">
                   <span className="badges-cell-inner">
                     {badges.map((b) => (
                       <span key={b.label} className={b.variant === 'success' ? 'badge badge-success' : 'badge badge-neutral'} title={b.title}>
@@ -410,7 +410,7 @@ export function CandidateTable({ result, isCurrent = true, ...vehicle }: { resul
                     ))}
                   </span>
                 </td>
-                <td>
+                <td className="col-actions">
                   <button type="button" onClick={(e) => (e.stopPropagation(), handleSave(c))} disabled={savedKeys.has(c.candidate_key)}>
                     {savedKeys.has(c.candidate_key) ? 'Saved' : 'Save this case'}
                   </button>
