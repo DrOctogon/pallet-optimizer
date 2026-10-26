@@ -63,6 +63,7 @@ Research (internal): `docs/research/inner-vehicles/0-decisions.md` … `5-compet
    - Designed inner: typical (6 per inner × 4 per case, upright product) ≤ 2.0 s; range (units per inner 2–12 × inners per case 2–12, upright) ≤ 3.0 s; worst legal under §4.6 ≤ 5.0 s.
    - Vehicle: one vehicle × one standard pallet load ≤ 0.2 s; worst legal vehicle request (§6.5) ≤ 5.0 s (measured 3.3 s, §6.5a).
    - If a target is missed: stop and report; don't loosen it silently.
+   - **R11 (controller ruling):** these Designed/Fixed targets apply to the spec's own reference products. The R10 tiny-product stress rows (30×20×10 mm product on a full GMA pallet, Designed 6×4 upright and all-uprights [2,4]×[2,4]) are recorded measurements with regression ceilings (25 s, 200 s) rather than product speed targets, measured at 10.86 s and 135.21 s respectively after I6's three exact-output speedups; the web client shows a long-search notice for these; further speedup is follow-up work.
 9. **Determinism.** The same request gives a JSON-equal result (excluding `meta.timings_ms`) with or without the pool, for both new endpoints.
 10. **Back-compat.** The v1 and v2 contract example files are byte-identical; every slice 1 and Phase 2 test stays green; a v2 request returns a v2 result; v1 and v2 share links and projects still open.
 11. **End to end** (Playwright): Case design → turn on Inner carton → Designed with units per inner `6` and inners per case `4` → results show units/inner and inner size → select the top row → **In case** shows inners with products → **On vehicle** → pick 40' container → the summary shows pallets per vehicle and units per vehicle → toggle "Rank by units per vehicle" → share link opens the same view in a new page → PDF contains the vehicle page → in the pallet tool, pick 53' dry van → **On vehicle** shows "30 pallets" for the starter case on GMA → back in the Case Designer with the inner switched **off**, On vehicle + share link round-trips too (v3 with `inner: null`).
@@ -259,6 +260,8 @@ The Phase 2 pool is reused (same lifespan-owned `ProcessPoolExecutor`, same off 
 | units 2–12 × inners 2–12, upright | 17,155 | 8,630 | 200 | 1.39 s |
 | units 2–8 × inners 2–8, all orientations | 29,341 | 14,783 | 200 | 4.05 s (over the cap) |
 | units 2–12 × inners 2–12, all orientations | 118,333 | 59,444 | 200 | 8.5 s (over the cap) |
+| R10/R11: 30×20×10 mm product, 6×4 upright, full GMA pallet | — | — | — | 10.86 s measured min (4-worker pool, post-speedup; regression ceiling 25 s) |
+| R10/R11: 30×20×10 mm product, all uprights [2,4]×[2,4], full GMA pallet | — | — | — | 135.21 s measured min (4-worker pool, post-speedup; regression ceiling 200 s) |
 
 The brute-force alternative (one Phase 2 sweep per inner shape) took 23.4 s for the third row's inputs (research 4 §3). Enumeration in pure Python dominates the big rows (~20–65 µs per raw case candidate); the plan profiles and, if needed, vectorizes `case_stage` before the speed gate.
 
