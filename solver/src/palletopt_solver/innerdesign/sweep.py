@@ -54,6 +54,7 @@ from palletopt_solver.innerdesign.models import (
     InnerRecord,
 )
 from palletopt_solver.innerdesign.paperboard import DERIVED_STYLES
+from palletopt_solver.pipeline import LayerCache
 from palletopt_solver.units import kg, mm, q
 from palletopt_solver.version import SOLVER_VERSION
 
@@ -330,7 +331,8 @@ def _design_cases_v3_with_inner(
 
     t0 = time.perf_counter()
     jobs = [(key, cand.pallet_inputs) for key, cand in solve_set]
-    results, pool_degraded = solve_all(jobs, exact=False, executor=executor)
+    layer_caches: dict[str, LayerCache] = {}
+    results, pool_degraded = solve_all(jobs, exact=False, executor=executor, layer_caches=layer_caches)
     for key, cand in solve_set:
         apply_solve_result(cand, results[key])
     timings["solve"] = round((time.perf_counter() - t0) * 1000, 1)
@@ -342,7 +344,7 @@ def _design_cases_v3_with_inner(
     working = {key: cand for key, cand in solve_set if cand.pallet_summary is not None}
 
     t0 = time.perf_counter()
-    run_exact_phase(working, executor=executor)
+    run_exact_phase(working, executor=executor, layer_caches=layer_caches)
     timings["exact"] = round((time.perf_counter() - t0) * 1000, 1)
 
     # §5.3: `units_per_pallet` must be PRODUCT units per pallet

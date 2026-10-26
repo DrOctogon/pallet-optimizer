@@ -75,6 +75,7 @@ from palletopt_solver.casedesign.models import (
     Sizing,
     _BlankMm,
 )
+from palletopt_solver.pipeline import LayerCache
 from palletopt_solver.units import kg, mm, q, q_floor, qw, qw_floor
 from palletopt_solver.version import SOLVER_VERSION
 
@@ -621,34 +622,59 @@ def select_solve_set(
 # --- pallet solve: picklable worker entry point + pool/serial dispatch --
 
 
-def solve_job(inputs_json: str, exact: bool) -> str:
+def solve_job(inputs_json: str, exact: bool, layer_cache: LayerCache | None = None) -> str:
     """Top-level picklable worker entry point (P9 also uses this): parse,
     solve, re-serialize. Serial and pooled runs both go through this
-    function, so their output bytes are identical."""
+    function, so their output bytes are identical. The optional cache is
+    caller-owned; the two-argument API and JSON return value are unchanged."""
     request = Inputs.model_validate_json(inputs_json)
-    result = solve(request, exact_phase=exact)
+    result = solve(request, exact_phase=exact, _layer_cache=layer_cache)
     return result.model_dump_json()
 
 
+def _solve_cached_job(
+    inputs_json: str, exact: bool, layer_cache: LayerCache | None
+) -> tuple[str, LayerCache | None]:
+    """Return worker-local cache updates explicitly; never rely on pool affinity."""
+    if layer_cache is None:
+        return solve_job(inputs_json, exact), None
+    return solve_job(inputs_json, exact, layer_cache), layer_cache
+
+
 def solve_all(
-    jobs: list[tuple[str, Inputs]], *, exact: bool, executor: Executor | None
+    jobs: list[tuple[str, Inputs]],
+    *,
+    exact: bool,
+    executor: Executor | None,
+    layer_caches: dict[str, LayerCache] | None = None,
 ) -> tuple[dict[str, SolveResult], bool]:
     if not jobs:
         return {}, False
     keys = [key for key, _ in jobs]
     payloads = [request.model_dump_json() for _, request in jobs]
+    caches = [None if layer_caches is None else layer_caches.get(key, {}) for key in keys]
 
     pool_degraded = False
     if executor is not None and len(jobs) > _POOL_MIN_JOBS:
         try:
-            raw_results = list(executor.map(solve_job, payloads, itertools.repeat(exact)))
+            raw_results = list(executor.map(_solve_cached_job, payloads, itertools.repeat(exact), caches))
         except BrokenProcessPool:
             pool_degraded = True
-            raw_results = [solve_job(payload, exact) for payload in payloads]
+            raw_results = [
+                _solve_cached_job(payload, exact, cache)
+                for payload, cache in zip(payloads, caches, strict=True)
+            ]
     else:
-        raw_results = [solve_job(payload, exact) for payload in payloads]
+        raw_results = [
+            _solve_cached_job(payload, exact, cache) for payload, cache in zip(payloads, caches, strict=True)
+        ]
 
-    results = {key: SolveResult.model_validate_json(raw) for key, raw in zip(keys, raw_results, strict=True)}
+    results = {}
+    for key, (raw, cache) in zip(keys, raw_results, strict=True):
+        results[key] = SolveResult.model_validate_json(raw)
+        if layer_caches is not None:
+            assert cache is not None
+            layer_caches[key] = cache
     return results, pool_degraded
 
 
@@ -677,7 +703,12 @@ def apply_solve_result(cand: Candidate_, result: SolveResult) -> None:
 # --- §5.1 step 8: exact phase for the top 10 ----------------------------
 
 
-def run_exact_phase(working: dict[str, Candidate_], *, executor: Executor | None = None) -> None:
+def run_exact_phase(
+    working: dict[str, Candidate_],
+    *,
+    executor: Executor | None = None,
+    layer_caches: dict[str, LayerCache] | None = None,
+) -> None:
     exact_done: set[str] = set()
     rounds = 0
     while rounds < climits.EXACT_ROUNDS:
@@ -692,7 +723,7 @@ def run_exact_phase(working: dict[str, Candidate_], *, executor: Executor | None
         if not need:
             break
         jobs = [(k, working[k].pallet_inputs) for k in need]
-        results, _ = solve_all(jobs, exact=True, executor=executor)
+        results, _ = solve_all(jobs, exact=True, executor=executor, layer_caches=layer_caches)
         for k in need:
             exact_done.add(k)
             apply_solve_result(working[k], results[k])
@@ -794,7 +825,8 @@ def design_cases(inputs: CaseDesignInputs, *, executor: Executor | None = None) 
 
     t0 = time.perf_counter()
     jobs = [(key, cand.pallet_inputs) for key, cand in solve_set]
-    results, pool_degraded = solve_all(jobs, exact=False, executor=executor)
+    layer_caches: dict[str, LayerCache] = {}
+    results, pool_degraded = solve_all(jobs, exact=False, executor=executor, layer_caches=layer_caches)
     for key, cand in solve_set:
         apply_solve_result(cand, results[key])
     timings["solve"] = round((time.perf_counter() - t0) * 1000, 1)
@@ -811,7 +843,7 @@ def design_cases(inputs: CaseDesignInputs, *, executor: Executor | None = None) 
     working = {key: cand for key, cand in solve_set if cand.pallet_summary is not None}
 
     t0 = time.perf_counter()
-    run_exact_phase(working, executor=executor)
+    run_exact_phase(working, executor=executor, layer_caches=layer_caches)
     timings["exact"] = round((time.perf_counter() - t0) * 1000, 1)
 
     ranked = rank(working, lambda c: c.board_area_per_unit_m2)

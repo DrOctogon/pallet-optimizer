@@ -423,10 +423,10 @@ def test_exact_top_k_rounds(monkeypatch):
     calls: list[tuple[str, bool]] = []
     original_solve_job = sweep.solve_job
 
-    def spy(inputs_json: str, exact: bool) -> str:
+    def spy(inputs_json: str, exact: bool, layer_cache=None) -> str:
         request = Inputs.model_validate_json(inputs_json)
         calls.append((request.case.model_dump_json(), exact))
-        return original_solve_job(inputs_json, exact)
+        return original_solve_job(inputs_json, exact, layer_cache)
 
     monkeypatch.setattr(sweep, "solve_job", spy)
 
