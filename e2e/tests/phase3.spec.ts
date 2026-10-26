@@ -130,11 +130,8 @@ test('Case Designer inner carton + vehicle end-to-end flow (criterion 11)', asyn
   // starter case on the default GMA pallet ---------------------------------------------------
   await page.getByRole('button', { name: 'Pallet', exact: true }).click()
   await expect(page.getByTestId('solution-table')).toBeVisible()
-  // Known product bug (not fixed here; see task-E1-report.md): the pallet tool's "Pallet
-  // view" toggle is rendered twice (App.tsx's PalletAppBody and, redundantly, inside
-  // Viewer3D.tsx itself), both bound to the same palletView state — `.first()` works
-  // around the resulting strict-mode ambiguity without touching product code.
-  await page.getByRole('button', { name: 'On vehicle' }).first().click()
+  await expect(page.getByRole('group', { name: 'Pallet view' })).toHaveCount(1)
+  await page.getByRole('group', { name: 'Pallet view' }).getByRole('button', { name: 'On vehicle' }).click()
   await expect(page.getByTestId('vehicle-empty')).toBeVisible()
 
   const palletVehicleResponse = page.waitForResponse((res) => res.url().includes('/api/vehicle-load') && res.request().method() === 'POST')
@@ -179,6 +176,11 @@ test('Failure states are legible: Designed-inner cap, DOOR_TOO_NARROW, On-vehicl
   const pageErrors: string[] = []
   wireConsoleCapture(page, consoleErrors, pageErrors)
   context.on('page', (p) => wireConsoleCapture(p, consoleErrors, pageErrors))
+  // Count real 422 responses the page receives so the console check can prove none were retried.
+  let capture422Count = 0
+  page.on('response', (res) => {
+    if (res.status() === 422) capture422Count += 1
+  })
   await rerouteApiIfNeeded(context)
 
   await page.goto('/')
@@ -189,9 +191,8 @@ test('Failure states are legible: Designed-inner cap, DOOR_TOO_NARROW, On-vehicl
   // --- On vehicle before a vehicle is picked shows the empty-state prompt, not a blank
   // canvas (§9.1) — pallet tool, default starter case on the default GMA pallet --------------
   await expect(page.getByTestId('solution-table')).toBeVisible()
-  // Known product bug (not fixed here; see task-E1-report.md): duplicate "Pallet view"
-  // toggle (App.tsx + Viewer3D.tsx) — `.first()` sidesteps the strict-mode ambiguity.
-  await page.getByRole('button', { name: 'On vehicle' }).first().click()
+  await expect(page.getByRole('group', { name: 'Pallet view' })).toHaveCount(1)
+  await page.getByRole('group', { name: 'Pallet view' }).getByRole('button', { name: 'On vehicle' }).click()
   const vehicleEmpty = page.getByTestId('vehicle-empty')
   await expect(vehicleEmpty).toBeVisible()
   await expect(vehicleEmpty).toContainText('Pick a vehicle')
@@ -231,18 +232,19 @@ test('Failure states are legible: Designed-inner cap, DOOR_TOO_NARROW, On-vehicl
   await page.getByTestId('sizing-search').getByLabel('Inners per case').fill('2-12')
   await capResponse
 
-  // The cap error surfaces only once React Query's default retry/backoff on the 422 settles
-  // (not overridden to retry:false in useCaseDesign's useQuery) — a found product issue, not
-  // fixed here per the implementer contract (see task-E1-report.md); a generous timeout keeps
-  // this assertion correct rather than papering over a slow-but-eventually-right UI state.
-  await expect(page.locator('#inner-units-per-inner-cap-error')).toContainText('30,000', { timeout: 15000 })
+  // Client 4xx errors are not retried, so the inline cap message appears within the default
+  // timeout, and the centre "search too large" notice (a Phase 2 case-sizing message) stays off.
+  await expect(page.locator('#inner-units-per-inner-cap-error')).toContainText('30,000')
   await expect(page.locator('#sizing-counts-cap-error')).toContainText('30,000')
+  await expect(page.getByTestId('notice-search-too-large')).toHaveCount(0)
 
   // --- No console/page errors across the whole flow ------------------------------------------
-  // "Failed to load resource: ... 422" entries are Chrome's own network-tab logging of the
-  // *expected* 422s this test deliberately triggers (the Designed-inner cap) — inflated to 4
-  // per request (1 + 3 retries) by the same found react-query retry/backoff issue noted above,
-  // not a new failure. Every other console entry still fails the test, same as the other specs.
+  // Chrome logs one "Failed to load resource: ... 422" per rejected request. The cap scenario
+  // sends a request per edited field, but none may be retried: every 422 log must match a
+  // distinct 422 response the page actually received. Every other console entry fails the test.
+  const expected422Logs = consoleErrors.filter((e) => /Failed to load resource.*422/.test(e))
+  expect(expected422Logs.length).toBeGreaterThanOrEqual(1)
+  expect(expected422Logs.length).toBe(capture422Count)
   const unexpectedConsoleErrors = consoleErrors.filter((e) => !/Failed to load resource.*422/.test(e))
   expect(pageErrors, `uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([])
   expect(unexpectedConsoleErrors, `console errors:\n${unexpectedConsoleErrors.join('\n')}`).toEqual([])
