@@ -181,6 +181,18 @@ describe('CaseNotices — Designed inner over the cap (§9.1, 422 on ["inner","s
     expect(screen.queryByTestId('notice-inner-sizing-cap')).not.toBeInTheDocument()
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('does not show the case "search too large" notice for the inner-cap 422 error', () => {
+    const error = new ApiError(
+      422,
+      { detail: [{ loc: ['body', 3, 'inner', 'sizing'], msg: 'over the limit of 30,000' }] },
+      'over the limit of 30,000',
+    )
+    renderNotices({ result: null, error, mode: 'search' })
+
+    expect(screen.queryByTestId('notice-search-too-large')).not.toBeInTheDocument()
+    expect(screen.queryByText(/20,000 case shapes/)).not.toBeInTheDocument()
+  })
 })
 
 describe('CaseNotices — My cases, empty library', () => {

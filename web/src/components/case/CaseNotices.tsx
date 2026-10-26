@@ -84,11 +84,20 @@ function topReasons(result: NoticesResult): string[] {
     .map(([key]) => reasonText(key))
 }
 
-/** Detects the 422-on-`sizing` "search too large" error (§8), mirroring `CaseInputPanel`'s inline check. */
+/** Detects the 422-on-`sizing` "search too large" error (§8), mirroring `CaseInputPanel`'s
+ * `sizingErrorFor`: the Designed-inner cap (loc ending ["inner","sizing"]) is excluded — its
+ * message belongs to the two inner fields, not this centre notice. */
 function isSizingTooLargeError(error: ApiError | null | undefined): boolean {
   if (!error || error.status !== 422) return false
   const body = error.body as { detail?: Array<{ loc?: unknown[] }> } | null
-  return body?.detail?.some((d) => Array.isArray(d.loc) && d.loc.includes('sizing')) ?? false
+  return (
+    body?.detail?.some((d) => {
+      if (!Array.isArray(d.loc) || !d.loc.includes('sizing')) return false
+      const loc = d.loc
+      const isInnerSizingCap = loc.length >= 2 && loc[loc.length - 1] === 'sizing' && loc[loc.length - 2] === 'inner'
+      return !isInnerSizingCap
+    }) ?? false
+  )
 }
 
 function switchToSearch(onSwitchToSearch?: () => void) {
