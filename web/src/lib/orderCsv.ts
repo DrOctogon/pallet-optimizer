@@ -1,7 +1,7 @@
 // Pure CSV/TSV parser and writer for the mixed-pallet order grid (spec §8 "Paste and import").
 // Standalone: defines its own types, no dependency on mixed*.ts or mixedStore.ts.
 import type { UnitSystem } from './schema.ts'
-import { canonicalKg, canonicalMm, formatInputLength, formatInputWeight } from './units.ts'
+import { canonicalKg, canonicalMm } from './units.ts'
 
 export type { UnitSystem }
 
@@ -56,8 +56,15 @@ export interface ParseOrderResult {
   rows: ParsedRow[]
   unknownColumns: string[]
   missingColumns: string[]
+  /** Header text recognized more than once (R8), e.g. two `qty` columns. Non-empty means the import was stopped before any row was read. */
+  duplicateColumns: string[]
   bareUnits: boolean
   errors: CellError[]
+}
+
+/** The stop message for a header column recognized twice (R8), e.g. "Column qty appears twice." */
+export function duplicateColumnMessage(name: string): string {
+  return `Column ${name} appears twice.`
 }
 
 const MM_PER_IN = 25.4
@@ -183,44 +190,56 @@ interface HeaderField {
 interface HeaderMap {
   byField: Map<FieldKey, HeaderField>
   unknownColumns: string[]
+  duplicateColumns: string[]
   bareUnits: boolean
 }
 
 function matchHeaders(header: string[]): HeaderMap {
   const byField = new Map<FieldKey, HeaderField>()
   const unknownColumns: string[] = []
+  const duplicateColumns: string[] = []
   let bareUnits = false
 
   const lengthRe = /^(length|width|height)(?:_(mm|in))?$/
   const weightRe = /^(weight|max_weight_on_top)(?:_(kg|lb))?$/
 
+  // A header recognized a second time (R8) stops the import instead of silently
+  // overwriting the first column's data.
+  const claim = (key: FieldKey, name: string, index: number, suffix: UnitSuffix) => {
+    if (byField.has(key)) {
+      duplicateColumns.push(name)
+      return
+    }
+    byField.set(key, { index, suffix })
+  }
+
   header.forEach((rawHeader, index) => {
     const h = rawHeader.trim().toLowerCase()
     if (h === 'sku') {
-      byField.set('sku', { index, suffix: null })
+      claim('sku', 'sku', index, null)
       return
     }
     if (h === 'name') {
-      byField.set('name', { index, suffix: null })
+      claim('name', 'name', index, null)
       return
     }
     if (h === 'qty') {
-      byField.set('qty', { index, suffix: null })
+      claim('qty', 'qty', index, null)
       return
     }
     if (h === 'orientation') {
-      byField.set('orientation', { index, suffix: null })
+      claim('orientation', 'orientation', index, null)
       return
     }
     if (h === 'top_only') {
-      byField.set('topOnly', { index, suffix: null })
+      claim('topOnly', 'top_only', index, null)
       return
     }
     const lengthMatch = h.match(lengthRe)
     if (lengthMatch) {
       const suffix = (lengthMatch[2] as UnitSuffix) ?? null
       if (!suffix) bareUnits = true
-      byField.set(lengthMatch[1] as FieldKey, { index, suffix })
+      claim(lengthMatch[1] as FieldKey, lengthMatch[1], index, suffix)
       return
     }
     const weightMatch = h.match(weightRe)
@@ -228,13 +247,13 @@ function matchHeaders(header: string[]): HeaderMap {
       const suffix = (weightMatch[2] as UnitSuffix) ?? null
       if (!suffix) bareUnits = true
       const key: FieldKey = weightMatch[1] === 'weight' ? 'weight' : 'maxWeightOnTop'
-      byField.set(key, { index, suffix })
+      claim(key, weightMatch[1], index, suffix)
       return
     }
     unknownColumns.push(rawHeader.trim())
   })
 
-  return { byField, unknownColumns, bareUnits }
+  return { byField, unknownColumns, duplicateColumns, bareUnits }
 }
 
 // --- Numeric cell parsing (spec §8 decimal rules) -------------------------
@@ -459,7 +478,7 @@ function parseDataRow(
 export function parseOrderText(text: string, options: ParseOrderOptions): ParseOrderResult {
   const stripped = text.startsWith('\uFEFF') ? text.slice(1) : text
   if (stripped.trim() === '') {
-    return { rows: [], unknownColumns: [], missingColumns: [...REQUIRED_FIELDS], bareUnits: false, errors: [] }
+    return { rows: [], unknownColumns: [], missingColumns: [...REQUIRED_FIELDS], duplicateColumns: [], bareUnits: false, errors: [] }
   }
 
   const firstLineEnd = stripped.search(/\r\n|\r|\n/)
@@ -467,14 +486,24 @@ export function parseOrderText(text: string, options: ParseOrderOptions): ParseO
   const delimiter = detectDelimiter(firstLine)
   const records = tokenize(stripped, delimiter)
   if (records.length === 0) {
-    return { rows: [], unknownColumns: [], missingColumns: [...REQUIRED_FIELDS], bareUnits: false, errors: [] }
+    return { rows: [], unknownColumns: [], missingColumns: [...REQUIRED_FIELDS], duplicateColumns: [], bareUnits: false, errors: [] }
   }
 
   const header = records[0]
   const headerMap = matchHeaders(header)
+  if (headerMap.duplicateColumns.length > 0) {
+    return {
+      rows: [],
+      unknownColumns: headerMap.unknownColumns,
+      missingColumns: [],
+      duplicateColumns: headerMap.duplicateColumns,
+      bareUnits: false,
+      errors: [],
+    }
+  }
   const missingColumns = REQUIRED_FIELDS.filter((f) => !headerMap.byField.has(f))
   if (missingColumns.length > 0) {
-    return { rows: [], unknownColumns: headerMap.unknownColumns, missingColumns, bareUnits: false, errors: [] }
+    return { rows: [], unknownColumns: headerMap.unknownColumns, missingColumns, duplicateColumns: [], bareUnits: false, errors: [] }
   }
 
   const dataRecords = records.slice(1)
@@ -500,10 +529,45 @@ export function parseOrderText(text: string, options: ParseOrderOptions): ParseO
     errors.push(...rowErrors)
   })
 
-  return { rows, unknownColumns: headerMap.unknownColumns, missingColumns: [], bareUnits: headerMap.bareUnits, errors }
+  return {
+    rows,
+    unknownColumns: headerMap.unknownColumns,
+    missingColumns: [],
+    duplicateColumns: [],
+    bareUnits: headerMap.bareUnits,
+    errors,
+  }
+}
+
+function trimTrailingZeros(s: string): string {
+  if (!s.includes('.')) return s
+  return s.replace(/0+$/, '').replace(/\.$/, '')
 }
 
 // --- Writer and template ----------------------------------------------------
+
+/**
+ * Writes a length at full canonical precision (mm already quantized to 3 dp by
+ * `canonicalMm`; the imperial text is rounded to 6 dp so the kept µm is well under
+ * 1 µm of error — R7), not the grid's display formatter.
+ */
+function formatCanonicalLength(mm: number, unitSystem: UnitSystem): string {
+  if (unitSystem === 'imperial') {
+    return trimTrailingZeros((mm / MM_PER_IN).toFixed(6))
+  }
+  return trimTrailingZeros(mm.toFixed(3))
+}
+
+/**
+ * Writes a weight at full canonical precision (kg to 6 dp; imperial lb to 8 dp,
+ * matching `canonicalKg`'s own rounding — R7), not the grid's display formatter.
+ */
+function formatCanonicalWeight(kg: number, unitSystem: UnitSystem): string {
+  if (unitSystem === 'imperial') {
+    return trimTrailingZeros((kg / KG_PER_LB).toFixed(8))
+  }
+  return trimTrailingZeros(kg.toFixed(6))
+}
 
 function csvField(value: string): string {
   if (/[",\r\n]/.test(value)) {
@@ -544,13 +608,13 @@ function buildDataFields(row: OrderRow, unitSystem: UnitSystem): string[] {
   return [
     row.sku,
     row.name,
-    row.lengthMm !== null ? formatInputLength(row.lengthMm, unitSystem) : '',
-    row.widthMm !== null ? formatInputLength(row.widthMm, unitSystem) : '',
-    row.heightMm !== null ? formatInputLength(row.heightMm, unitSystem) : '',
-    row.weightKg !== null ? formatInputWeight(row.weightKg, unitSystem) : '',
+    row.lengthMm !== null ? formatCanonicalLength(row.lengthMm, unitSystem) : '',
+    row.widthMm !== null ? formatCanonicalLength(row.widthMm, unitSystem) : '',
+    row.heightMm !== null ? formatCanonicalLength(row.heightMm, unitSystem) : '',
+    row.weightKg !== null ? formatCanonicalWeight(row.weightKg, unitSystem) : '',
     row.qty !== null ? String(row.qty) : '',
     encodeOrientation(row.allowedUpright),
-    row.maxLoadOnTopKg !== null ? formatInputWeight(row.maxLoadOnTopKg, unitSystem) : '',
+    row.maxLoadOnTopKg !== null ? formatCanonicalWeight(row.maxLoadOnTopKg, unitSystem) : '',
     row.topOnly ? 'yes' : 'no',
   ]
 }

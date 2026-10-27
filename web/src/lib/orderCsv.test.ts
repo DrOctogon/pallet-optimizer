@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseOrderText, templateCsv, writeOrderCsv, type OrderRow } from './orderCsv.ts'
+import { duplicateColumnMessage, parseOrderText, templateCsv, writeOrderCsv, type OrderRow } from './orderCsv.ts'
 
 describe('parseOrderText — delimiter and quoting', () => {
   it('parses quoted fields with an embedded comma and doubled quotes', () => {
@@ -209,6 +209,51 @@ describe('writer / template', () => {
       expect(result.missingColumns).toEqual([])
       expect(result.rows).toHaveLength(2)
     }
+  })
+
+  it('round trips a metric length finer than display precision exactly (R7)', () => {
+    const rows: OrderRow[] = [{ ...sampleRows[0], lengthMm: 260.35 }]
+    const csv = writeOrderCsv(rows, 'metric')
+    const result = parseOrderText(csv, { unitSystem: 'metric' })
+    expect(result.errors).toEqual([])
+    expect(result.rows[0].lengthMm).toBe(260.35)
+  })
+
+  it('round trips a metric weight finer than display precision exactly (R7)', () => {
+    const rows: OrderRow[] = [{ ...sampleRows[0], weightKg: 12.34567 }]
+    const csv = writeOrderCsv(rows, 'metric')
+    const result = parseOrderText(csv, { unitSystem: 'metric' })
+    expect(result.errors).toEqual([])
+    expect(result.rows[0].weightKg).toBe(12.34567)
+  })
+
+  it('round trips the same fine length/weight through imperial within 1 µm / 1 mg (R7)', () => {
+    const rows: OrderRow[] = [{ ...sampleRows[0], lengthMm: 260.35, weightKg: 12.34567 }]
+    const csv = writeOrderCsv(rows, 'imperial')
+    const result = parseOrderText(csv, { unitSystem: 'imperial' })
+    expect(result.errors).toEqual([])
+    expect(Math.abs(result.rows[0].lengthMm! - 260.35)).toBeLessThanOrEqual(0.001)
+    expect(Math.abs(result.rows[0].weightKg! - 12.34567)).toBeLessThanOrEqual(0.000001)
+  })
+})
+
+describe('duplicate headers (R8)', () => {
+  it('stops the import when a header is recognized twice and names the field', () => {
+    const text =
+      'sku,name,length_mm,width_mm,height_mm,weight_kg,qty,qty,orientation,max_weight_on_top_kg,top_only\n' +
+      'A-1,Case,300,200,150,12.5,1,48,H,,no\n'
+    const result = parseOrderText(text, { unitSystem: 'metric' })
+    expect(result.rows).toEqual([])
+    expect(result.duplicateColumns).toEqual(['qty'])
+    expect(duplicateColumnMessage(result.duplicateColumns[0])).toBe('Column qty appears twice.')
+  })
+
+  it('reports no duplicate columns when every header is unique', () => {
+    const text =
+      'sku,name,length_mm,width_mm,height_mm,weight_kg,qty,orientation,max_weight_on_top_kg,top_only\n' +
+      'A-1,Case,300,200,150,12.5,48,H,,no\n'
+    const result = parseOrderText(text, { unitSystem: 'metric' })
+    expect(result.duplicateColumns).toEqual([])
   })
 })
 

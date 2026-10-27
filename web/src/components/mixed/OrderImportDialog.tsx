@@ -5,7 +5,7 @@ import type { OrderRow as StoreOrderRow } from '../../state/mixedStore.ts'
 import { useAppStore } from '../../state/store.ts'
 import type { UnitSystem } from '../../lib/schema.ts'
 import { formatInputLength, formatInputWeight } from '../../lib/units.ts'
-import { parseOrderText } from '../../lib/orderCsv.ts'
+import { duplicateColumnMessage, parseOrderText } from '../../lib/orderCsv.ts'
 import type { ParsedRow, ParseOrderResult } from '../../lib/orderCsv.ts'
 
 type ReplaceMode = 'replace' | 'append'
@@ -171,6 +171,9 @@ export function OrderImportDialog({ onClose }: { onClose: () => void }) {
         {result.bareUnits && <p role="status" className="order-import-banner">{bareUnitsBannerText(unitSystem)}</p>}
         {result.missingColumns.length > 0 && (
           <p role="alert">Missing required column(s): {result.missingColumns.join(', ')}. Add them and try again.</p>
+        )}
+        {result.duplicateColumns.length > 0 && (
+          <p role="alert">{result.duplicateColumns.map((name) => duplicateColumnMessage(name)).join(' ')}</p>
         )}
         {result.errors.length > 0 && (
           <ul aria-label="Row errors">

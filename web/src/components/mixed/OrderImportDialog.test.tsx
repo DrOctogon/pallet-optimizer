@@ -94,6 +94,18 @@ describe('OrderImportDialog — parsing feedback', () => {
     expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
   })
 
+  it('stops the import and shows "Column qty appears twice." for a duplicate header (R8)', async () => {
+    const user = userEvent.setup()
+    renderDialog()
+    const textarea = screen.getByRole('textbox', { name: 'Paste rows' })
+    await user.click(textarea)
+    await user.paste(
+      'sku,name,length_mm,width_mm,height_mm,weight_kg,qty,qty\nA-1,Case,300,200,150,12.5,1,48\n',
+    )
+    expect(screen.getByText('Column qty appears twice.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Import' })).toBeDisabled()
+  })
+
   it('renders a row-count-mismatch cell error as "Row N: <message>" (R3)', async () => {
     const user = userEvent.setup()
     renderDialog()
