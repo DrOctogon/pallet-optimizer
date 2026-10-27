@@ -44,6 +44,10 @@ PLAN_ORDER = (
     "mixed/max_rects/0.15",
     "mixed/extreme_point/0",
     "mixed/max_rects/0",
+    # R25 (task S7): support-aware plans, appended at the END so an exact
+    # score tie with an earlier plan keeps today's choice unchanged.
+    "stack/extreme_point",
+    "stack/max_rects",
 )
 
 _KIND_RANK = {"full": 0, "partial": 1, "mixed": 2}
@@ -300,9 +304,24 @@ def _run_plan_job(
     `run_portfolio` can hand it to `executor.map` (a bound method or a
     closure can't be pickled for a `ProcessPoolExecutor`). Pure: no I/O,
     no globals beyond `PLAN_ORDER`'s own parsing, same as `separate_plan`
-    and `mixed_plan` themselves."""
+    and `mixed_plan` themselves.
+
+    R25 (task S7): `stack_plan` lives in its own module (`stack.py`) and
+    is imported here, lazily (function-scope, not at module top) --
+    `stack.py` itself imports several of this module's helpers
+    (`assign_first_fit`, `_effective_full_count`, ...), so a top-level
+    import here would be circular. The deferred import is free of cost
+    beyond the first call (Python caches the loaded module) and never
+    runs at all for a request whose `PLAN_ORDER` entries are all
+    `separate`/`mixed/...`.
+    """
     if name == "separate":
         return separate_plan(skus, qty, budget, top_only=top_only)
+    if name.startswith("stack/"):
+        from palletopt_solver.mixed.stack import stack_plan
+
+        _, placer = name.split("/")
+        return stack_plan(skus, qty, budget, placer=placer, top_only=top_only)
     _, placer, tol_str = name.split("/")
     tol_ppm = round(float(tol_str) * 1_000_000)
     return mixed_plan(skus, qty, budget, placer=placer, tol_ppm=tol_ppm, top_only=top_only)

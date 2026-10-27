@@ -377,6 +377,9 @@ def test_plan_order_is_the_documented_tuple():
         "mixed/max_rects/0.15",
         "mixed/extreme_point/0",
         "mixed/max_rects/0",
+        # R25 (task S7): support-aware plans, appended at the end.
+        "stack/extreme_point",
+        "stack/max_rects",
     )
 
 

@@ -86,8 +86,10 @@ from .mixed_instances import (
 PALLET_CEILINGS: dict[str, int] = {
     "random_8": 22,
     "random_20": 66,
-    "random_40": 112,
-    "random_60": 145,
+    # R25 (task S7): tightened -- a support-aware `stack/...` plan now
+    # strictly wins these two (112 -> 111, 145 -> 144); never increases.
+    "random_40": 111,
+    "random_60": 144,
     "warehouse_12": 13,
     "many_small_50": 13,
 }
