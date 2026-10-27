@@ -807,8 +807,19 @@ def test_report_pdf_real_pipeline_build_list_table_drawn_once(monkeypatch):
     real_draw_build_list_table = report_mixed._draw_build_list_table
 
     def spy(c, rows, col_widths, margin, y, min_y):
-        rows_drawn_per_call.append(len(rows))
-        return real_draw_build_list_table(c, rows, col_widths, margin, y, min_y)
+        # A2-F4-I1: record the function's own return value (the count of
+        # rows it actually drew), never `len(rows)` of its input -- once
+        # the table itself needs more than one page, `rows` is the
+        # shrinking `remaining` list (input minus what a prior call in
+        # the same build already drew), a different, larger quantity
+        # than "rows drawn in this call". The two only coincide when the
+        # table fits a single page, which this 50-layer fixture always
+        # does, so this fix doesn't change this test's own assertion --
+        # see the dedicated 100-layer test below for the case where it
+        # would have mattered.
+        y_after, drawn = real_draw_build_list_table(c, rows, col_widths, margin, y, min_y)
+        rows_drawn_per_call.append(drawn)
+        return y_after, drawn
 
     monkeypatch.setattr(report_mixed, "_draw_build_list_table", spy)
 
@@ -830,6 +841,59 @@ def test_report_pdf_real_pipeline_build_list_table_drawn_once(monkeypatch):
     # PDF content stream.
     captions = {layer_caption(layer) for layer in build.layers}
     assert len(captions) == n_layers
+
+
+def test_report_pdf_real_pipeline_build_list_table_drawn_once_above_the_table_self_pagination_threshold(
+    monkeypatch,
+):
+    """A2-F4-I1: the committed test above (`_drawn_once`, 50 layers)
+    never exercises the case where the build-list table itself needs
+    more than one page -- for its fixture, `_draw_build_list_table` is
+    called exactly once, so `len(rows)` of its input and `drawn` (its
+    own return value) happen to be equal and the committed spy's flaw
+    (measuring input length, not rows actually drawn) stays hidden. This
+    test uses a real-pipeline instance at the ~100-layer scale the task
+    asked the reviewer to construct (1 SKU 300x200x13.7 mm, 0.2 kg, qty
+    4,000, GMA pallet, default constraints), where the table itself
+    paginates (two `_draw_build_list_table` calls per the review's own
+    repro: 66 + 34 rows) -- the spy here asserts on `drawn`, the only
+    quantity that is actually "rows drawn", and is never hard-coded to
+    this instance's own 100/66/34 since every number below is read off
+    whatever the real solver and table layout actually produce.
+    """
+    import palletopt_api.report_mixed as report_mixed
+    from palletopt_api.report_mixed import MixedReportRequest, build_mixed_report
+    from palletopt_solver.mixed import MixedPalletInputs, build_mixed_pallets
+
+    sku = _sku("A", length_mm=300.0, width_mm=200.0, height_mm=13.7, weight_kg=0.2, qty=4000)
+    inputs = MixedPalletInputs.model_validate(_mixed_inputs(skus=[sku]))
+    result = build_mixed_pallets(inputs, executor=None)
+    assert len(result.builds) == 1
+    build = result.builds[0]
+    n_layers = len(build.layers)
+    assert n_layers > 50  # really at the self-pagination scale, not the 50-layer fixture's own scale
+
+    drawn_counts: list[int] = []
+    real_draw_build_list_table = report_mixed._draw_build_list_table
+
+    def spy(c, rows, col_widths, margin, y, min_y):
+        y_after, drawn = real_draw_build_list_table(c, rows, col_widths, margin, y, min_y)
+        drawn_counts.append(drawn)
+        return y_after, drawn
+
+    monkeypatch.setattr(report_mixed, "_draw_build_list_table", spy)
+
+    req = MixedReportRequest(inputs=inputs, unit_system="metric")
+    pdf_bytes = build_mixed_report(req, result)
+
+    # The table itself needed more than one call to draw all its rows
+    # (the scale this test exists to exercise) -- otherwise this test
+    # would be no different from the 50-layer one above.
+    assert len(drawn_counts) > 1
+    assert sum(drawn_counts) == n_layers
+
+    page_count = pdf_bytes.count(b"/Type /Page") - 1  # minus the /Pages root
+    assert page_count <= 12  # 9 observed by the reviewer; headroom without being vacuous
 
 
 def test_report_pdf_77_layer_build_all_layer_captions_present(client, monkeypatch):
