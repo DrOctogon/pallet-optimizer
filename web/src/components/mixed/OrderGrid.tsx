@@ -5,6 +5,7 @@ import type { OrderRow as StoreOrderRow } from '../../state/mixedStore.ts'
 import { useAppStore } from '../../state/store.ts'
 import type { UnitSystem, Upright } from '../../lib/schema.ts'
 import { formatInputLength, formatInputWeight, parseLength, parseWeight } from '../../lib/units.ts'
+import { parseMaxLoadOnTop } from '../../lib/maxOnTop.ts'
 import { templateCsv, writeOrderCsv } from '../../lib/orderCsv.ts'
 import type { OrderRow as CsvOrderRow } from '../../lib/orderCsv.ts'
 import { OrderImportDialog } from './OrderImportDialog.tsx'
@@ -46,10 +47,12 @@ function validateNumericField(field: NumericFieldKey, raw: string, unitSystem: U
   const trimmed = raw.trim()
 
   if (field === 'max_load_on_top') {
-    if (trimmed === '') return { value: null, error: null }
-    const kg = parseWeight(trimmed, unitSystem)
-    if (kg === null) return { value: null, error: `${label}: Enter a non-negative number, or leave blank for no limit` }
-    return { value: kg, error: null }
+    // R14: this field's own parser, distinct from `parseWeight` — 0 is a valid, meaningful
+    // value ("nothing may be stacked on this SKU") and must never be rejected or coerced to
+    // null ("no limit"). Only blank is null; negative/non-numeric is the only error case.
+    const result = parseMaxLoadOnTop(trimmed, unitSystem)
+    if (result === 'invalid') return { value: null, error: `${label}: Enter 0 or more, or leave blank for no limit` }
+    return { value: result, error: null }
   }
 
   if (LENGTH_FIELDS.has(field)) {

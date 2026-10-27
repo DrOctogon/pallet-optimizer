@@ -208,6 +208,56 @@ describe('OrderGrid — orientation', () => {
   })
 })
 
+describe('OrderGrid — max weight on top (R14)', () => {
+  it('accepts 0 with no error and keeps the row value at 0 (not null)', async () => {
+    const user = userEvent.setup()
+    render(<OrderGrid />)
+    const input = screen.getByRole('textbox', { name: 'Row 1 Max weight on top (lb)' })
+    await user.clear(input)
+    await user.type(input, '0')
+    await user.tab()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(useMixedStore.getState().rows[0]!.max_load_on_top.value).toBe(0)
+  })
+
+  it('leaves blank as null (no limit), with no error', async () => {
+    const user = userEvent.setup()
+    const rowId = useMixedStore.getState().rows[0]!.id
+    useMixedStore.getState().updateRow(rowId, { max_load_on_top: { raw: '5', value: 5 } })
+    render(<OrderGrid />)
+    const input = screen.getByRole('textbox', { name: 'Row 1 Max weight on top (lb)' })
+    await user.clear(input)
+    await user.tab()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(useMixedStore.getState().rows[0]!.max_load_on_top.value).toBeNull()
+  })
+
+  it('rejects a negative value with the R14 message, leaving the row value null', async () => {
+    const user = userEvent.setup()
+    render(<OrderGrid />)
+    const input = screen.getByRole('textbox', { name: 'Row 1 Max weight on top (lb)' })
+    await user.clear(input)
+    await user.type(input, '-3')
+    await user.tab()
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter 0 or more, or leave blank for no limit')
+    expect(useMixedStore.getState().rows[0]!.max_load_on_top.value).toBeNull()
+  })
+
+  it('re-blurring an imported max_load_on_top of 0 (imperial) keeps it at 0', async () => {
+    const user = userEvent.setup()
+    useAppStore.setState({ unitSystem: 'imperial' })
+    const rowId = useMixedStore.getState().rows[0]!.id
+    useMixedStore.getState().updateRow(rowId, { max_load_on_top: { raw: '0', value: 0 } })
+    render(<OrderGrid />)
+    const input = screen.getByRole('textbox', { name: 'Row 1 Max weight on top (lb)' })
+    expect(input).toHaveValue('0')
+    await user.click(input)
+    await user.tab()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(useMixedStore.getState().rows[0]!.max_load_on_top.value).toBe(0)
+  })
+})
+
 describe('OrderGrid — top only', () => {
   it('toggles top_only', async () => {
     const user = userEvent.setup()
