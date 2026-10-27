@@ -26,6 +26,17 @@ sentences use plural nouns matching `mixedText.ts`'s wording (R22.3); no
 internal plan id is ever drawn (R22.4); each side-elevation band is
 labelled and sized to its own layer extent, with the load-height label
 moved outside the drawing so it can't cross a band's lines (R22.6).
+
+R26 (A2 review fixes): the build-list table itself now paginates (A2-C1)
+-- it stops drawing rows once they would cross the footer-reserve line
+and continues on a fresh "(continued)" page with the header row
+repeated, so a many-layer build (e.g. a 77-layer, 1-SKU build) can no
+longer drive `y` below the page and silently lose its top-view grid and
+side elevation off every page. A side-elevation band too thin for its
+own label is grouped with its neighbours into one "Layers N-M - H mm"
+label instead of one overlapping label per band. The pallet name is
+sanitized like every other user string (A2-I1), and a top-view's
+SKU-id label is sanitized and ellipsised to its own case width (A2-I2).
 """
 
 from collections import Counter
@@ -84,6 +95,7 @@ _CAPTION_GAP = 14.0
 _FOOTER_RESERVE = 20.0
 _LAYER_BOX_H = 90.0
 _LAYERS_PER_ROW = 3
+_MIN_BAND_LABEL_H = 8.0
 
 
 class MixedReportRequest(BaseModel):
@@ -146,8 +158,15 @@ def _commas(n: int) -> str:
 
 def strategy_label(strategy: str) -> str:
     """R22.4: the PDF never shows an internal plan id (e.g.
-    "mixed/extreme_point/0.15") -- `meta.plans_tried` stays API-only."""
-    return "Mixed SKUs on shared pallets" if strategy == "mixed" else "Each SKU on its own pallets"
+    "mixed/extreme_point/0.15") -- `meta.plans_tried` stays API-only.
+    R26: only the literal "separate" strategy value states the
+    separate-pallets sentence; everything else -- the binary "mixed"
+    value, or (defensively) a raw plan id of any shape, including the
+    "stack/..." plans S7 is adding to the portfolio -- states the
+    mixed sentence, so a stack plan id can never fall through to the
+    wrong sentence.
+    """
+    return "Each SKU on its own pallets" if strategy == "separate" else "Mixed SKUs on shared pallets"
 
 
 def summary_line_text(summary) -> str:
@@ -170,10 +189,14 @@ def summary_line_text(summary) -> str:
 
 
 def pallet_lines(inputs: MixedPalletInputs, unit_system: str) -> list[str]:
+    """R26/A2-I1: `pallet.name` is sanitized here (inline, consistent
+    with how `unplaceable_lines` already sanitizes `u.detail` inline)
+    -- it's free text with no pattern restriction, unlike `sku_id`.
+    """
     pallet = inputs.pallet
     constraints = inputs.constraints
     return [
-        f"Pallet: {pallet.name} \u2014 {fmt_length(pallet.length_mm, unit_system)} {TIMES} "
+        f"Pallet: {_sanitize_text(pallet.name)} \u2014 {fmt_length(pallet.length_mm, unit_system)} {TIMES} "
         f"{fmt_length(pallet.width_mm, unit_system)} {TIMES} {fmt_length(pallet.height_mm, unit_system)}, "
         f"{fmt_weight(pallet.weight_kg, unit_system)}",
         f"Max load height: {fmt_length(constraints.max_load_height_mm, unit_system)}; "
@@ -288,6 +311,22 @@ def layer_band_label(layer: MixedLayer, unit_system: str) -> str:
     return f"Layer {layer.index + 1} \u00b7 {fmt_length(layer.height_mm, unit_system)}"
 
 
+def layer_band_group_label(layers: Sequence[MixedLayer], start: int, end: int, unit_system: str) -> str:
+    """R26 (A2-C1): one side-elevation band label for a *group* of
+    layers too thin to label individually (e.g. "Layers 1\u20135 \u00b7 75.0 mm"
+    for five 15 mm layers) -- falls back to `layer_band_label` when the
+    group is a single layer, so the common (tall-band) case is
+    unchanged.
+    """
+    if start == end:
+        return layer_band_label(layers[start], unit_system)
+    total_h = sum(layers[i].height_mm for i in range(start, end + 1))
+    return (
+        f"Layers {layers[start].index + 1}\u2013{layers[end].index + 1} \u00b7 "
+        f"{fmt_length(total_h, unit_system)}"
+    )
+
+
 def side_elevation_caption(build: PalletBuild, unit_system: str) -> str:
     """R22.6: the load-height sentence lives in this caption drawn below the
     side-elevation drawing -- never inside it, where it used to cross a band."""
@@ -316,13 +355,19 @@ def _bbox(xs: Sequence[float], ys: Sequence[float]) -> tuple[float, float, float
     return min(xs), max(xs), min(ys), max(ys)
 
 
-def _fit_text(c: canvas.Canvas, text: str, max_w: float, font_name: str, font_size: float) -> str:
+def _fit_text(text: str, max_w: float, font_name: str, font_size: float) -> str:
     """Ellipsise `text` so it never overflows `max_w` at `font_size` --
-    keeps a table's columns aligned (R22.2/R22.5) even with a long name."""
-    if max_w <= 0 or c.stringWidth(text, font_name, font_size) <= max_w:
+    keeps a table's columns aligned (R22.2/R22.5) even with a long
+    name, and (R26/A2-I2) keeps a top-view's SKU-id label inside its
+    own case rect. Measured via `pdfmetrics.stringWidth` directly, not
+    a live `canvas.Canvas`, so it works both inside a table draw
+    (which has a canvas) and inside `layer_top_view_drawing` (a pure
+    `Drawing`-returning function that never sees one).
+    """
+    if max_w <= 0 or pdfmetrics.stringWidth(text, font_name, font_size) <= max_w:
         return text
     ell = "\u2026"
-    while text and c.stringWidth(text + ell, font_name, font_size) > max_w:
+    while text and pdfmetrics.stringWidth(text + ell, font_name, font_size) > max_w:
         text = text[:-1]
     return (text + ell) if text else ell
 
@@ -340,6 +385,49 @@ def table_first_row_y(rule_y: float, row_font_name: str, row_font_size: float) -
     visually sat on the rule)."""
     ascent, _descent = pdfmetrics.getAscentDescent(row_font_name, row_font_size)
     return rule_y - ascent - MIN_HEADER_ROW_GAP
+
+
+def build_list_rows_that_fit(rows_count: int, first_row_y: float, min_y: float, row_h: float) -> int:
+    """R26 (A2-C1): how many of `rows_count` rows fit between
+    `first_row_y` (a table's first body row's own baseline, as
+    `table_first_row_y` returns) and `min_y` (the footer-reserve line)
+    at `row_h` points per row -- the single source both the real
+    build-list-table pagination and this module's tests reason from,
+    so "a table's rows never cross the footer" can be asserted without
+    a live canvas. Returns 0 when even the first row wouldn't fit.
+    """
+    if first_row_y < min_y:
+        return 0
+    fit = int((first_row_y - min_y) // row_h) + 1
+    return min(fit, rows_count)
+
+
+def _draw_table_header(
+    c: canvas.Canvas,
+    headers: Sequence[str],
+    col_widths: Sequence[float],
+    x: float,
+    y: float,
+    header_font_size: float,
+) -> tuple[list[float], float]:
+    """Draws a table's bold header row and its rule; returns the
+    per-column x positions and the rule's y. Shared by `_draw_table`
+    (the SKU table, unbounded) and `_draw_build_list_table` (R26/
+    A2-C1, paginated) so the two tables' header styling can never
+    drift apart.
+    """
+    xs: list[float] = []
+    cx = x
+    for w in col_widths:
+        xs.append(cx)
+        cx += w
+    c.setFont("Helvetica-Bold", header_font_size)
+    for hx, htext, w in zip(xs, headers, col_widths, strict=True):
+        c.drawString(hx, y, _fit_text(htext, w - 4, "Helvetica-Bold", header_font_size))
+    rule_y = table_header_rule_y(y, header_font_size)
+    c.setLineWidth(0.5)
+    c.line(x, rule_y, cx, rule_y)
+    return xs, rule_y
 
 
 def _draw_table(
@@ -360,25 +448,18 @@ def _draw_table(
     first body row is placed `table_first_row_y` below the rule, which
     leaves >= `MIN_HEADER_ROW_GAP` pt of clear space below the rule even
     after the row's own glyph ascent (previously ~0.5 pt, so rows looked
-    like they sat on the rule). Returns the y position just below the
-    last row.
+    like they sat on the rule). Used for the (always short, fixed-size-
+    chunked) SKU table -- draws every given row unbounded; the
+    build-list table's own pagination is `_draw_build_list_table`
+    (R26/A2-C1), which bounds itself instead. Returns the y position
+    just below the last row.
     """
-    xs: list[float] = []
-    cx = x
-    for w in col_widths:
-        xs.append(cx)
-        cx += w
-    c.setFont("Helvetica-Bold", header_font_size)
-    for hx, htext, w in zip(xs, headers, col_widths, strict=True):
-        c.drawString(hx, y, _fit_text(c, htext, w - 4, "Helvetica-Bold", header_font_size))
-    rule_y = table_header_rule_y(y, header_font_size)
-    c.setLineWidth(0.5)
-    c.line(x, rule_y, cx, rule_y)
+    xs, rule_y = _draw_table_header(c, headers, col_widths, x, y, header_font_size)
     y = table_first_row_y(rule_y, "Helvetica", row_font_size)
     c.setFont("Helvetica", row_font_size)
     for row in rows:
         for hx, cell, w in zip(xs, row, col_widths, strict=True):
-            c.drawString(hx, y, _fit_text(c, _sanitize_text(cell), w - 4, "Helvetica", row_font_size))
+            c.drawString(hx, y, _fit_text(_sanitize_text(cell), w - 4, "Helvetica", row_font_size))
         y -= row_h
     return y
 
@@ -433,17 +514,38 @@ def layer_top_view_drawing(
                 strokeColor=colors.black,
             )
         )
+        label = _fit_text(_sanitize_text(p.sku_id), max(p.dx_mm * scale - 4.0, 0.0), "Helvetica", 6.0)
         drawing.add(
             String(
                 tx(p.x_mm) + 2,
                 ty(p.y_mm) + 2,
-                p.sku_id,
+                label,
                 fontName="Helvetica",
                 fontSize=6.0,
                 fillColor=colors.black,
             )
         )
     return drawing
+
+
+def _label_groups(band_heights: Sequence[float], min_h: float) -> list[tuple[int, int]]:
+    """R26 (A2-C1): groups consecutive 0-based band indices for
+    side-elevation labelling -- each group accumulates bands until its
+    own total height reaches `min_h` (so a label is drawn once per
+    group instead of once per too-thin band, which would overlap its
+    neighbours), the last group taking whatever remains. Returns
+    `[(start, end), ...]` inclusive index pairs.
+    """
+    groups: list[tuple[int, int]] = []
+    start = 0
+    acc = 0.0
+    for i, h in enumerate(band_heights):
+        acc += h
+        if acc >= min_h or i == len(band_heights) - 1:
+            groups.append((start, i))
+            start = i + 1
+            acc = 0.0
+    return groups
 
 
 def build_side_elevation_drawing(
@@ -510,11 +612,25 @@ def build_side_elevation_drawing(
                 strokeColor=colors.black,
             )
         )
+
+    # R26 (A2-C1): labels are drawn in a second pass, grouped where
+    # individual bands are too thin (`_MIN_BAND_LABEL_H`) to each carry
+    # their own label without overlapping the next one.
+    layers = build.layers
+    band_heights_pt = [layer.height_mm * scale for layer in layers]
+    for start, end in _label_groups(band_heights_pt, _MIN_BAND_LABEL_H):
+        group_layers = layers[start : end + 1]
+        group_placements = [p for layer in group_layers for p in layer.placements]
+        x_max = max((p.x_mm + p.dx_mm for p in group_placements), default=pallet_length_mm)
+        group_bottom_z = layers[start].z_mm
+        group_top_z = layers[end].z_mm + layers[end].height_mm
+        band_y = ty(pallet_height_mm + group_bottom_z)
+        band_h = (group_top_z - group_bottom_z) * scale
         drawing.add(
             String(
                 tx(x_max) + 4,
                 band_y + max(band_h / 2.0 - 2.5, 0.0),
-                layer_band_label(layer, unit_system),
+                layer_band_group_label(layers, start, end, unit_system),
                 fontName="Helvetica",
                 fontSize=6.0,
                 fillColor=colors.black,
@@ -624,39 +740,59 @@ def _draw_build_header(
 
 def _draw_build_list_table(
     c: canvas.Canvas,
-    build: PalletBuild,
-    unit_system: str,
+    rows: Sequence[Sequence[str]],
     col_widths: Sequence[float],
     margin: float,
     y: float,
-) -> float:
-    """R22.5/R24.3: the build-list table (Layer, Kind, Contents, Height,
-    Weight) with its own \"Build list\" heading -- drawn on the build's
-    first page and, with the header row repeated (R24.3, same as any
-    other continuing table), again on every page its top-view grid
-    continues onto, so a reader never loses the layer -> contents
-    mapping when flipping to a later page.
+    min_y: float,
+) -> tuple[float, int]:
+    """R22.5/R24.3/R26 (A2-C1): draws the "Build list" caption, header
+    row and as many of `rows` as `build_list_rows_that_fit` says fit
+    above `min_y` (the footer-reserve line). Returns the y position
+    just below the last row drawn and the count of rows actually
+    drawn, so the caller can continue the rest on a fresh page (header
+    row repeated, same pagination convention
+    `_draw_all_builds_summary_page`'s >60-build table already uses) --
+    a many-layer build's table can no longer silently drive `y` below
+    the page and push its top-view grid and side elevation off every
+    page.
     """
     c.setFont("Helvetica-Bold", 10)
     c.drawString(margin, y, "Build list")
     y -= 13
-    rows = [build_list_row_fields(layer, unit_system) for layer in build.layers]
-    return _draw_table(c, BUILD_LIST_HEADERS, rows, col_widths, margin, y, row_h=10.0)
+    xs, rule_y = _draw_table_header(c, BUILD_LIST_HEADERS, col_widths, margin, y, 7.5)
+    row_y = table_first_row_y(rule_y, "Helvetica", 7.0)
+    n = build_list_rows_that_fit(len(rows), row_y, min_y, row_h=10.0)
+    c.setFont("Helvetica", 7.0)
+    for row in rows[:n]:
+        for hx, cell, w in zip(xs, row, col_widths, strict=True):
+            c.drawString(hx, row_y, _fit_text(_sanitize_text(cell), w - 4, "Helvetica", 7.0))
+        row_y -= 10.0
+    return row_y, n
 
 
 def _draw_build_pages(
     c: canvas.Canvas, req: MixedReportRequest, build: PalletBuild, page_w: float, page_h: float, margin: float
 ) -> None:
-    """One or more pages per build (spec §9, R24.3): header, the
+    """One or more pages per build (spec §9, R24.3, R26): header, the
     build-list table (R22.5), then per-layer top views in a grid (3 per
     row), then the side elevation, with the approximation footer on
-    every page the build spans. A many-layer build continues onto
-    following pages headed \"Build B1 (continued)\" (R24.3): the
-    build-list table is redrawn there too (header row repeated, same
-    table every time, so it can never drift from the first page's), and
-    the side elevation is placed only once, right after the last top
-    view -- never reserved mid-grid, so top-view rows pack as tightly as
-    they actually fit.
+    every page the build spans.
+
+    R26 (A2-C1): the build-list table itself paginates first, across
+    as many pages as its own rows need (header row repeated) -- a
+    many-layer build (e.g. 77 layers) can no longer drive `y` below
+    the page and silently push the top-view grid and side elevation
+    off every page. A build whose table fits a single page (the
+    common case, R24.3's original fixture) still has that same small
+    table redrawn on every later top-view-grid continuation page, for
+    context when flipping pages. A build whose table itself needed
+    pagination does not repeat it again on every later grid page -- it
+    was already shown in full, and repeating dozens of rows on every
+    grid page would reproduce exactly the unbounded growth this fix
+    exists to prevent. The side elevation is placed only once, right
+    after the last top view -- never reserved mid-grid, so top-view
+    rows pack as tightly as they actually fit.
     """
     pallet = req.inputs.pallet
     unit_system = req.unit_system
@@ -664,19 +800,36 @@ def _draw_build_pages(
     side_box_h = page_h * 0.2
     table_w = page_w - 2 * margin
     build_list_col_widths = [f * table_w for f in _BUILD_LIST_COL_FRACS]
+    min_table_y = margin + _FOOTER_RESERVE
 
-    def draw_page_start(*, continued: bool) -> float:
-        y = _draw_build_header(c, build, unit_system, page_h, margin, continued=continued)
-        y = _draw_build_list_table(c, build, unit_system, build_list_col_widths, margin, y)
-        return y - 10
+    def new_build_page() -> float:
+        _draw_footer(c, margin)
+        c.showPage()
+        return _draw_build_header(c, build, unit_system, page_h, margin, continued=True)
 
-    row_top = draw_page_start(continued=False)
+    all_rows = [build_list_row_fields(layer, unit_system) for layer in build.layers]
+    y = _draw_build_header(c, build, unit_system, page_h, margin, continued=False)
+    remaining = all_rows
+    table_pages = 0
+    while True:
+        y, drawn = _draw_build_list_table(c, remaining, build_list_col_widths, margin, y, min_table_y)
+        table_pages += 1
+        assert drawn > 0, "a fresh page must fit at least one build-list row (A2-C1)"
+        remaining = remaining[drawn:]
+        if not remaining:
+            break
+        y = new_build_page()
+
+    redraw_table_on_grid_pages = table_pages == 1
+
+    row_top = y - 10
     col = 0
 
     def new_page() -> float:
-        _draw_footer(c, margin)
-        c.showPage()
-        return draw_page_start(continued=True)
+        y = new_build_page()
+        if redraw_table_on_grid_pages:
+            y, _drawn = _draw_build_list_table(c, all_rows, build_list_col_widths, margin, y, min_table_y)
+        return y - 10
 
     for layer in build.layers:
         if col == _LAYERS_PER_ROW:

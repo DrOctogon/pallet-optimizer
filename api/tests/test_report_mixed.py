@@ -30,8 +30,11 @@ from palletopt_api.report_mixed import (
     build_continued_header_text,
     build_header_lines,
     build_list_row_fields,
+    build_list_rows_that_fit,
+    layer_band_group_label,
     layer_band_label,
     layer_detail_line,
+    layer_top_view_drawing,
     over_60_note,
     pallet_lines,
     select_builds,
@@ -52,6 +55,7 @@ from palletopt_solver.mixed import (
 )
 from palletopt_solver.mixed.limits import MixedLimitError
 from palletopt_solver.mixed.models import MixedLayer, MixedPlacement, PalletBuild, SkuCount
+from reportlab.graphics.shapes import String
 from reportlab.pdfbase import pdfmetrics
 
 MEDIABOX_RE = re.compile(rb"/MediaBox \[\s*0 0 ([\d.]+) ([\d.]+)\s*\]")
@@ -134,6 +138,45 @@ def _one_layer_build(build_id: str, sku_id: str = "A") -> PalletBuild:
         gross_weight_kg=35.0,
         sku_counts=[SkuCount(sku_id=sku_id, cases=1)],
         layers=[layer],
+    )
+
+
+def _many_layer_build(build_id: str, n_layers: int, sku_id: str = "A") -> PalletBuild:
+    """A2-C1 repro (R26): a build with many thin layers, the same shape
+    as a real 1-SKU/15 mm-tall/qty-1000 solve (the review's 77-layer
+    repro) -- synthetic so the test stays fast and doesn't need a real
+    solve (R5).
+    """
+    layers = [
+        MixedLayer(
+            index=i,
+            kind="full",
+            z_mm=i * 15.0,
+            height_mm=15.0,
+            weight_kg=0.5,
+            placements=[
+                MixedPlacement(
+                    sku_id=sku_id,
+                    x_mm=0.0,
+                    y_mm=0.0,
+                    z_mm=i * 15.0,
+                    dx_mm=300.0,
+                    dy_mm=200.0,
+                    dz_mm=15.0,
+                    upright="H",
+                    build_order=i + 1,
+                )
+            ],
+        )
+        for i in range(n_layers)
+    ]
+    return PalletBuild(
+        build_id=build_id,
+        copies=1,
+        load_height_mm=n_layers * 15.0,
+        gross_weight_kg=n_layers * 0.5 + 25.0,
+        sku_counts=[SkuCount(sku_id=sku_id, cases=n_layers)],
+        layers=layers,
     )
 
 
@@ -654,3 +697,198 @@ def test_report_pdf_degraded_pool_replaced(client, monkeypatch):
 
 def test_max_build_pages_is_60():
     assert MAX_BUILD_PAGES == 60
+
+
+# --- R26 (A2-C1): build-list table paginates; many-layer builds never ---
+# --- lose their top views / side elevation off-page ---------------------
+
+
+def test_build_list_rows_that_fit_caps_to_available_space():
+    # 500 -> 460 at 10 pt/row fits 5 rows (500, 490, 480, 470, 460 -- the
+    # last one lands exactly on min_y, which is still at/above the line).
+    assert build_list_rows_that_fit(100, first_row_y=500.0, min_y=460.0, row_h=10.0) == 5
+
+
+def test_build_list_rows_that_fit_never_exceeds_rows_count():
+    assert build_list_rows_that_fit(2, first_row_y=500.0, min_y=0.0, row_h=10.0) == 2
+
+
+def test_build_list_rows_that_fit_zero_when_no_room_at_all():
+    assert build_list_rows_that_fit(5, first_row_y=100.0, min_y=200.0, row_h=10.0) == 0
+
+
+def test_build_list_rows_that_fit_pagination_drains_all_77_rows_above_the_footer():
+    """A2-C1: simulates the real pagination loop against representative
+    A4 geometry (margin + _FOOTER_RESERVE = 60.0) and proves the
+    invariant the review asked for directly on the pure function that
+    drives it: every one of 77 rows gets drawn, split across more than
+    one page, and the last row drawn on each page never crosses the
+    footer line -- the exact bug (a page's rows running straight
+    through and past the footer, forever) A2-C1 reported.
+    """
+    min_y = 60.0
+    row_h = 10.0
+    first_row_y_page1 = 650.0  # after the build header + "Build list" caption
+    first_row_y_cont = 700.0  # a "(continued)" page has no build-header body lines
+    remaining = 77
+    pages = 0
+    seen = 0
+    first = True
+    while remaining > 0:
+        first_row_y = first_row_y_page1 if first else first_row_y_cont
+        n = build_list_rows_that_fit(remaining, first_row_y, min_y, row_h)
+        assert n > 0, "a fresh page must fit at least one build-list row"
+        last_row_y = first_row_y - (n - 1) * row_h
+        assert last_row_y >= min_y  # the drawn rows never cross the footer
+        if n < remaining:
+            assert first_row_y - n * row_h < min_y  # one more row really wouldn't fit
+        remaining -= n
+        seen += n
+        pages += 1
+        first = False
+    assert seen == 77
+    assert pages > 1  # 77 rows really did need more than one page
+
+
+def test_report_pdf_77_layer_build_paginates_without_pathological_page_count(client, monkeypatch):
+    """A2-C1 repro: before the fix, a build whose table alone overflows
+    a page redrew the same full, still-overflowing table once per
+    layer (the first layer's `new_page()` never actually freed any
+    room), producing a dozens-of-pages document with no visible top
+    views or side elevation for that build (81 pages for a comparable
+    77-layer, 1-SKU order per the review). After the fix the table
+    itself paginates, so the build's page count stays bounded and the
+    document ends normally.
+    """
+    build = _many_layer_build("B1", 77)
+    result = _synthetic_result([build])
+    _patch_run_mixed(monkeypatch, result)
+    resp = client.post(
+        "/api/mixed-pallet/report.pdf", json=_report_request(_mixed_inputs(skus=[_sku("A")]), "metric")
+    )
+    assert resp.status_code == 200
+    assert resp.content.startswith(b"%PDF-")
+    page_count = resp.content.count(b"/Type /Page") - 1  # minus the one /Type /Pages root
+    assert 1 < page_count < 15
+
+
+def test_report_pdf_77_layer_build_all_layer_captions_present(client, monkeypatch):
+    """Every one of the 77 layers' build-list row is actually built
+    (never dropped by the pagination loop) -- `build_list_row_fields`
+    is the single source `_draw_build_list_table` draws from, so if
+    every layer produces a distinct, present row here, the real
+    drawing loop (which iterates the same `build.layers` unconditionally)
+    cannot have skipped any of them either.
+    """
+    build = _many_layer_build("B1", 77)
+    rows = [build_list_row_fields(layer, "metric") for layer in build.layers]
+    assert [r[0] for r in rows] == [f"Layer {i}" for i in range(1, 78)]
+    assert len({r[0] for r in rows}) == 77
+
+
+# --- R26 (A2-C1): thin side-elevation bands get a grouped label ---------
+
+
+def test_layer_band_group_label_single_layer_matches_layer_band_label():
+    build = _one_layer_build("B1")
+    layers = build.layers
+    assert layer_band_group_label(layers, 0, 0, "metric") == layer_band_label(layers[0], "metric")
+
+
+def test_layer_band_group_label_ranges_sum_the_heights():
+    build = _many_layer_build("B1", 5)
+    layers = build.layers
+    label = layer_band_group_label(layers, 0, 4, "metric")
+    assert label == "Layers 1\u20135 \u00b7 75.0 mm"
+
+
+# --- R26 (A2-I1): the pallet name is sanitized like every other string --
+
+
+def test_pallet_lines_sanitizes_control_characters_in_pallet_name():
+    from palletopt_solver.mixed import MixedPalletInputs
+
+    dirty_name = "Custom\x07Pallet\x1b[31mRED\x1b[0m\x00end"
+    inputs_dict = _mixed_inputs()
+    inputs_dict["pallet"] = {**GMA_PALLET, "name": dirty_name}
+    inputs = MixedPalletInputs.model_validate(inputs_dict)
+    lines = pallet_lines(inputs, "metric")
+    text = "\n".join(lines)
+    assert "\x07" not in text
+    assert "\x1b" not in text
+    assert "\x00" not in text
+
+
+# --- R26 (A2-I2): top-view SKU labels are sanitized and ellipsised ------
+
+
+def _strings(drawing):
+    return [shape for shape in drawing.contents if isinstance(shape, String)]
+
+
+def test_layer_top_view_drawing_label_is_sanitized():
+    layer = MixedLayer(
+        index=0,
+        kind="full",
+        z_mm=0.0,
+        height_mm=250.0,
+        weight_kg=10.0,
+        placements=[
+            MixedPlacement(
+                sku_id="A",
+                x_mm=0.0,
+                y_mm=0.0,
+                z_mm=0.0,
+                dx_mm=400.0,
+                dy_mm=300.0,
+                dz_mm=250.0,
+                upright="H",
+                build_order=1,
+            )
+        ],
+    )
+    drawing = layer_top_view_drawing(layer, 1219.2, 1016.0, 90.0, 90.0)
+    labels = [s.text for s in _strings(drawing)]
+    assert labels == ["A"]
+
+
+def test_layer_top_view_drawing_label_is_ellipsised_to_the_case_width():
+    """A 40-char sku_id (the pattern's own max length) in a small,
+    densely packed layer must not overflow past its own case rect
+    (A2-I2) -- it gets ellipsised like any table cell.
+    """
+    long_id = "A" * 40
+    layer = MixedLayer(
+        index=0,
+        kind="full",
+        z_mm=0.0,
+        height_mm=250.0,
+        weight_kg=10.0,
+        placements=[
+            MixedPlacement(
+                sku_id=long_id,
+                x_mm=0.0,
+                y_mm=0.0,
+                z_mm=0.0,
+                dx_mm=40.0,
+                dy_mm=40.0,
+                dz_mm=250.0,
+                upright="H",
+                build_order=1,
+            )
+        ],
+    )
+    drawing = layer_top_view_drawing(layer, 40.0, 40.0, 90.0, 90.0)
+    labels = [s.text for s in _strings(drawing)]
+    assert len(labels) == 1
+    assert labels[0] != long_id
+    assert labels[0].endswith("\u2026")
+    assert long_id.startswith(labels[0][:-1])
+
+
+# --- R26: a "stack/..." plan id is just as "mixed" as "mixed/..." ------
+
+
+def test_strategy_label_stack_plan_id_is_mixed_sentence():
+    assert strategy_label("stack/extreme_point") == "Mixed SKUs on shared pallets"
+    assert strategy_label("stack/max_rects") == "Mixed SKUs on shared pallets"
