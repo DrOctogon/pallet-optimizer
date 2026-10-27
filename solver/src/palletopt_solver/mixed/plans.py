@@ -35,7 +35,12 @@ from itertools import repeat
 
 from palletopt_solver.mixed.geom import Budget, Item, LayerPlan, SkuLayer
 from palletopt_solver.mixed.layers import full_layer, height_bands, pack_bands, partial_layer
-from palletopt_solver.mixed.limits import MAX_PALLETS, MixedLimitError, all_plans_abandoned_message
+from palletopt_solver.mixed.limits import (
+    MAX_PALLETS,
+    STACK_MAX_REMAINDER_CASES,
+    MixedLimitError,
+    all_plans_abandoned_message,
+)
 from palletopt_solver.mixed.stacking import can_add, clear_overlap_cache, density
 
 PLAN_ORDER = (
@@ -84,11 +89,23 @@ def _full_or_capped_layer(sku: SkuLayer, budget: Budget) -> LayerPlan:
     """R15: `full_layer` when the SKU's real full layer fits the
     payload, else a `partial_layer` of `_effective_full_count` cases
     (`kind = \"partial\"`), the nearest-centre subset of the full layer's
-    own rects, used in its place."""
+    own rects, used in its place.
+    """
     n_eff = _effective_full_count(sku, budget)
     if n_eff == sku.n:
         return full_layer(sku, budget.deck_l, budget.deck_w)
     return partial_layer(sku, n_eff, budget.deck_l, budget.deck_w)
+
+
+def _remainder_pool_size(skus: Sequence[SkuLayer], qty: Sequence[int], budget: Budget) -> int:
+    """R28 step 3's gate input: the total remainder-pool case count
+    (normal and top-only streams combined) once every placeable SKU's
+    full (or R15-capped) layers are peeled off -- `q % n_eff` summed
+    over every SKU, the same arithmetic `separate_plan`/`mixed_plan`/
+    `stack_plan` each already do per SKU to find their own `rem`, just
+    totalled here before any plan actually runs. Pure, O(SKUs),
+    independent of `top_only` (both streams count toward the gate)."""
+    return sum(q % _effective_full_count(sku, budget) for sku, q in zip(skus, qty, strict=True))
 
 
 def _k_for_sku(sku: SkuLayer, budget: Budget, *, is_top_only: bool, n_eff: int) -> int:
@@ -341,31 +358,61 @@ def run_portfolio(
     (first strict improvement wins, so an exact tie keeps the earlier
     plan).
 
-    R21 perf (parallel portfolio): the 5 plans are independent pure
-    functions of `(skus, qty, budget, top_only)`, so when `executor` is
-    given, every plan runs as a job on it (`executor.map`, which
-    preserves `PLAN_ORDER`'s own order in the results regardless of
-    which worker finishes first -- the scoring/tie-break loop below is
-    therefore bit-for-bit the same serial logic, just fed results that
-    arrived from elsewhere). `executor=None` (the default) runs the
-    identical `_run_plan_job` calls inline, one at a time -- the
-    original serial path, unchanged.
+    R21 perf (parallel portfolio): the plans are independent pure
+    functions of (skus, qty, budget, top_only), so when executor is
+    given, every plan runs as a job on it. R28 step 4: the (potentially
+    long) stack/... jobs are submitted first -- ahead of the shorter
+    separate/mixed/... jobs that would otherwise queue ahead of them in
+    PLAN_ORDER's own order -- so the pool starts them immediately
+    instead of after 4-5 shorter jobs already queued; results are
+    looked back up by name afterwards and restored to plan_names' own
+    order before the scoring loop below, which is therefore bit-for-bit
+    the same serial logic regardless of submission order. executor=None
+    (the default) runs the identical _run_plan_job calls inline, one at
+    a time, in plan_names' order -- the original serial path,
+    unchanged.
+
+    R28 step 3 (criterion-8 perf, task S7-F1): the two stack/... plans
+    only run when _remainder_pool_size (pure, deterministic) is at most
+    STACK_MAX_REMAINDER_CASES -- above that they are left out of
+    plan_names below entirely, so they never appear in plans_tried
+    either (no wire-format change; spec Sec 5.1 documents the gate
+    sentence). This is the other half of bounding a stack plan's total
+    work alongside stack.py's own STACK_MAX_HEIGHTS and cheap-skip
+    prefilters -- the gate caps how many remainder cases a stack plan
+    is ever asked to drain, not just the per-call cost of draining
+    them.
     """
-    if executor is None:
-        results = [_run_plan_job(name, skus, qty, budget, top_only) for name in PLAN_ORDER]
+    if _remainder_pool_size(skus, qty, budget) <= STACK_MAX_REMAINDER_CASES:
+        plan_names = PLAN_ORDER
     else:
-        results = list(
+        plan_names = tuple(name for name in PLAN_ORDER if not name.startswith("stack/"))
+
+    if executor is None:
+        results = [_run_plan_job(name, skus, qty, budget, top_only) for name in plan_names]
+    else:
+        stack_names = tuple(name for name in plan_names if name.startswith("stack/"))
+        other_names = tuple(name for name in plan_names if not name.startswith("stack/"))
+        submission_order = stack_names + other_names
+        submitted = list(
             executor.map(
-                _run_plan_job, PLAN_ORDER, repeat(skus), repeat(qty), repeat(budget), repeat(top_only)
+                _run_plan_job,
+                submission_order,
+                repeat(skus),
+                repeat(qty),
+                repeat(budget),
+                repeat(top_only),
             )
         )
+        results_by_name = dict(zip(submission_order, submitted, strict=True))
+        results = [results_by_name[name] for name in plan_names]
 
     plans_tried: list[dict] = []
     best_name: str | None = None
     best_pallets: list[list[LayerPlan]] | None = None
     best_score: tuple[int, int, Fraction] | None = None
 
-    for name, pallets in zip(PLAN_ORDER, results, strict=True):
+    for name, pallets in zip(plan_names, results, strict=True):
         plans_tried.append(
             {"plan": name, "pallets": None if pallets is None else len(pallets), "abandoned": pallets is None}
         )

@@ -36,6 +36,32 @@ MAX_TOTAL_CASES = 20_000
 MAX_PALLETS = 2_000
 POOL_MIN_SKUS = 2
 
+# R28 step 3 (task S7-F1, controller ruling on S7's criterion-8
+# NEEDS_CONTEXT): the two `stack/...` portfolio plans (`plans.py`'s
+# `run_portfolio`) only run when the total remainder pool (normal +
+# top-only streams combined, after every placeable SKU's full/R15-capped
+# layers are peeled off -- `plans._remainder_pool_size`, a pure,
+# deterministic, O(SKUs) function of the inputs) is at most this many
+# cases. Above it, the two plans are simply left out of that request's
+# portfolio (never in `meta.plans_tried`; no wire-format change) --
+# `_best_layer_for_region`'s own per-call work is already bounded
+# (`STACK_MAX_HEIGHTS` distinct heights, `_MAX_LAYER_CANDIDATE_ITEMS`
+# candidates each), but the *number* of continuation calls a stack plan
+# makes still scales with how many remainder cases it has to drain, so a
+# pool-size gate is the other half of bounding the plan's total work.
+# Within R28 step 7's tuning range [1_000, 5_000]. Measured (task
+# S7-F1): of the 110 pinned golden instances plus the bench stress
+# set, only `worst_legal_request` (150 SKUs, 16,190 cases) has a
+# remainder pool above 1,000 cases -- 1,522, against the next-largest
+# (`sku150_near_20k_cases`) at 821 -- and running the stack plans on
+# it costs ~10.7s serial combined for no quality gain at all: the
+# portfolio's own winner for that instance is already a non-stack
+# plan (`mixed/extreme_point/0`, 189 pallets, beating both stack
+# plans' 194/198). 1_500 sits with real margin on both sides (821 and
+# 1_522) and gates exactly that one instance out -- see
+# task-S7-F1-report.md for the full tuning table.
+STACK_MAX_REMAINDER_CASES = 1_500
+
 
 class MixedLimitError(ValueError):
     """Raised during the build (not validation) when an order hits a

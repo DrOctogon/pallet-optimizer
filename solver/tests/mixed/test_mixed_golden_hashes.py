@@ -1,5 +1,5 @@
 """Golden identity test for the mixed-pallet solver (R21 step 1,
-re-pinned for task S7/R25). Pins
+re-pinned for task S7/R25, then again for task S7-F1/R28). Pins
 `build_mixed_pallets(...).model_dump_json(exclude={"meta"})` SHA-256 for
 a fixed set of instances.
 
@@ -15,6 +15,23 @@ new plan's better secondary score); see `task-S7-report.md` for the
 full before/after table. Every *other* hash here (unaffected by S7)
 still matches what R21 originally pinned, confirming S7 touched nothing
 beyond the plans it was meant to improve.
+
+Re-pinned again at R28 (task S7-F1, commit `25dcdeb`'s hashes were the
+S7 baseline): bounding `_best_layer_for_region`'s candidate set to at
+most `STACK_MAX_HEIGHTS = 6` height groups per continuation call (R28
+step 1) changes results on instances with more than 6 distinct
+remainder heights, where a group outside the top-6-by-area is no
+longer tried. 6 of these 110 instances changed: `random_40` improved
+*further* (-1 pallet past S7's own improvement); `sku150_near_20k_cases`
+lost S7's -1 pallet improvement (back to its pre-S7 count -- allowed by
+R28 step 5 only because it has > 10 pallets, and it still never exceeds
+the pre-S7 floor); `random_60`, `seeded_6`, `seeded_58`, `seeded_62`
+keep S7's own pallet count exactly, with only the winning plan name or
+a tied secondary score differing (the bounded candidate set changed
+which `stack/...` variant won an exact tie, never the pallet count).
+None of the other 104 instances moved at all. See
+`task-S7-F1-report.md` for the full three-way (pre-S7 / S7 / S7-F1)
+table.
 
 `meta` is excluded because it carries `timings_ms` (wall-clock, expected
 to change) and `plans_tried`/`plan` selection is already covered by the
@@ -55,22 +72,22 @@ from mixed_instances import (  # noqa: E402
 
 from mixed.instances import seeded_instances  # noqa: E402
 
-# Hashes re-recorded at task S7 (R25) via
+# Hashes re-recorded at task S7-F1 (R28) via
 # `build_mixed_pallets(inputs).model_dump_json(exclude={"meta"})` ->
-# `hashlib.sha256(...).hexdigest()`, after adding the two support-aware
-# `stack/...` plans to `plans.PLAN_ORDER`. See task-S7-report.md for
-# the exact script, the full before/after pallet-count table (30 of
-# these 110 instances changed, every one a strict improvement, none
-# increased), and the worst-legal-request timing finding.
+# `hashlib.sha256(...).hexdigest()`, after bounding the stack plans'
+# per-call work (`STACK_MAX_HEIGHTS`, R28 step 1). See
+# task-S7-F1-report.md for the exact script and the full three-way
+# before/after table (6 of these 110 instances changed; none exceeds
+# its pre-S7 pallet count).
 GOLDEN_HASHES: dict[str, str] = {
     "random_8": "8e5670381c8c77c1c2607293df112797ba054d56e46ee36d7c7c80e658091730",
     "random_20": "7dfd34976cf92bb4fcd9560b4aca2f9a0a6bbdcc3daaa28a1572e15af29b3b69",
-    "random_40": "ddacb08724081cec7e20de6d5da0c3d0353ed17022e283cc96b0c98bb30ef0ed",
-    "random_60": "2ccc7854ddf80c4f4dd68c85b9eca79576008e8bcfa921c52d6ad47019963301",
+    "random_40": "9444fc50e7bd661f6f55a40244cfd989b33b3542bff60e891a665033be5ba81d",
+    "random_60": "2cf90d40364bf6411f7f4cfc1472d63dfc527fef4b0441a2ed290a8003c499dd",
     "warehouse_12": "4757ef482ac21c8aaf0c4b82fe00dea2d08ae989a9c30434b32dd66fae660405",
     "many_small_50": "f665a0fc6a70c1dfb14401a18a1c62ca35ed55abada511e21bc703a99d182b87",
     "crush_limited": "775ca2362572e82e70e99e0840bfbe24b85d0c4b6cf2ad05d715a7183e7e2fcb",
-    "sku150_near_20k_cases": "18611032806e4415015d33e5a7b8b5d55d9f360268dd04b6c8d552b323a9c3d8",
+    "sku150_near_20k_cases": "2e41ccf646299c09437c99c9eda9ac99befebb4ef68ac15bb779c00477e32196",
     "near_2000_pallets_low_repeat": "9de954318477255036da1b09294e4171df545ed34b2ae39b2177d0f9a6e1ea09",
     "worst_legal_request": "0abb0e14b3273a534b483edad5598cd5a7d8bba8452581a428d716f362f6ee0a",
     "seeded_0": "492b5da5cbecde97bfb700451e5d6f116330c6edaa91938a728513ed85ec163a",
@@ -79,7 +96,7 @@ GOLDEN_HASHES: dict[str, str] = {
     "seeded_3": "1835ce3c09a265b41aa8ea540f10d8c822ba081d566bedbb09e792a0a7014c75",
     "seeded_4": "1fa7195644483d72ff0b96f2a55e98a7a2dc38d48a2ccfb1e8149d0730c39b43",
     "seeded_5": "0823e128541318a7b128cac1d1bc99156f3ea8aad576a38007101bb3a773d6cd",
-    "seeded_6": "7643627be85621ae8e023707cf402e0b25a57f51d879365e1abef99170834ffa",
+    "seeded_6": "0ec660bf168c4aa3bcf418a3937e7249878dab2ffa1cc62e63994bf095cea9ab",
     "seeded_7": "fe183e4bbee17101c3fb43ccab211bbe9f3c42c5548b33fc002a97bffa88d7db",
     "seeded_8": "8ecbf1cecd5b7f214794f3552c62050eccb3cd238fbc1bb3b6d6456130012693",
     "seeded_9": "a0ac62e050145e2b2e1b6c4bc49117feca6d88175c66a7c9d4e5e5033b8a3ccd",
@@ -131,11 +148,11 @@ GOLDEN_HASHES: dict[str, str] = {
     "seeded_55": "a6e7f5d7615878b79978344cefd39d7b6df999db500ebad72b963a5ba2c4a815",
     "seeded_56": "995be2bad5772cdc451f00e63f45bdb6590509a65508ee2b31bc2f4e0b8a34c5",
     "seeded_57": "a59bbf0eec2abcaca18056a457fedc081ca4a876a8b8d43fa267b31c6bae5fbe",
-    "seeded_58": "0708edad24a1e190e3f07a5870a15b947abb25055c3de7cf1db8a5d3a3fbbf63",
+    "seeded_58": "661c76f95cb9be05cb478403eb5b454d397224b1a948b5f50e07ee0755a37796",
     "seeded_59": "8d650fd9a2a322f9876f312860fb65004085c54960eabba1803cde5f491dcb25",
     "seeded_60": "7338f15cd8e3505315515457c4c23c755ffc100523167796139db27763f2a5cb",
     "seeded_61": "2d99854d9ea3b9ba3659c9d56b133d0e03338d19976f91279fdcb7b03e52a86b",
-    "seeded_62": "af13f3b9478135ae19836a25b91aa44949445fc6ed12ebfeda825608e4f108b8",
+    "seeded_62": "cc5c839a6a2192874e88719a194effbf4e1dae5c06c660015db66d97513c4928",
     "seeded_63": "87252b9fa82b04aa50eb70fc79e4f7867e3208eb2c15c4ae3573fb4e28d93679",
     "seeded_64": "7aa22e35d81104e53eb282fdba9e4a2e65ac00519624f3ab20c9abdabdc51c31",
     "seeded_65": "341c6f5326e073a5218f967e5806c468f93a742c1ab9bce425ea7a923c62b03f",

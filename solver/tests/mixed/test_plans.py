@@ -3,6 +3,7 @@
 1-4.
 """
 
+import itertools
 import random
 
 import pytest
@@ -12,6 +13,8 @@ from palletopt_solver.mixed.limits import MAX_TOTAL_CASES, MixedLimitError, all_
 from palletopt_solver.mixed.models import MixedConstraints, MixedPalletInputs, MixedSku
 from palletopt_solver.mixed.plans import (
     PLAN_ORDER,
+    STACK_MAX_REMAINDER_CASES,
+    _remainder_pool_size,
     assign_first_fit,
     mixed_plan,
     run_portfolio,
@@ -501,3 +504,114 @@ def test_r16_run_portfolio_raises_mixed_limit_error_with_exact_message(monkeypat
 
     assert exc_info.value.message == all_plans_abandoned_message()
     assert str(exc_info.value) == all_plans_abandoned_message()
+
+
+# --------------------------------------------------------------------------
+# R28 step 3: stack-plan remainder-pool gate
+# --------------------------------------------------------------------------
+
+
+def test_remainder_pool_size_is_pure_sum_of_remainders():
+    """Two SKUs with the same full-layer count n=10: qty 55 -> rem 5,
+    qty 23 -> rem 3 -- the gate input is their sum, 8, independent of
+    top-only status (both streams count)."""
+    skus_wire = [
+        _sku("A", 400.0, 300.0, 250.0, 12.0, 55, allowed_upright=["H"]),
+        _sku("B", 400.0, 300.0, 250.0, 12.0, 23, allowed_upright=["H"], top_only=True),
+    ]
+    placeable, qty = _harvest_all(skus_wire)
+    assert all(sku.n == 10 for sku in placeable)
+    budget = _budget(n_skus=2)
+    assert _remainder_pool_size(placeable, qty, budget) == 8
+
+
+def test_run_portfolio_includes_stack_plans_at_or_below_the_remainder_gate():
+    skus_wire = [_sku("A", 400.0, 300.0, 250.0, 12.0, 7)]  # rem=7, far below the default gate
+    placeable, qty = _harvest_all(skus_wire)
+    budget = _budget(n_skus=1)
+    _, _, plans_tried = run_portfolio(placeable, qty, budget, top_only=_no_top_only(1))
+    assert any(p["plan"].startswith("stack/") for p in plans_tried)
+
+
+def test_run_portfolio_excludes_stack_plans_above_the_remainder_gate(monkeypatch):
+    """R28 step 3: when gated off, the stack plans are simply absent
+    from `plans_tried` (no wire-format change) -- the portfolio must
+    still succeed via a surviving non-stack plan."""
+    monkeypatch.setattr(plans, "STACK_MAX_REMAINDER_CASES", 0)
+    skus_wire = [_sku("A", 400.0, 300.0, 250.0, 12.0, 7)]  # rem=7 > the monkeypatched gate of 0
+    placeable, qty = _harvest_all(skus_wire)
+    budget = _budget(n_skus=1)
+    plan_name, pallets, plans_tried = run_portfolio(placeable, qty, budget, top_only=_no_top_only(1))
+    assert pallets is not None
+    assert plan_name is not None and not plan_name.startswith("stack/")
+    assert not any(p["plan"].startswith("stack/") for p in plans_tried)
+    assert {p["plan"] for p in plans_tried} == {n for n in PLAN_ORDER if not n.startswith("stack/")}
+
+
+def test_run_portfolio_gate_is_inclusive_at_the_exact_threshold(monkeypatch):
+    skus_wire = [_sku("A", 400.0, 300.0, 250.0, 12.0, 7)]  # rem exactly 7
+    placeable, qty = _harvest_all(skus_wire)
+    budget = _budget(n_skus=1)
+
+    monkeypatch.setattr(plans, "STACK_MAX_REMAINDER_CASES", 7)
+    _, _, plans_tried_at = run_portfolio(placeable, qty, budget, top_only=_no_top_only(1))
+    assert any(p["plan"].startswith("stack/") for p in plans_tried_at)
+
+    monkeypatch.setattr(plans, "STACK_MAX_REMAINDER_CASES", 6)
+    _, _, plans_tried_below = run_portfolio(placeable, qty, budget, top_only=_no_top_only(1))
+    assert not any(p["plan"].startswith("stack/") for p in plans_tried_below)
+
+
+def test_stack_max_remainder_cases_default_matches_limits_module():
+    from palletopt_solver.mixed.limits import STACK_MAX_REMAINDER_CASES as limits_constant
+
+    assert STACK_MAX_REMAINDER_CASES == limits_constant == 1_500
+
+
+# --------------------------------------------------------------------------
+# R28 step 4: stack plans submitted to the executor first
+# --------------------------------------------------------------------------
+
+
+class _RecordingExecutor:
+    """Fake `Executor`: records the exact name sequence `run_portfolio`
+    submits to `.map` (submission order, not completion order) and
+    replays `concurrent.futures.Executor.map`'s own semantics (apply fn
+    across the zipped iterables, results in the first iterable's own
+    order) without any real concurrency."""
+
+    def __init__(self):
+        self.submitted_names: list[str] = []
+
+    def map(self, fn, names, *iterables):
+        names = list(names)
+        self.submitted_names.extend(names)
+        # `run_portfolio` passes `itertools.repeat(...)` (infinite, no
+        # count) for the shared args, exactly like the real
+        # `Executor.map` does -- `list(it)` on an infinite iterator
+        # never returns, so this must only take as many as `names` has.
+        other_iters = [list(itertools.islice(it, len(names))) for it in iterables]
+        return [fn(name, *(it[i] for it in other_iters)) for i, name in enumerate(names)]
+
+
+def test_run_portfolio_submits_stack_plans_to_the_executor_first():
+    skus_wire = [
+        _sku("X", 400.0, 300.0, 250.0, 10.0, 4, allowed_upright=["H"]),
+        _sku("Y", 400.0, 300.0, 250.0, 8.0, 4, allowed_upright=["H"]),
+    ]
+    placeable, qty = _harvest_all(skus_wire)
+    budget = _budget(n_skus=2)
+    executor = _RecordingExecutor()
+
+    plan_name, pallets, plans_tried = run_portfolio(
+        placeable, qty, budget, top_only=_no_top_only(2), executor=executor
+    )
+
+    stack_names = [n for n in executor.submitted_names if n.startswith("stack/")]
+    other_names = [n for n in executor.submitted_names if not n.startswith("stack/")]
+    assert executor.submitted_names == stack_names + other_names
+    assert stack_names == ["stack/extreme_point", "stack/max_rects"]
+    # Selection logic is unaffected by submission order: `plans_tried`
+    # still follows PLAN_ORDER, same as the serial (executor=None) path.
+    assert [p["plan"] for p in plans_tried] == list(PLAN_ORDER)
+    assert pallets is not None and plan_name is not None

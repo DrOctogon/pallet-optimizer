@@ -14,7 +14,13 @@ from palletopt_solver.mixed.models import MixedConstraints, MixedPalletInputs, M
 from palletopt_solver.mixed.plans import PLAN_ORDER
 from palletopt_solver.mixed.skulayer import classify_and_harvest
 from palletopt_solver.mixed.stack import (
+    STACK_MAX_HEIGHTS,
     _best_layer_for_region,
+    _pallet_exhausted,
+    _pool_min_footprint,
+    _pool_min_height,
+    _pool_min_weight,
+    _select_height_groups,
     _support_region,
     stack_plan,
 )
@@ -128,6 +134,134 @@ def test_support_region_above_exact_cap_rejects_a_gapped_bbox():
     layer = _flush_layer(placements, 50)
     region = _support_region([layer], budget)
     assert region is None
+
+
+# --------------------------------------------------------------------------
+# R28 step 1/2: height-group selection, prefilters, cheap skips
+# --------------------------------------------------------------------------
+
+
+def test_stack_max_heights_is_six_and_within_the_r28_step_7_tuning_range():
+    assert STACK_MAX_HEIGHTS == 6
+    assert 3 <= STACK_MAX_HEIGHTS <= 10
+
+
+def test_select_height_groups_keeps_only_the_largest_area_groups():
+    # 8 distinct heights, each one item, all trivially small enough to
+    # fit the region and well under the usable height -- only the area
+    # ranking (not height, not pool order) decides which 6 of the 8
+    # survive. Areas and heights are deliberately uncorrelated: the
+    # two groups with the *smallest* total footprint area (heights 10
+    # and 70) must be dropped even though one of them (70) is the
+    # second-tallest group in the pool.
+    region = Rect(x=0, y=0, dx=1_000_000, dy=1_000_000)
+    heights_by_area_desc = [80, 20, 60, 50, 40, 30, 70, 10]  # areas: 8000..1000 desc
+    pool = []
+    for rank, h in enumerate(heights_by_area_desc):
+        side = 100 * (8 - rank)  # area = side*side, strictly decreasing with rank
+        pool.append(_item(rank, side, side, h, 1, key=rank))
+    sorted_pool = sorted(pool, key=lambda it: -it.dz)
+
+    groups = _select_height_groups(sorted_pool, region, remaining_h=1_000_000)
+
+    assert len(groups) == STACK_MAX_HEIGHTS
+    kept_heights = {h for h, _start, _end in groups}
+    assert kept_heights == {80, 20, 60, 50, 40, 30}  # the 6 largest-area groups
+    assert 70 not in kept_heights  # smaller area than all 6 kept, dropped by the cap
+    assert 10 not in kept_heights  # smallest area, dropped by the cap
+    # Tallest-first processing order preserved (R25 perf convention).
+    assert [h for h, _s, _e in groups] == sorted(kept_heights, reverse=True)
+
+
+def test_select_height_groups_ties_on_area_break_by_height_desc():
+    # Two groups with identical total footprint area (same side, same
+    # item count) but different heights -- the taller one must win the
+    # tie when only one of the two can be kept.
+    region = Rect(x=0, y=0, dx=1_000_000, dy=1_000_000)
+    pool = [
+        _item(0, 100_000, 100_000, 200, 1, key=0),  # area 1e10, height 200
+        _item(1, 100_000, 100_000, 100, 1, key=0),  # area 1e10, height 100 (tie)
+    ]
+    sorted_pool = sorted(pool, key=lambda it: -it.dz)
+    groups = _select_height_groups(sorted_pool, region, remaining_h=1_000_000)
+    assert [h for h, _s, _e in groups] == [200, 100]  # both kept (only 2 <= cap); tie order preserved
+
+
+def test_select_height_groups_drops_a_group_taller_than_remaining_height():
+    region = Rect(x=0, y=0, dx=1_000_000, dy=1_000_000)
+    pool = [
+        _item(0, 100_000, 100_000, 500, 1, key=0),  # taller than remaining_h below
+        _item(1, 100_000, 100_000, 100, 1, key=0),
+    ]
+    sorted_pool = sorted(pool, key=lambda it: -it.dz)
+    groups = _select_height_groups(sorted_pool, region, remaining_h=200)
+    assert [h for h, _s, _e in groups] == [100]  # the 500-tall group is dropped outright
+
+
+def test_select_height_groups_drops_a_group_that_fits_no_item_in_the_region():
+    # The region is only 50_000 x 50_000: group A's one item (100_000 x
+    # 100_000) doesn't fit it at all; group B's item does.
+    region = Rect(x=0, y=0, dx=50_000, dy=50_000)
+    pool = [
+        _item(0, 100_000, 100_000, 200, 1, key=0),  # too big for the region in either dim
+        _item(1, 40_000, 40_000, 100, 1, key=0),
+    ]
+    sorted_pool = sorted(pool, key=lambda it: -it.dz)
+    groups = _select_height_groups(sorted_pool, region, remaining_h=1_000_000)
+    assert [h for h, _s, _e in groups] == [100]  # group A (height 200) never even scored
+
+
+def test_select_height_groups_a_group_survives_if_any_one_item_fits():
+    # Group has two items at the same height: one too big for the
+    # region, one that fits -- the group as a whole must still survive
+    # the prefilter (the rule is "none of its items fits", not "every").
+    region = Rect(x=0, y=0, dx=50_000, dy=50_000)
+    pool = [
+        _item(0, 100_000, 100_000, 200, 1, key=0),  # too big
+        _item(0, 40_000, 40_000, 200, 1, key=1),  # fits
+    ]
+    sorted_pool = sorted(pool, key=lambda it: -it.dz)
+    groups = _select_height_groups(sorted_pool, region, remaining_h=1_000_000)
+    assert [h for h, _s, _e in groups] == [200]
+
+
+def test_pool_min_height_reads_the_last_item_of_a_height_major_sorted_pool():
+    pool = sorted(
+        [_item(0, 10, 10, 300, 1, key=0), _item(0, 10, 10, 50, 1, key=1), _item(0, 10, 10, 150, 1, key=2)],
+        key=lambda it: -it.dz,
+    )
+    assert _pool_min_height(pool) == 50
+
+
+def test_pool_min_weight_and_footprint_scan_the_whole_pool():
+    pool = [
+        _item(0, 100, 200, 10, 500, key=0),  # footprint 20_000, weight 500
+        _item(0, 50, 50, 10, 10, key=1),  # footprint 2_500, weight 10
+        _item(0, 300, 300, 10, 999, key=2),  # footprint 90_000, weight 999
+    ]
+    assert _pool_min_weight(pool) == 10
+    assert _pool_min_footprint(pool) == 2_500
+
+
+def test_pallet_exhausted_true_when_remaining_height_too_small():
+    budget = _budget(usable_h=100)
+    pallet = [_flush_layer([Placed(item=_item(0, 10, 10, 60, 1), rect=Rect(0, 0, 10, 10))], 60)]
+    # remaining usable height = 100 - 60 = 40 < min_height=50
+    assert _pallet_exhausted(pallet, budget, min_height=50, min_weight=1) is True
+    assert _pallet_exhausted(pallet, budget, min_height=40, min_weight=1) is False
+
+
+def test_pallet_exhausted_true_when_remaining_payload_too_small():
+    budget = _budget(payload=1_000)
+    pallet = [_flush_layer([Placed(item=_item(0, 10, 10, 60, 900), rect=Rect(0, 0, 10, 10))], 60)]
+    # remaining payload = 1000 - 900 = 100 < min_weight=200
+    assert _pallet_exhausted(pallet, budget, min_height=1, min_weight=200) is True
+    assert _pallet_exhausted(pallet, budget, min_height=1, min_weight=100) is False
+
+
+def test_pallet_exhausted_false_for_an_empty_pallet_with_room():
+    budget = _budget()
+    assert _pallet_exhausted([], budget, min_height=1, min_weight=1) is False
 
 
 # --------------------------------------------------------------------------

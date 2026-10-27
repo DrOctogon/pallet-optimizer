@@ -19,6 +19,22 @@ Full (and R15-capped) layers are built and first-fit assigned exactly
 as `plans.separate_plan`/`plans.mixed_plan` already do
 (`plans.assign_first_fit`); only the *remainder* pool goes through the
 new continuation logic below.
+
+R28 (task S7-F1, controller ruling on S7's criterion-8 NEEDS_CONTEXT):
+bounds this module's own per-call work deterministically (never with a
+wall-clock budget) so the stack plans stay cheap on large orders while
+keeping the order-8/golden quality wins. `_select_height_groups`
+(step 1) caps `_best_layer_for_region` to at most `STACK_MAX_HEIGHTS`
+distinct case heights per continuation call -- the ones with the
+largest total remaining footprint area, after dropping any group whose
+height can't fit the remaining usable height or whose items can't fit
+the region at all. `_pallet_exhausted`/`_pool_min_*` (step 2) skip a
+pallet, or a region, that plainly has no room for the pool's own
+smallest remaining item, before paying for a `_support_region` scan or
+a placer call. `plans.py`'s `run_portfolio` (step 3) gates the stack
+plans out of the portfolio entirely above
+`limits.STACK_MAX_REMAINDER_CASES` remainder cases, and (step 4)
+submits them to the executor first.
 """
 
 from collections.abc import Callable, Sequence
@@ -75,6 +91,21 @@ _REGION_EXACT_CAP = 300
 # a less-than-maximal fill here can never make the *portfolio's* chosen
 # result worse than before this task.
 _MAX_LAYER_CANDIDATE_ITEMS = 80
+
+# R28 step 1 (task S7-F1, controller ruling on S7's criterion-8
+# NEEDS_CONTEXT): `_best_layer_for_region` tries at most this many
+# distinct case heights per continuation call -- the
+# `STACK_MAX_HEIGHTS` height groups with the largest total remaining
+# footprint area, see `_select_height_groups`. An instance with many
+# distinct remainder heights (e.g. 150 SKUs -> up to 116 distinct
+# heights, measured) previously drove one expensive placer call
+# (`_build`, capped at `_MAX_LAYER_CANDIDATE_ITEMS` candidates each)
+# per distinct height, per continuation step -- this bounds the number
+# of such calls independently of how many distinct heights the
+# remainder pool actually has. Within R28 step 7's tuning range
+# [3, 10]; 6 is what the task's own measurements kept -- see
+# task-S7-F1-report.md.
+STACK_MAX_HEIGHTS = 6
 
 
 def _item_sort_key(item: Item) -> tuple[int, int, int, int]:
@@ -146,6 +177,87 @@ def _pack_region(region: Rect, items: Sequence[Item], placer_fn: _PlacerFn) -> l
         )
         for p in placed
     ]
+
+
+def _fits_region(item: Item, region: Rect) -> bool:
+    """R28 step 1 prefilter: does `item` fit `region` at all (its
+    already-fixed harvested orientation, no further rotation tried
+    here -- the placer itself tries both in-plane turns)."""
+    return item.dx <= region.dx and item.dy <= region.dy
+
+
+def _select_height_groups(
+    sorted_pool: Sequence[Item], region: Rect, remaining_h: int
+) -> list[tuple[int, int, int]]:
+    """R28 step 1: at most `STACK_MAX_HEIGHTS` distinct-height groups
+    from `sorted_pool` (already sorted by `_height_major_sort_key`,
+    tallest first) -- each returned as `(height, start, end)` slice
+    bounds into `sorted_pool`. A group is dropped outright (never
+    scored, never counted against the cap) when its height exceeds
+    `remaining_h`, or when none of its items fits `region`
+    (`_fits_region`; the rule is "none", not "every" -- one fitting
+    item is enough for the whole group to survive). Among the
+    survivors, only the `STACK_MAX_HEIGHTS` with the largest total
+    footprint area (`sum(dx * dy)`) are kept, ties broken by height
+    desc. The result is returned in `sorted_pool`'s own order
+    (tallest-group-first), not area-ranked order, so callers keep
+    today's tallest-first candidate-building convention.
+    """
+    groups: list[tuple[int, int, int]] = []
+    n = len(sorted_pool)
+    start = 0
+    while start < n:
+        h = sorted_pool[start].dz
+        end = start
+        while end < n and sorted_pool[end].dz == h:
+            end += 1
+        if h <= remaining_h and any(_fits_region(it, region) for it in sorted_pool[start:end]):
+            groups.append((h, start, end))
+        start = end
+
+    if len(groups) <= STACK_MAX_HEIGHTS:
+        return groups
+
+    def _group_area(group: tuple[int, int, int]) -> int:
+        _h, s, e = group
+        return sum(it.dx * it.dy for it in sorted_pool[s:e])
+
+    ranked = sorted(groups, key=lambda g: (-_group_area(g), -g[0]))
+    kept_heights = {h for h, _s, _e in ranked[:STACK_MAX_HEIGHTS]}
+    return [g for g in groups if g[0] in kept_heights]
+
+
+def _pool_min_height(pool: Sequence[Item]) -> int:
+    """R28 step 2: `pool` is sorted by `_height_major_sort_key` (`dz`
+    descending), so its minimum height is simply its last element's --
+    O(1), never a fresh scan."""
+    return pool[-1].dz
+
+
+def _pool_min_weight(pool: Sequence[Item]) -> int:
+    """R28 step 2: `pool` isn't weight-sorted, so this scans it once."""
+    return min(it.weight for it in pool)
+
+
+def _pool_min_footprint(pool: Sequence[Item]) -> int:
+    """R28 step 2: `pool` isn't footprint-sorted, so this scans it once."""
+    return min(it.dx * it.dy for it in pool)
+
+
+def _pallet_exhausted(
+    pallet: Sequence[LayerPlan], budget: Budget, *, min_height: int, min_weight: int
+) -> bool:
+    """R28 step 2 cheap skip: `True` when this pallet's remaining
+    usable height is smaller than the pool's shortest remaining item,
+    or its remaining payload is smaller than the pool's lightest
+    remaining item -- in either case nothing in the pool could ever be
+    added, so `_support_region` need not even be computed. `False` for
+    an empty pallet with room (the normal starting state)."""
+    remaining_h = budget.usable_h - sum(layer.height for layer in pallet)
+    if remaining_h < min_height:
+        return True
+    remaining_w = budget.payload - sum(layer.weight() for layer in pallet)
+    return remaining_w < min_weight
 
 
 def _weight_capped(items: Sequence[Item], weight_budget: int) -> list[Item]:
@@ -230,17 +342,7 @@ def _best_layer_for_region(
         actual_height = max(p.item.dz for p in placed)
         return LayerPlan(kind=kind, height=actual_height, placements=tuple(placed))
 
-    group_start = 0
-    n = len(sorted_pool)
-    while group_start < n:
-        h = sorted_pool[group_start].dz
-        group_end = group_start
-        while group_end < n and sorted_pool[group_end].dz == h:
-            group_end += 1
-        if h > remaining_h:
-            group_start = group_end
-            continue
-
+    for _h, group_start, group_end in _select_height_groups(sorted_pool, region, remaining_h):
         ordered = sorted_pool[group_start : group_end + _MAX_LAYER_CANDIDATE_ITEMS]
         if group_end - group_start > _MAX_LAYER_CANDIDATE_ITEMS:
             # Even this height's own group overflows the cap -- keep
@@ -264,8 +366,6 @@ def _best_layer_for_region(
                         best_layer = layer
                         best_items = [p.item for p in layer.placements]
 
-        group_start = group_end
-
     if best_layer is None:
         return None
     return best_layer, best_items
@@ -279,11 +379,27 @@ def _continue_pallet(
     support region computed fresh from `pallet`'s own new top layer
     after the previous append. Returns whatever of `pool` is left once
     nothing more fits, or the pallet can no longer be continued at all
-    (R25 step 2's >300-flush/gap bailout)."""
+    (R25 step 2's >300-flush/gap bailout).
+
+    R28 step 2: before computing a region, this bails out early when
+    `pallet`'s remaining usable height/payload is already too small
+    for the pool's own shortest/lightest remaining item
+    (`_pallet_exhausted`); once a region is computed, a region smaller
+    than the pool's smallest remaining footprint is skipped the same
+    way. The three minima are recomputed on the (monotonically
+    shrinking) sorted pool after every placement -- measured cheap
+    next to a placer call, so no incremental bookkeeping is needed.
+    """
     pool = sorted(pool, key=_height_major_sort_key)
     while pool:
+        min_height = _pool_min_height(pool)
+        min_weight = _pool_min_weight(pool)
+        if _pallet_exhausted(pallet, budget, min_height=min_height, min_weight=min_weight):
+            break
         region = _support_region(pallet, budget)
         if region is None:
+            break
+        if region.area() < _pool_min_footprint(pool):
             break
         result = _best_layer_for_region(pallet, region, pool, placer_fn, budget, kind=kind)
         if result is None:
@@ -311,8 +427,18 @@ def _place_top_items(
             break
         if pallet and pallet[-1].kind == "top":
             continue
+        # R28 step 2: same cheap skips as `_continue_pallet` -- across
+        # up to `MAX_PALLETS` already-open pallets, this avoids a
+        # `_support_region` scan (and, for most, a wasted placer call)
+        # for every pallet that plainly has no room left.
+        if _pallet_exhausted(
+            pallet, budget, min_height=_pool_min_height(pool), min_weight=_pool_min_weight(pool)
+        ):
+            continue
         region = _support_region(pallet, budget)
         if region is None:
+            continue
+        if region.area() < _pool_min_footprint(pool):
             continue
         result = _best_layer_for_region(pallet, region, pool, placer_fn, budget, kind="top")
         if result is None:
