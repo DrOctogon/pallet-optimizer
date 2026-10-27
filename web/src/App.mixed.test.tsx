@@ -308,3 +308,67 @@ describe('App — a large shared mixed view builds once on open (task W8, R23)',
     await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
   })
 })
+
+/**
+ * R29.2 (controller finding from the W9 after2 build-button shot): Save/Share/PDF/PNG must
+ * carry `disabled` in BOTH large-order states — not yet built for the current (large) order,
+ * and edited again after a large-order build — exactly like the dimmed/`is-stale` results
+ * area next to them. Exercised through the real `App -> TopBar -> MixedActions` composition
+ * (same precedent as the debounce-window test above), not by reading `isCurrent` in isolation,
+ * because the after2 shot showed the *results area* correctly dimmed while these buttons sat
+ * at full contrast — the bug (if real) is specifically in what reaches the top bar.
+ */
+describe('App — Mixed mode Save/Share/PDF/PNG stay disabled for a large order not yet built or edited after build (task W9-F1, R29.2)', () => {
+  it('disables Save/Share/PDF/PNG once a built small order is edited into a large, not-yet-built order', async () => {
+    useAppStore.getState().setMode('mixed')
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Share link' })).not.toBeDisabled())
+
+    // Push the current (already-built) order over the large-order threshold — mirrors the
+    // after2 scenario (pasting a big bulk order over an existing small-order build).
+    const base = useMixedStore.getState().rows[0]!
+    act(() => {
+      useMixedStore.getState().setRows([{ ...base, qty: { raw: '4001', value: 4001 } }])
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-large-order')).toBeInTheDocument())
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Share link' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PNG' })).toBeDisabled()
+  })
+
+  it('disables Save/Share/PDF/PNG again once a large order is edited after its own Build-pallets press', async () => {
+    useAppStore.getState().setMode('mixed')
+    render(<App />)
+    const base = useMixedStore.getState().rows[0]!
+    act(() => {
+      useMixedStore.getState().setRows([{ ...base, qty: { raw: '4001', value: 4001 } }])
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-large-order')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Build pallets' }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Share link' })).not.toBeDisabled())
+
+    act(() => {
+      useMixedStore.getState().setRows([{ ...base, qty: { raw: '4002', value: 4002 } }])
+    })
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Share link' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PNG' })).toBeDisabled()
+  })
+})

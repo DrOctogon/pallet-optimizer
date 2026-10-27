@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MixedSummary } from './MixedSummary.tsx'
+import { MixedBuildBanner, MixedSummary } from './MixedSummary.tsx'
 import { MIXED_FIXTURE_RESULT } from '../../test/mixedFixtures.ts'
 
 afterEach(cleanup)
@@ -87,11 +87,15 @@ describe('MixedSummary — W1 fixture result', () => {
   })
 })
 
-// --- Appended by task W8 (controller ruling R23: criterion 8 Build-pallets button fallback) ---
+// --- Appended by task W8 (controller ruling R23: criterion 8 Build-pallets button fallback),
+//     split out of MixedSummary into its own `MixedBuildBanner` component by task W9-F1
+//     (controller ruling R29.1 — the banner must render outside the dimmed is-stale wrap,
+//     which only `MixedTool` can arrange, so it can no longer live inside `MixedSummary`'s
+//     own `<div data-testid="mixed-summary">`). ---------------------------------------------
 
-describe('MixedSummary — large order (R23)', () => {
-  it('shows the "Build pallets" button and case-count sentence above 4,000 total cases, even with no result yet', () => {
-    render(<MixedSummary summary={undefined} skuCount={1} topOnlySkuIds={[]} unitSystem="metric" totalCases={4001} onBuildPallets={vi.fn()} />)
+describe('MixedBuildBanner (R23 / R29.1)', () => {
+  it('shows the "Build pallets" button and case-count sentence above 4,000 total cases', () => {
+    render(<MixedBuildBanner totalCases={4001} onBuildPallets={vi.fn()} />)
     expect(screen.getByTestId('mixed-summary-large-order')).toBeInTheDocument()
     expect(screen.getByText('Large order (4,001 cases) — press Build pallets after editing.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Build pallets' })).toBeInTheDocument()
@@ -100,24 +104,26 @@ describe('MixedSummary — large order (R23)', () => {
   it('clicking "Build pallets" calls onBuildPallets', async () => {
     const user = userEvent.setup()
     const onBuildPallets = vi.fn()
-    render(<MixedSummary summary={undefined} skuCount={1} topOnlySkuIds={[]} unitSystem="metric" totalCases={4001} onBuildPallets={onBuildPallets} />)
+    render(<MixedBuildBanner totalCases={4001} onBuildPallets={onBuildPallets} />)
     await user.click(screen.getByRole('button', { name: 'Build pallets' }))
     expect(onBuildPallets).toHaveBeenCalledTimes(1)
   })
 
-  it('shows the normal summary alongside the large-order button once a result exists', () => {
-    render(<MixedSummary summary={MIXED_FIXTURE_RESULT.summary} skuCount={3} topOnlySkuIds={[]} unitSystem="metric" totalCases={4001} onBuildPallets={vi.fn()} />)
-    expect(screen.getByTestId('mixed-summary-large-order')).toBeInTheDocument()
-    expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument()
-  })
-
-  it('does not show the large-order button/sentence at exactly 4,000 total cases', () => {
-    render(<MixedSummary summary={MIXED_FIXTURE_RESULT.summary} skuCount={3} topOnlySkuIds={[]} unitSystem="metric" totalCases={4000} />)
+  it('does not render at exactly 4,000 total cases', () => {
+    render(<MixedBuildBanner totalCases={4000} onBuildPallets={vi.fn()} />)
     expect(screen.queryByTestId('mixed-summary-large-order')).not.toBeInTheDocument()
   })
 
-  it('does not show the large-order button/sentence when totalCases is omitted (default, existing callers)', () => {
+  it('renders at 4,001 total cases with no onBuildPallets callback (inert button, not a crash)', () => {
+    render(<MixedBuildBanner totalCases={4001} />)
+    expect(screen.getByTestId('mixed-summary-large-order')).toBeInTheDocument()
+  })
+})
+
+describe('MixedSummary no longer owns the large-order banner (R29.1)', () => {
+  it('renders only its own summary content, never the large-order banner, once a result exists', () => {
     render(<MixedSummary summary={MIXED_FIXTURE_RESULT.summary} skuCount={3} topOnlySkuIds={[]} unitSystem="metric" />)
+    expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument()
     expect(screen.queryByTestId('mixed-summary-large-order')).not.toBeInTheDocument()
   })
 })

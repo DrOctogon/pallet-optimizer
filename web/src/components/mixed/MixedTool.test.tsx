@@ -300,6 +300,39 @@ describe('MixedTool — stale-result treatment for not-current large-order resul
   })
 })
 
+// --- Appended by task W9-F1 (controller ruling R29.1: un-dim the Build-pallets CTA) --------
+//
+// Controller finding from the W9 after2 shots: the large-order banner (sentence + "Build
+// pallets" button) sat inside the dimmed `.mixed-summary-wrap.is-stale`, so it rendered at
+// 0.55 opacity and looked disabled even though it was the one action the user needed to take.
+// `MixedBuildBanner` (split out of `MixedSummary`, see MixedSummary.tsx/.test.tsx) is now
+// rendered by `MixedTool` as a sibling BEFORE the dimmed wrap, never inside it.
+describe('MixedTool — large-order Build-pallets banner stays full contrast outside the dimmed wrap (R29.1)', () => {
+  it('is not nested under `.is-stale` or `.mixed-summary-wrap` while stale', async () => {
+    setSingleRowWithQty(4001)
+    renderMixedTool()
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Build pallets' }))
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Row 1 Qty' }), { target: { value: '4002' } })
+    expect(screen.getByTestId('mixed-stale-notice')).toHaveTextContent('These results are for the previous order. Press Build pallets to update.')
+
+    const banner = screen.getByTestId('mixed-summary-large-order')
+    expect(banner.closest('.is-stale')).toBeNull()
+    expect(banner.closest('.mixed-summary-wrap')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Build pallets' }).closest('.is-stale')).toBeNull()
+  })
+
+  it('is not nested under `.mixed-summary-wrap` in the not-yet-built large-order state either', () => {
+    setSingleRowWithQty(4001)
+    renderMixedTool()
+    const banner = screen.getByTestId('mixed-summary-large-order')
+    expect(banner.closest('.mixed-summary-wrap')).toBeNull()
+  })
+})
+
 describe('MixedTool against the real v4 contract example result (task W7, criterion 10)', () => {
   // Renders with the solver-generated `docs/contract/mixed-pallet-result.v4.example.json`
   // (same scenario as the W1 hand fixture) instead of `MIXED_FIXTURE_RESULT`, to catch field

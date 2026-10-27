@@ -12,7 +12,7 @@ import type { UnitSystem } from '../../lib/schema.ts'
 import { STALE_RESULTS_MESSAGE } from '../../lib/mixedText.ts'
 import { OrderGrid } from './OrderGrid.tsx'
 import { OrderImportDialog } from './OrderImportDialog.tsx'
-import { MixedSummary } from './MixedSummary.tsx'
+import { MixedBuildBanner, MixedSummary } from './MixedSummary.tsx'
 import { BuildTable } from './BuildTable.tsx'
 import { BuildList } from './BuildList.tsx'
 import { MixedViewer3D } from './MixedViewer3D.tsx'
@@ -360,6 +360,12 @@ export function MixedTool() {
       <main className="app-centre mixed-centre">
         <OrderGrid />
         <MixedNotices error={error} />
+        {/* R29.1 (controller finding from the W9 after2 shots): this banner is the one action
+            a large-order user needs to take next, so it must never be dimmed along with
+            results that are themselves stale — rendered as a sibling BEFORE the `is-stale`-
+            eligible wrap below, never inside it (that's why it moved out of `MixedSummary`
+            into its own `MixedBuildBanner`, which only `MixedTool` can place this way). */}
+        <MixedBuildBanner totalCases={totalCases} onBuildPallets={armBuild} />
         {/* R27.2 fix round 1 (SwiftShader/headless WebGL-context-loss finding, see report):
             always mounted (same "live region present, conditionally empty" convention as
             `OrderGrid`'s own row-error line and `solve-live-region`) rather than conditionally
@@ -378,8 +384,6 @@ export function MixedTool() {
             topOnlySkuIds={topOnlySkuIds}
             unitSystem={unitSystem}
             readOnly={readOnly}
-            totalCases={totalCases}
-            onBuildPallets={armBuild}
             onPasteRows={readOnly ? undefined : () => setImportOpen(true)}
             onDownloadTemplate={handleDownloadTemplate}
           />
