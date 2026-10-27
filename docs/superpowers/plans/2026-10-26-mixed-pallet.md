@@ -96,10 +96,10 @@ def centre(layer: LayerPlan, deck_l: int, deck_w: int) -> LayerPlan
 
 # plans.py [S4]
 PLAN_ORDER = ("separate", "mixed/extreme_point/0.15", "mixed/max_rects/0.15", "mixed/extreme_point/0", "mixed/max_rects/0")
-def separate_plan(skus: Sequence[SkuLayer], qty: Sequence[int], budget: Budget) -> list[list[LayerPlan]] | None   # None = abandoned (MAX_PALLETS)
-def mixed_plan(skus, qty, budget, *, placer: str, tol_ppm: int) -> list[list[LayerPlan]] | None
+def separate_plan(skus: Sequence[SkuLayer], qty: Sequence[int], budget: Budget, *, top_only: Sequence[bool]) -> list[list[LayerPlan]] | None   # None = abandoned (MAX_PALLETS); top_only per R10
+def mixed_plan(skus, qty, budget, *, placer: str, tol_ppm: int, top_only: Sequence[bool]) -> list[list[LayerPlan]] | None
 def assign_first_fit(layers: Sequence[LayerPlan], budget: Budget) -> list[list[LayerPlan]] | None
-def run_portfolio(skus, qty, budget) -> tuple[str, list[list[LayerPlan]], list[dict]]   # (plan name, pallets, plans_tried)
+def run_portfolio(skus, qty, budget, *, top_only: Sequence[bool]) -> tuple[str, list[list[LayerPlan]], list[dict]]   # (plan name, pallets, plans_tried)
 
 # builds.py [S5] / build.py [S5]
 def build_mixed_pallets(inputs: MixedPalletInputs, *, executor: Executor | None = None) -> MixedPalletResult
