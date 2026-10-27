@@ -23,7 +23,7 @@ type ProjectState = {
   readOnly: boolean
   shared: SharedInfo | null
   fieldErrors: Record<string, string>
-  mode: 'pallet' | 'case'
+  mode: 'pallet' | 'case' | 'mixed'
   // On-vehicle settings for the pallet tool (task W2, §9/§6): `null` until a vehicle is picked.
   vehicleLoad: VehicleSettings | null
   // The pallet tool's second 3D-view toggle ("On pallet"/pallet solution view is `palletView`
@@ -43,7 +43,7 @@ type AppActions = {
   enterShared: (payload: SharePayload) => void
   exitShared: () => void
   setProjectName: (name: string) => void
-  setMode: (mode: 'pallet' | 'case') => void
+  setMode: (mode: 'pallet' | 'case' | 'mixed') => void
   setVehicleLoad: (v: VehicleSettings | null) => void
   setPalletView: (view: PalletToolView) => void
 }

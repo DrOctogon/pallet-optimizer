@@ -2,12 +2,15 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { dispatchProjectLoad } from './projectDispatch.ts'
 import { useAppStore } from '../state/store.ts'
 import { useCaseStore } from '../state/caseStore.ts'
+import { useMixedStore } from '../state/mixedStore.ts'
 import { newCaseDesignInputs } from './caseDefaults.ts'
+import { newMixedPalletInputs } from './mixedDefaults.ts'
 import type { Project } from './api.ts'
 
 beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState(), true)
   useCaseStore.setState(useCaseStore.getInitialState(), true)
+  useMixedStore.setState(useMixedStore.getInitialState(), true)
 })
 
 function v1Project(overrides?: Partial<Project>): Project {
@@ -32,6 +35,20 @@ function v2Project(overrides?: Partial<Project>): Project {
     inputs: newCaseDesignInputs('imperial'),
     selected_solution_key: 'rsc|c|x',
     version: 3,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+function v4Project(overrides?: Partial<Project>): Project {
+  return {
+    id: 'p4',
+    name: 'Mixed project',
+    unit_system: 'metric',
+    inputs: newMixedPalletInputs('metric'),
+    selected_solution_key: 'B2',
+    version: 1,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     ...overrides,
@@ -75,5 +92,34 @@ describe('dispatchProjectLoad', () => {
     dispatchProjectLoad(v2Project())
 
     expect(useAppStore.getState().mode).toBe('case')
+  })
+})
+
+describe('dispatchProjectLoad (v4, task W6)', () => {
+  it('a v4 project switches to mixed mode and loads useMixedStore', () => {
+    const p = v4Project()
+    dispatchProjectLoad(p)
+
+    expect(useAppStore.getState().mode).toBe('mixed')
+    expect(useAppStore.getState().unitSystem).toBe('metric')
+    expect(useMixedStore.getState().project).toEqual({ id: 'p4', name: 'Mixed project', version: 1 })
+    expect(useMixedStore.getState().projectName).toBe('Mixed project')
+    expect(useMixedStore.getState().selectedBuildId).toBe('B2')
+    expect(useMixedStore.getState().rows.map((r) => r.sku_id)).toEqual(p.inputs.mode === 'mixed_pallet' ? p.inputs.skus.map((s) => s.sku_id) : [])
+  })
+
+  it('opening a v4 project while in case mode switches to mixed mode', () => {
+    useAppStore.getState().setMode('case')
+    dispatchProjectLoad(v4Project())
+
+    expect(useAppStore.getState().mode).toBe('mixed')
+  })
+
+  it('opening a v1 project while in mixed mode switches back to pallet mode', () => {
+    dispatchProjectLoad(v4Project())
+    expect(useAppStore.getState().mode).toBe('mixed')
+
+    dispatchProjectLoad(v1Project())
+    expect(useAppStore.getState().mode).toBe('pallet')
   })
 })

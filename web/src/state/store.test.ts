@@ -207,6 +207,11 @@ describe('mode / setMode', () => {
     useAppStore.getState().setMode('case')
     expect(useAppStore.getState().mode).toBe('case')
   })
+
+  it('setMode accepts "mixed" (task W6, third tool)', () => {
+    useAppStore.getState().setMode('mixed')
+    expect(useAppStore.getState().mode).toBe('mixed')
+  })
 })
 
 describe('enterShared / exitShared', () => {

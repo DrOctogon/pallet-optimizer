@@ -4,8 +4,17 @@ import { mixedPalletInputsSchema } from '../lib/mixedSchema.ts'
 import type { MixedConstraints, MixedPallet, MixedPalletInputs, MixedSku } from '../lib/mixedSchema.ts'
 import type { Upright, UnitSystem } from '../lib/schema.ts'
 import { formatInputLength, formatInputWeight } from '../lib/units.ts'
+import type { SharePayloadV4 } from '../lib/share.ts'
 
 const MAX_ROWS = 150
+
+/** Project identity (mirrors `store.ts`'s `ProjectRef`/`caseStore.ts`'s `CaseProjectRef`). */
+type MixedProjectRef = { id: string; name: string; version: number }
+
+/** Shared-session bookkeeping for a v4 share link (mirrors `store.ts`'s `SharedInfo`, minus
+ * `solverVersion`/`requestedSel` — a mixed-pallet share payload (spec §7) carries no solver
+ * version and its "requested selection" is a build id, not a solution key). */
+type MixedSharedInfo = { requestedBuildId: string | null }
 
 /** A numeric grid cell: the raw text as typed (unit-system-dependent) plus its parsed, canonical
  * mm/kg value — `null` while blank or invalid (blank is also "no limit" for optional cells, the
@@ -87,6 +96,13 @@ type MixedState = {
   // with the layers above it hidden") needs a top-down camera flag alongside `visibleLayers`;
   // `MixedViewer3D`'s own `topView` prop (W4) is fed from this field by W6's integration.
   topView: boolean
+  // Appended by task W6 (controller ruling R2): project/share identity, mirroring
+  // `store.ts`/`caseStore.ts`'s own `project`/`projectName`/`readOnly`/`shared` shape so
+  // `TopBar`'s mixed-mode actions (New/Open/Save/Share/Duplicate) have somewhere to live.
+  project: MixedProjectRef | null
+  projectName: string
+  readOnly: boolean
+  shared: MixedSharedInfo | null
 }
 
 type MixedActions = {
@@ -110,6 +126,26 @@ type MixedActions = {
    * reaches the schema), then the full `mixedPalletInputsSchema` cross-field checks (duplicate
    * sku_id, over-cap, pallet/constraints ordering) on the assembled candidate. */
   toInputs: () => MixedPalletInputs | { errors: string[] }
+  // --- Appended by task W6 (controller ruling R2: project/share actions) -------------------
+  setProjectName: (name: string) => void
+  /** Replaces rows/pallet/constraints from a `MixedPalletInputs`, formatting every row's cells
+   * for `unit` (shared by `loadProject`/`loadFromShare`; never touches project/share identity
+   * itself, so each caller controls that separately). */
+  loadInputs: (inputs: MixedPalletInputs, unit: UnitSystem) => void
+  /** Loads a v4 project (mirrors `store.ts`/`caseStore.ts`'s own `loadProject`): `unit` is the
+   * project's own `unit_system` (read by the caller, `dispatchProjectLoad`, off `api.Project`
+   * — kept structural here rather than importing `api.ts`'s `Project` type, same reasoning as
+   * `caseStore.ts`'s `CaseProjectLike`: this store never depends on the API client module).
+   * `selected_solution_key` carries the saved `selectedBuildId` (reusing the generic project
+   * field; mixed has no "solution key" of its own). */
+  loadProject: (
+    p: { id: string; name: string; version: number; inputs: MixedPalletInputs; selected_solution_key: string | null },
+    unit: UnitSystem,
+  ) => void
+  /** Loads a v4 share payload (spec §7): marks the session shared/read-only, same shape as
+   * `store.ts`'s `enterShared`. */
+  loadFromShare: (payload: SharePayloadV4) => void
+  exitShared: () => void
 }
 
 export type MixedStoreState = MixedState & MixedActions
@@ -127,6 +163,10 @@ function freshMixedState(unit: UnitSystem): MixedState {
     visibleLayers: 1,
     fieldErrors: {},
     topView: false,
+    project: null,
+    projectName: 'Untitled project',
+    readOnly: false,
+    shared: null,
   }
 }
 
@@ -213,4 +253,48 @@ export const useMixedStore = create<MixedStoreState>()((set, get) => ({
     }
     return parsed.data
   },
+
+  // --- Appended by task W6 (controller ruling R2: project/share actions) -------------------
+
+  setProjectName: (name) => set({ projectName: name }),
+
+  loadInputs: (inputs, unit) =>
+    set({
+      rows: inputs.skus.map((sku) => skuToRow(sku, unit)),
+      pallet: { ...inputs.pallet },
+      constraints: { ...inputs.constraints },
+    }),
+
+  // `selected_solution_key` carries the saved `selectedBuildId` (R2); clears view/edit state
+  // left over from whatever was open before (visibleLayers/topView/fieldErrors), the same
+  // "a project switch invalidates view-only state" rule `store.ts`/`caseStore.ts` apply.
+  loadProject: (p, unit) => {
+    get().loadInputs(p.inputs, unit)
+    set({
+      project: { id: p.id, name: p.name, version: p.version },
+      projectName: p.name,
+      selectedBuildId: p.selected_solution_key,
+      visibleLayers: 1,
+      topView: false,
+      fieldErrors: {},
+      readOnly: false,
+      shared: null,
+    })
+  },
+
+  loadFromShare: (payload) => {
+    get().loadInputs(payload.inputs, payload.unit_system)
+    set({
+      selectedBuildId: payload.view.selected_build,
+      visibleLayers: payload.view.visible_layers,
+      topView: false,
+      fieldErrors: {},
+      project: null,
+      projectName: 'Shared view',
+      readOnly: true,
+      shared: { requestedBuildId: payload.view.selected_build },
+    })
+  },
+
+  exitShared: () => set({ shared: null, readOnly: false }),
 }))

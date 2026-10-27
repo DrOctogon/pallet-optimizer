@@ -218,3 +218,138 @@ describe('topView / setTopView / selectLayerTopView (W5 append)', () => {
     expect(useMixedStore.getState().topView).toBe(false)
   })
 })
+
+// Appended by task W6 (integration, controller ruling R2: "mixedStore project/share actions
+// ... belong to W6"): loading inputs back from a v4 share payload or project, plus the
+// project/readOnly/shared bookkeeping `TopBar`'s mixed-mode actions (`MixedActions`) need —
+// mirrors `store.ts`/`caseStore.ts`'s own `loadProject`/`enterShared`/`exitShared` shape.
+describe('project/share state and actions (W6 append)', () => {
+  it('starts with no project, "Untitled project", not read-only, not shared', () => {
+    const s = useMixedStore.getState()
+    expect(s.project).toBeNull()
+    expect(s.projectName).toBe('Untitled project')
+    expect(s.readOnly).toBe(false)
+    expect(s.shared).toBeNull()
+  })
+
+  describe('setProjectName', () => {
+    it('updates projectName', () => {
+      useMixedStore.getState().setProjectName('My mixed order')
+      expect(useMixedStore.getState().projectName).toBe('My mixed order')
+    })
+  })
+
+  describe('loadInputs', () => {
+    it('replaces rows/pallet/constraints from a MixedPalletInputs, formatted for the given unit', () => {
+      const candidate = useMixedStore.getState().toInputs()
+      if ('errors' in candidate) throw new Error('expected valid starter inputs')
+      const inputs = { ...candidate, skus: [{ ...candidate.skus[0]!, sku_id: 'LOADED', qty: 7 }] }
+
+      useMixedStore.getState().loadInputs(inputs, 'metric')
+
+      const s = useMixedStore.getState()
+      expect(s.rows).toHaveLength(1)
+      expect(s.rows[0]!.sku_id).toBe('LOADED')
+      expect(s.rows[0]!.qty).toEqual({ raw: '7', value: 7 })
+      expect(s.pallet).toEqual(inputs.pallet)
+      expect(s.constraints).toEqual(inputs.constraints)
+    })
+  })
+
+  describe('loadProject', () => {
+    it('loads project identity, inputs, selectedBuildId and exits shared/read-only mode', () => {
+      const candidate = useMixedStore.getState().toInputs()
+      if ('errors' in candidate) throw new Error('expected valid starter inputs')
+      useMixedStore.getState().selectLayerTopView(2) // dirty some view state to prove it resets
+
+      useMixedStore.getState().loadProject(
+        { id: 'p1', name: 'Loaded mixed project', version: 3, inputs: candidate, selected_solution_key: 'B2' },
+        'imperial',
+      )
+
+      const s = useMixedStore.getState()
+      expect(s.project).toEqual({ id: 'p1', name: 'Loaded mixed project', version: 3 })
+      expect(s.projectName).toBe('Loaded mixed project')
+      expect(s.selectedBuildId).toBe('B2')
+      expect(s.readOnly).toBe(false)
+      expect(s.shared).toBeNull()
+      expect(s.visibleLayers).toBe(1)
+      expect(s.topView).toBe(false)
+      expect(s.rows.map((r) => r.sku_id)).toEqual(candidate.skus.map((sk) => sk.sku_id))
+    })
+  })
+
+  describe('loadFromShare', () => {
+    it('loads inputs, view (selected_build/visible_layers) and marks the session shared/read-only', () => {
+      const candidate = useMixedStore.getState().toInputs()
+      if ('errors' in candidate) throw new Error('expected valid starter inputs')
+      const payload = {
+        schema_version: 4 as const,
+        unit_system: 'metric' as const,
+        inputs: candidate,
+        view: { selected_build: 'B3', visible_layers: 2 },
+      }
+
+      useMixedStore.getState().loadFromShare(payload)
+
+      const s = useMixedStore.getState()
+      expect(s.selectedBuildId).toBe('B3')
+      expect(s.visibleLayers).toBe(2)
+      expect(s.topView).toBe(false)
+      expect(s.readOnly).toBe(true)
+      expect(s.shared).toEqual({ requestedBuildId: 'B3' })
+      expect(s.project).toBeNull()
+      expect(s.projectName).toBe('Shared view')
+      expect(s.rows.map((r) => r.sku_id)).toEqual(candidate.skus.map((sk) => sk.sku_id))
+    })
+
+    it('loads a shared view with no build selected yet (selected_build: null)', () => {
+      const candidate = useMixedStore.getState().toInputs()
+      if ('errors' in candidate) throw new Error('expected valid starter inputs')
+      useMixedStore.getState().loadFromShare({
+        schema_version: 4,
+        unit_system: 'imperial',
+        inputs: candidate,
+        view: { selected_build: null, visible_layers: 1 },
+      })
+      const s = useMixedStore.getState()
+      expect(s.selectedBuildId).toBeNull()
+      expect(s.shared).toEqual({ requestedBuildId: null })
+    })
+  })
+
+  describe('exitShared', () => {
+    it('clears shared state and read-only mode, leaving inputs/view untouched', () => {
+      const candidate = useMixedStore.getState().toInputs()
+      if ('errors' in candidate) throw new Error('expected valid starter inputs')
+      useMixedStore.getState().loadFromShare({
+        schema_version: 4,
+        unit_system: 'imperial',
+        inputs: candidate,
+        view: { selected_build: 'B1', visible_layers: 1 },
+      })
+      useMixedStore.getState().exitShared()
+      const s = useMixedStore.getState()
+      expect(s.readOnly).toBe(false)
+      expect(s.shared).toBeNull()
+      expect(s.selectedBuildId).toBe('B1')
+    })
+  })
+
+  describe('reset (W6: also clears project/share bookkeeping)', () => {
+    it('clears project, restores "Untitled project", clears readOnly/shared', () => {
+      const candidate = useMixedStore.getState().toInputs()
+      if ('errors' in candidate) throw new Error('expected valid starter inputs')
+      useMixedStore.getState().loadProject(
+        { id: 'p9', name: 'Stale project', version: 1, inputs: candidate, selected_solution_key: null },
+        'imperial',
+      )
+      useMixedStore.getState().reset('metric')
+      const s = useMixedStore.getState()
+      expect(s.project).toBeNull()
+      expect(s.projectName).toBe('Untitled project')
+      expect(s.readOnly).toBe(false)
+      expect(s.shared).toBeNull()
+    })
+  })
+})

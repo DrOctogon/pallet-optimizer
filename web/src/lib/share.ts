@@ -8,6 +8,8 @@ import { caseDesignInputsV3Schema } from './caseSchemaV3.ts'
 import type { CaseDesignInputsV3 } from './caseSchemaV3.ts'
 import { vehicleSettingsSchema } from './vehicleSchema.ts'
 import type { VehicleSettings } from './vehicleSchema.ts'
+import { mixedPalletInputsSchema } from './mixedSchema.ts'
+import type { MixedPalletInputs } from './mixedSchema.ts'
 
 export type SharePayloadV1 = {
   schema_version: 1
@@ -46,7 +48,20 @@ export type SharePayloadV3 = {
 }
 
 /** A v1 (pallet), v2 or v3 (case design) share payload (spec §8/§9 Wire Formats). */
-export type SharePayload = SharePayloadV1 | SharePayloadV2 | SharePayloadV3
+export type SharePayload = SharePayloadV1 | SharePayloadV2 | SharePayloadV3 | SharePayloadV4
+
+/**
+ * v4 (Mixed pallet, task W6, spec §7): `{schema_version: 4, inputs, unit_system, view:
+ * {selected_build, visible_layers}}` — the view carries only the two fields the spec names;
+ * `topView` (mixedStore's own camera flag, W5) always restores to `false` on open, same as a
+ * fresh build selection.
+ */
+export type SharePayloadV4 = {
+  schema_version: 4
+  unit_system: UnitSystem
+  inputs: MixedPalletInputs
+  view: { selected_build: string | null; visible_layers: number }
+}
 
 const sharePayloadV1Schema = z
   .object({
@@ -83,7 +98,16 @@ const sharePayloadV3Schema = z
   })
   .strict()
 
-const sharePayloadSchema = z.discriminatedUnion('schema_version', [sharePayloadV1Schema, sharePayloadV2Schema, sharePayloadV3Schema])
+const sharePayloadV4Schema = z
+  .object({
+    schema_version: z.literal(4),
+    unit_system: z.enum(['imperial', 'metric']),
+    inputs: mixedPalletInputsSchema,
+    view: z.object({ selected_build: z.string().nullable(), visible_layers: z.number().int().gte(1) }).strict(),
+  })
+  .strict()
+
+const sharePayloadSchema = z.discriminatedUnion('schema_version', [sharePayloadV1Schema, sharePayloadV2Schema, sharePayloadV3Schema, sharePayloadV4Schema])
 
 export type DecodeShareResult = { ok: true; payload: SharePayload } | { ok: false; error: 'missing' | 'malformed' }
 
