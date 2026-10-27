@@ -4,10 +4,17 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { TopBar } from './TopBar.tsx'
 import { useAppStore } from '../state/store.ts'
+import { useMixedStore } from '../state/mixedStore.ts'
 import { makeResult, makeSolution } from '../test/factories.ts'
 import * as api from '../lib/api.ts'
 import { ApiError } from '../lib/api.ts'
 import { decodeShare } from '../lib/share.ts'
+import * as mixedApi from '../lib/mixedApi.ts'
+
+vi.mock('../lib/mixedApi.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/mixedApi.ts')>()
+  return { ...actual, postMixedReport: vi.fn() }
+})
 
 vi.mock('../lib/api.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/api.ts')>()
@@ -41,11 +48,13 @@ function fakeProject(overrides?: Partial<api.Project>): api.Project {
 
 beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState(), true)
+  useMixedStore.setState(useMixedStore.getInitialState(), true)
   vi.mocked(api.createProject).mockReset()
   vi.mocked(api.updateProject).mockReset()
   vi.mocked(api.getProject).mockReset()
   vi.mocked(api.listProjects).mockReset()
   vi.mocked(api.downloadReport).mockReset()
+  vi.mocked(mixedApi.postMixedReport).mockReset()
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
     configurable: true,
@@ -640,5 +649,149 @@ describe('Toast auto-dismiss (finding D3: role="status" toasts must not persist 
       vi.advanceTimersByTime(3000)
     })
     expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+  })
+})
+
+// --- Mixed-pallet top-bar actions (task W6, §7/§8: TopBar's third dispatch arm) -----------
+
+function fakeMixedProject(overrides?: Partial<api.Project>): api.Project {
+  const candidate = useMixedStore.getState().toInputs()
+  if ('errors' in candidate) throw new Error('expected valid starter mixed inputs')
+  return {
+    id: 'mp1',
+    name: 'Untitled project',
+    unit_system: 'imperial',
+    inputs: candidate,
+    selected_solution_key: null,
+    version: 1,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+describe('TopBar dispatches to MixedActions in mixed mode (task W6)', () => {
+  beforeEach(() => {
+    useAppStore.getState().setMode('mixed')
+  })
+
+  it('renders the mixed-mode action row, not the pallet-mode one', () => {
+    render(<TopBar result={undefined} />)
+    expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Share link' })).toBeInTheDocument()
+    // Pallet-only state (vehicle view toggle) must not leak into the mixed action row.
+    expect(screen.queryByRole('group', { name: 'Pallet view' })).not.toBeInTheDocument()
+  })
+
+  it('Save creates a project on first save, with the current mixed inputs and selected build', async () => {
+    const user = userEvent.setup()
+    useMixedStore.getState().setSelectedBuildId('B1')
+    const created = fakeMixedProject({ id: 'new-mp', version: 1, selected_solution_key: 'B1' })
+    vi.mocked(api.createProject).mockResolvedValue(created)
+
+    render(<TopBar result={undefined} isCurrent={true} />)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(api.createProject).toHaveBeenCalledTimes(1))
+    expect(api.createProject).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Untitled project', unit_system: 'imperial', selected_solution_key: 'B1' }),
+    )
+    await waitFor(() => expect(useMixedStore.getState().project).toEqual({ id: 'new-mp', name: 'Untitled project', version: 1 }))
+    expect(screen.getByRole('status')).toHaveTextContent('Saved')
+  })
+
+  it('Save is disabled while the mixed result is not current', () => {
+    render(<TopBar result={undefined} isCurrent={false} />)
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Share link' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PNG' })).toBeDisabled()
+  })
+
+  it('Share link copies a URL whose hash decodes back to a v4 payload with the current build/layer view', async () => {
+    useMixedStore.getState().setSelectedBuildId('B2')
+    useMixedStore.getState().setVisibleLayers(3)
+    render(<TopBar result={undefined} isCurrent={true} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Share link' }))
+
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1))
+    const copiedUrl = vi.mocked(navigator.clipboard.writeText).mock.calls[0]![0] as string
+    const hash = copiedUrl.slice(copiedUrl.indexOf('#'))
+    const decoded = decodeShare(hash)
+    expect(decoded.ok).toBe(true)
+    if (decoded.ok && decoded.payload.schema_version === 4) {
+      expect(decoded.payload.view).toEqual({ selected_build: 'B2', visible_layers: 3 })
+      expect(decoded.payload.unit_system).toBe(useAppStore.getState().unitSystem)
+    }
+    expect(screen.getByRole('status')).toHaveTextContent('Link copied')
+  })
+
+  it('PDF export downloads the whole-order report via postMixedReport', async () => {
+    const user = userEvent.setup()
+    vi.mocked(mixedApi.postMixedReport).mockResolvedValue(new Blob(['%PDF-'], { type: 'application/pdf' }))
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:fake'), revokeObjectURL: vi.fn() })
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    render(<TopBar result={undefined} isCurrent={true} />)
+    await user.click(screen.getByRole('button', { name: 'PDF' }))
+
+    await waitFor(() => expect(mixedApi.postMixedReport).toHaveBeenCalledTimes(1))
+    const [, , buildIds] = vi.mocked(mixedApi.postMixedReport).mock.calls[0]!
+    expect(buildIds).toBeNull() // whole-order report, not a per-build one
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    clickSpy.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
+  it('PNG export downloads the captured canvas data URL', async () => {
+    const user = userEvent.setup()
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    render(<TopBar result={undefined} isCurrent={true} />)
+    await user.click(screen.getByRole('button', { name: 'PNG' }))
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    clickSpy.mockRestore()
+  })
+
+  it('New resets to a fresh mixed order and clears the hash', () => {
+    window.history.replaceState(null, '', '/#s=something')
+    useMixedStore.getState().setProjectName('Changed')
+    render(<TopBar result={undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: 'New' }))
+    expect(useMixedStore.getState().projectName).toBe('Untitled project')
+    expect(window.location.hash).toBe('')
+  })
+
+  it('Open loads the clicked v4 project via dispatchProjectLoad', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.listProjects).mockResolvedValue([{ id: 'mp1', name: 'Mixed one', updated_at: '2026-01-01T00:00:00Z' }])
+    const opened = fakeMixedProject({ id: 'mp1', name: 'Mixed one', version: 2 })
+    vi.mocked(api.getProject).mockResolvedValue(opened)
+
+    render(<TopBar result={undefined} />)
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: 'Mixed one' }))
+
+    await waitFor(() => expect(useMixedStore.getState().project?.id).toBe('mp1'))
+    expect(useAppStore.getState().mode).toBe('mixed')
+  })
+
+  describe('Duplicate (from a shared mixed view)', () => {
+    it('creates a copy and exits shared/read-only mode', async () => {
+      const user = userEvent.setup()
+      const candidate = useMixedStore.getState().toInputs()
+      if ('errors' in candidate) throw new Error('expected valid starter mixed inputs')
+      useMixedStore.getState().loadFromShare({ schema_version: 4, unit_system: 'imperial', inputs: candidate, view: { selected_build: null, visible_layers: 1 } })
+      expect(useMixedStore.getState().readOnly).toBe(true)
+      vi.mocked(api.createProject).mockResolvedValue(fakeMixedProject({ id: 'dup-mp', name: 'Copy of shared mixed order' }))
+
+      render(<TopBar result={undefined} isCurrent={true} />)
+      await user.click(screen.getByRole('button', { name: 'Duplicate' }))
+
+      await waitFor(() => expect(useMixedStore.getState().readOnly).toBe(false))
+      expect(useMixedStore.getState().project?.id).toBe('dup-mp')
+      expect(api.createProject).toHaveBeenCalledWith(expect.objectContaining({ inputs: candidate }))
+    })
   })
 })

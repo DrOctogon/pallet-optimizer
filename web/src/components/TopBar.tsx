@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, createProject, downloadReport, getProject, updateProject } from '../lib/api.ts'
-import { encodeShare } from '../lib/share.ts'
+import { encodeShare, shareTooLong } from '../lib/share.ts'
+import type { SharePayloadV4 } from '../lib/share.ts'
 import { FALLBACK_PALLETS } from '../lib/defaults.ts'
 import type { PalletLike } from '../lib/defaults.ts'
 import { useAppStore } from '../state/store.ts'
 import type { AppState } from '../state/store.ts'
+import { useMixedStore } from '../state/mixedStore.ts'
 import type { SolveResult, UnitSystem } from '../lib/schema.ts'
+import { postMixedReport } from '../lib/mixedApi.ts'
 import { captureCanvasPng } from './Viewer3D.tsx'
 import { ProjectsDialog } from './ProjectsDialog.tsx'
 import { CaseActions } from './case/CaseActions.tsx'
 import { dispatchProjectLoad } from '../lib/projectDispatch.ts'
 import { UnitToggle } from './UnitToggle.tsx'
+import { triggerDownload } from '../lib/download.ts'
 
 /** New-project pallet default (rule a): GMA for imperial, EUR-1 for metric, from FALLBACK_PALLETS. */
 export function defaultPalletForUnit(u: UnitSystem): PalletLike {
@@ -20,15 +24,6 @@ export function defaultPalletForUnit(u: UnitSystem): PalletLike {
 /** Clears the `#s=…` share hash without a `hashchange` event (replaceState doesn't fire one). */
 export function clearHash() {
   window.history.replaceState(null, '', window.location.pathname + window.location.search)
-}
-
-function triggerDownload(href: string, filename: string) {
-  const a = document.createElement('a')
-  a.href = href
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
 }
 
 type ConflictState = { currentVersion: number | undefined }
@@ -56,6 +51,9 @@ export function TopBar(props: TopBarProps) {
   // exists in the running app. `result`/`shareDecodeError`/`onDismissShareError` are
   // pallet-only props `CaseActions` doesn't take, so only `isCurrent` is forwarded.
   if (mode === 'case') return <CaseActions isCurrent={props.isCurrent} />
+  // Task W6, §8: the mixed-pallet tool's own top-bar actions, same `isCurrent`-forwarding
+  // rule as the Case Designer branch above (never default to `true` for the real app).
+  if (mode === 'mixed') return <MixedActions isCurrent={props.isCurrent} />
   return <PalletTopBar {...props} />
 }
 
@@ -354,6 +352,258 @@ function PalletTopBar({
           {n}
         </p>
       ))}
+
+      {dialogOpen && <ProjectsDialog onClose={closeDialog} onOpenProject={handleOpenProject} />}
+    </div>
+  )
+}
+
+/**
+ * Mixed-pallet top-bar actions (task W6, spec §7/§8): New/Open/Save (v4 project), Share
+ * (v4 payload with the 8,000-char guard and the existing fallback copy), PDF of the whole
+ * order and PNG — all gated by `isCurrent`, the same rule slice 1 and Case Designer apply
+ * (never defaulted to `true`: `TopBar`'s dispatcher forwards the real value, Fix round 1,
+ * Critical #1 precedent). Per-build PDF is a `BuildTable` row action inside `MixedTool.tsx`,
+ * not here — this bar's PDF button exports the whole order (§9 "PDF (whole order) and
+ * per-build PDF"). PNG reuses `captureCanvasPng()` unchanged: `MixedViewer3D` mounts its own
+ * canvas at the same `#viewer3d` id slice 1 uses, and only one tool's viewer is ever mounted
+ * at a time (seams §3.4, A-I6).
+ */
+function MixedActions({ isCurrent = true }: { isCurrent?: boolean } = {}) {
+  const unitSystem = useAppStore((s) => s.unitSystem)
+  const toInputs = useMixedStore((s) => s.toInputs)
+  const selectedBuildId = useMixedStore((s) => s.selectedBuildId)
+  const visibleLayers = useMixedStore((s) => s.visibleLayers)
+  const project = useMixedStore((s) => s.project)
+  const projectName = useMixedStore((s) => s.projectName)
+  const setProjectName = useMixedStore((s) => s.setProjectName)
+  const readOnly = useMixedStore((s) => s.readOnly)
+  const shared = useMixedStore((s) => s.shared)
+  const loadProject = useMixedStore((s) => s.loadProject)
+  const reset = useMixedStore((s) => s.reset)
+  const exitShared = useMixedStore((s) => s.exitShared)
+
+  const [toast, setToast] = useState<string | null>(null)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [conflict, setConflict] = useState<ConflictState | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [shareTooLongFlag, setShareTooLongFlag] = useState(false)
+
+  const openButtonRef = useRef<HTMLButtonElement>(null)
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
+    }
+  }, [])
+
+  function showToast(message: string) {
+    if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
+    setToast(message)
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null)
+      toastTimerRef.current = null
+    }, 4000)
+  }
+
+  function closeDialog() {
+    setDialogOpen(false)
+    openButtonRef.current?.focus()
+  }
+
+  async function runAction(label: string, fn: () => Promise<void>) {
+    setErrorMsg(null)
+    try {
+      await fn()
+    } catch (e) {
+      const detail = e instanceof Error ? e.message : 'unknown error'
+      setErrorMsg(`${label} (${detail})`)
+    }
+  }
+
+  function handleNew() {
+    reset(unitSystem)
+    clearHash()
+    setErrorMsg(null)
+    setConflict(null)
+    setShareTooLongFlag(false)
+    if (toastTimerRef.current !== null) {
+      clearTimeout(toastTimerRef.current)
+      toastTimerRef.current = null
+    }
+    setToast(null)
+  }
+
+  async function handleOpenProject(id: string) {
+    await runAction("Couldn't open project.", async () => {
+      const p = await getProject(id)
+      dispatchProjectLoad(p)
+      closeDialog()
+    })
+  }
+
+  async function handleSave() {
+    const inputs = toInputs()
+    if ('errors' in inputs) return // button is isCurrent-gated; this is a defensive no-op
+    setErrorMsg(null)
+    setConflict(null)
+    try {
+      if (!project) {
+        const created = await createProject({ name: projectName, unit_system: unitSystem, inputs, selected_solution_key: selectedBuildId })
+        loadProject({ id: created.id, name: created.name, version: created.version, inputs: created.inputs as typeof inputs, selected_solution_key: created.selected_solution_key }, unitSystem)
+      } else {
+        const updated = await updateProject(project.id, {
+          name: projectName,
+          unit_system: unitSystem,
+          inputs,
+          selected_solution_key: selectedBuildId,
+          version: project.version,
+        })
+        loadProject({ id: updated.id, name: updated.name, version: updated.version, inputs: updated.inputs as typeof inputs, selected_solution_key: updated.selected_solution_key }, unitSystem)
+      }
+      showToast('Saved')
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        const body = e.body as { current_version?: number } | null
+        setConflict({ currentVersion: body?.current_version })
+        return
+      }
+      setErrorMsg(e instanceof Error ? e.message : 'Save failed')
+    }
+  }
+
+  async function handleReloadConflict() {
+    if (!project) return
+    await runAction("Couldn't reload project.", async () => {
+      const p = await getProject(project.id)
+      dispatchProjectLoad(p)
+      setConflict(null)
+    })
+  }
+
+  async function handleSaveAsCopy() {
+    const inputs = toInputs()
+    if ('errors' in inputs) return
+    await runAction("Couldn't save a copy.", async () => {
+      const created = await createProject({ name: `${projectName} (copy)`, unit_system: unitSystem, inputs, selected_solution_key: selectedBuildId })
+      loadProject({ id: created.id, name: created.name, version: created.version, inputs: created.inputs as typeof inputs, selected_solution_key: created.selected_solution_key }, unitSystem)
+      setConflict(null)
+    })
+  }
+
+  async function handleShare() {
+    const inputs = toInputs()
+    if ('errors' in inputs) return
+    const payload: SharePayloadV4 = {
+      schema_version: 4,
+      unit_system: unitSystem,
+      inputs,
+      view: { selected_build: selectedBuildId, visible_layers: visibleLayers },
+    }
+    const hash = encodeShare(payload)
+    if (shareTooLong(hash)) {
+      setShareTooLongFlag(true)
+      return
+    }
+    setShareTooLongFlag(false)
+    await navigator.clipboard.writeText(window.location.origin + window.location.pathname + hash)
+    showToast('Link copied')
+  }
+
+  async function handleDuplicate() {
+    const inputs = toInputs()
+    if ('errors' in inputs) return
+    await runAction("Couldn't duplicate the shared view.", async () => {
+      const created = await createProject({ name: 'Copy of shared mixed order', unit_system: unitSystem, inputs, selected_solution_key: selectedBuildId })
+      exitShared()
+      clearHash()
+      loadProject({ id: created.id, name: created.name, version: created.version, inputs: created.inputs as typeof inputs, selected_solution_key: created.selected_solution_key }, unitSystem)
+    })
+  }
+
+  async function handlePdf() {
+    const inputs = toInputs()
+    if ('errors' in inputs) return
+    setErrorMsg(null)
+    try {
+      const blob = await postMixedReport(inputs, unitSystem, null)
+      const url = URL.createObjectURL(blob)
+      triggerDownload(url, 'mixed-pallet-report.pdf')
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'PDF export failed')
+    }
+  }
+
+  function handlePng() {
+    const dataUrl = captureCanvasPng()
+    if (!dataUrl) return
+    triggerDownload(dataUrl, 'mixed-pallet.png')
+  }
+
+  return (
+    <div className="top-bar mixed-actions">
+      <div className="top-bar-row">
+        <input aria-label="Project name" value={projectName} disabled={readOnly} onChange={(e) => setProjectName(e.target.value)} />
+        <button type="button" onClick={handleNew}>
+          New
+        </button>
+        <button type="button" ref={openButtonRef} onClick={() => setDialogOpen(true)}>
+          Open
+        </button>
+        <button type="button" onClick={handleSave} disabled={readOnly || !isCurrent}>
+          Save
+        </button>
+        <button type="button" onClick={handleShare} disabled={!isCurrent}>
+          Share link
+        </button>
+        <button type="button" onClick={handlePdf} disabled={!isCurrent}>
+          PDF
+        </button>
+        <button type="button" onClick={handlePng} disabled={!isCurrent}>
+          PNG
+        </button>
+        <UnitToggle />
+      </div>
+
+      {toast && (
+        <p role="status" className="top-bar-toast">
+          {toast}
+        </p>
+      )}
+      {errorMsg && <p role="alert">{errorMsg}</p>}
+      {shareTooLongFlag && (
+        <div role="alert" className="top-bar-share-too-long">
+          <p>Link too long; save the project instead</p>
+          <button type="button" onClick={handleSave} disabled={readOnly || !isCurrent}>
+            Save
+          </button>
+        </div>
+      )}
+      {conflict && (
+        <div role="alert" className="top-bar-conflict">
+          <p>
+            {conflict.currentVersion !== undefined
+              ? `This project was changed elsewhere (now version ${conflict.currentVersion}).`
+              : 'This project was changed in another tab.'}
+          </p>
+          <button type="button" onClick={handleReloadConflict}>
+            Reload
+          </button>
+          <button type="button" onClick={handleSaveAsCopy} disabled={!isCurrent}>
+            Save as copy
+          </button>
+        </div>
+      )}
+      {shared && (
+        <div role="status" className="top-bar-shared">
+          <p>Shared view — Duplicate to edit</p>
+          <button type="button" onClick={handleDuplicate} disabled={!isCurrent}>
+            Duplicate
+          </button>
+        </div>
+      )}
 
       {dialogOpen && <ProjectsDialog onClose={closeDialog} onOpenProject={handleOpenProject} />}
     </div>

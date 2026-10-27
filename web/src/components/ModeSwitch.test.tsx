@@ -35,4 +35,14 @@ describe('ModeSwitch', () => {
     await user.click(screen.getByRole('button', { name: 'Pallet' }))
     expect(useAppStore.getState().mode).toBe('pallet')
   })
+
+  it('switches the store mode to "mixed" when "Mixed pallet" is clicked', async () => {
+    const user = userEvent.setup()
+    render(<ModeSwitch />)
+    await user.click(screen.getByRole('button', { name: 'Mixed pallet' }))
+    expect(useAppStore.getState().mode).toBe('mixed')
+    expect(screen.getByRole('button', { name: 'Mixed pallet' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Pallet' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Case design' })).toHaveAttribute('aria-pressed', 'false')
+  })
 })

@@ -1,0 +1,145 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MixedTool } from './MixedTool.tsx'
+import { useMixedStore } from '../../state/mixedStore.ts'
+import { useAppStore } from '../../state/store.ts'
+import { MIXED_FIXTURE_RESULT } from '../../test/mixedFixtures.ts'
+import { ApiError } from '../../lib/api.ts'
+import * as mixedApi from '../../lib/mixedApi.ts'
+
+vi.mock('../../lib/mixedApi.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/mixedApi.ts')>()
+  return { ...actual, postMixedPallet: vi.fn(), postMixedReport: vi.fn() }
+})
+
+function renderMixedTool() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MixedTool />
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(() => {
+  useAppStore.setState(useAppStore.getInitialState(), true)
+  useMixedStore.setState(useMixedStore.getInitialState(), true)
+  vi.mocked(mixedApi.postMixedPallet).mockReset().mockResolvedValue(MIXED_FIXTURE_RESULT)
+  vi.mocked(mixedApi.postMixedReport).mockReset()
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+async function settle() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300)
+  })
+}
+
+describe('MixedTool composition (task W6)', () => {
+  it('renders the order grid and the pallet/limits panel', () => {
+    renderMixedTool()
+    expect(screen.getByTestId('order-grid-panel')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /add row/i })).toBeInTheDocument()
+    expect(screen.getByLabelText('Pallet length')).toBeInTheDocument()
+    expect(screen.getByLabelText('Max load height')).toBeInTheDocument()
+  })
+
+  it('shows the empty-order message and no summary line when the grid has no rows', () => {
+    useMixedStore.getState().setRows([])
+    renderMixedTool()
+    expect(screen.getByTestId('mixed-summary-empty')).toBeInTheDocument()
+    expect(screen.queryByTestId('mixed-summary-line')).not.toBeInTheDocument()
+  })
+
+  it('"Paste rows" in the empty state opens the import dialog', () => {
+    useMixedStore.getState().setRows([])
+    renderMixedTool()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Paste rows' })[0]!)
+    expect(screen.getByRole('dialog', { name: 'Paste and import rows' })).toBeInTheDocument()
+  })
+
+  it('shows the summary line, build table, viewer and build list once a result loads', async () => {
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
+
+    expect(screen.getByTestId('mixed-summary-line')).toHaveTextContent('1 pallet (1 build)')
+    expect(screen.getByTestId('build-table')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select build B1' })).toBeInTheDocument()
+    expect(screen.getByTestId('build-list-B1')).toBeInTheDocument()
+    expect(screen.getByTestId('build-list-copies')).toHaveTextContent('Build B1 × 1 pallet')
+  })
+
+  it('auto-selects the first build and the legend lists its SKUs', async () => {
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-legend-X')).toBeInTheDocument())
+    expect(screen.getByTestId('mixed-legend-Y')).toBeInTheDocument()
+    expect(screen.getByTestId('mixed-legend-T')).toBeInTheDocument()
+  })
+
+  it('renders the unplaceable banner when the result has unplaceable entries', async () => {
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue({
+      ...MIXED_FIXTURE_RESULT,
+      unplaceable: [{ sku_id: 'X', qty: 4, reason: 'TOO_HEAVY', detail: 'detail' }],
+    })
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('unplaceable-banner')).toBeInTheDocument())
+    expect(screen.getByTestId('unplaceable-banner')).toHaveTextContent('4 cases not placed.')
+  })
+
+  it('renders MixedNotices on a generic (non-422) error', async () => {
+    vi.mocked(mixedApi.postMixedPallet).mockRejectedValue(new ApiError(500, null, 'server exploded'))
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("Couldn't calculate: server exploded"))
+  })
+
+  it('selecting a build row in the table updates the selected build in the store', async () => {
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('build-table')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Select build B1' }))
+    expect(useMixedStore.getState().selectedBuildId).toBe('B1')
+  })
+
+  it('"PDF of this build" downloads a per-build report via postMixedReport', async () => {
+    vi.mocked(mixedApi.postMixedReport).mockResolvedValue(new Blob(['%PDF-'], { type: 'application/pdf' }))
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:fake'), revokeObjectURL: vi.fn() })
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('build-table')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'PDF of this build (B1)' }))
+
+    await vi.waitFor(() => expect(mixedApi.postMixedReport).toHaveBeenCalledTimes(1))
+    const [, , buildIds] = vi.mocked(mixedApi.postMixedReport).mock.calls[0]!
+    expect(buildIds).toEqual(['B1'])
+    expect(clickSpy).toHaveBeenCalledTimes(1)
+    clickSpy.mockRestore()
+    vi.unstubAllGlobals()
+  })
+
+  it('editing the pallet length writes a custom pallet to mixedStore', () => {
+    renderMixedTool()
+    const input = screen.getByLabelText('Pallet length') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '50' } })
+    expect(useMixedStore.getState().pallet.name).toBe('Custom')
+    expect(useMixedStore.getState().pallet.length_mm).toBeCloseTo(50 * 25.4, 1)
+  })
+
+  it('editing "Max load height" writes to mixedStore.constraints', () => {
+    renderMixedTool()
+    const input = screen.getByLabelText('Max load height') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '70' } })
+    expect(useMixedStore.getState().constraints.max_load_height_mm).toBeCloseTo(70 * 25.4, 1)
+  })
+})
