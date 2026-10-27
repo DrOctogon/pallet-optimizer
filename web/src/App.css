@@ -1837,11 +1837,25 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
    plus the order grid/toolbar/summary chrome above it exceed what the centre row has to
    give, flexbox shrinks `.mixed-viewer3d-wrap` all the way to 0 before touching the
    legend's fixed height at all — the viewer (slider, hover line, canvas) vanished entirely
-   at 1024×768 with a 40-SKU order (DOM-measured: 0px). A 320px floor on the canvas itself
-   (mirrors `.vehicle-viewer3d .viewer3d-canvas-wrap`'s own 220px floor immediately below)
-   guarantees the viewer always keeps a usable size; `.app-centre`'s own `overflow-y: auto`
-   then absorbs whatever doesn't fit, exactly as it already does for every other overflow in
-   this column, instead of the viewer being the thing that silently loses the shrink race. */
+   at 1024×768 with a 40-SKU order (DOM-measured: 0px).
+
+   Fix round 1 (own review finding): giving only the *grandchild* `.viewer3d-canvas-wrap` a
+   floor (below) is not enough on its own — flexbox's shrink algorithm only ever consults the
+   flex *item*'s (`.mixed-viewer3d-wrap`'s) own `min-height`, which is still 0 here; it has no
+   visibility into a descendant's floor three levels down. With only the grandchild floored,
+   the algorithm still squeezed `.mixed-viewer3d-wrap` itself down to a few px, and the
+   canvas's forced 320px then simply overflowed *outside* its own (`overflow: visible`)
+   ancestor, painting on top of `MixedLegend` below it (DOM-confirmed: parent height 7px,
+   child bottom 762px — visually two unrelated lines of text overlapping at 1024×768).
+   `.mixed-viewer3d-wrap` needs its OWN floor (the actual flex item flexbox shrinks), sized to
+   the canvas's 320px floor plus its own slider/hover-text chrome (~40px measured), so the
+   shrink algorithm reserves real space for it and squeezes `MixedLegend` (or, failing that,
+   lets `.app-centre`'s own `overflow-y: auto` scroll — exactly how every other overflow in
+   this column is already handled) instead of letting the canvas bleed outside its box. */
+.mixed-viewer3d-wrap {
+  min-height: 380px;
+}
+
 .mixed-viewer3d-wrap .viewer3d-canvas-wrap {
   min-height: 320px;
 }
