@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "mode": "vehicle_load",
+  "vehicle": {
+    "key": "iso-40",
+    "name": "40' container",
+    "kind": "container",
+    "inside_mm": {
+      "length": 12032.0,
+      "width": 2352.0,
+      "height": 2393.0
+    },
+    "door_mm": {
+      "width": 2340.0,
+      "height": 2274.0
+    },
+    "max_payload_kg": 26700.0,
+    "source": "Maersk and Hapag-Lloyd spec sheets; lower of Hapag-Lloyd 26,700 vs Maersk 28,800"
+  },
+  "loads": [
+    {
+      "key": "gma",
+      "length_mm": 1219.2,
+      "width_mm": 1016.0,
+      "height_mm": 1524.0,
+      "gross_weight_kg": 520.72,
+      "units": 50
+    },
+    {
+      "key": "eur1",
+      "length_mm": 1200.0,
+      "width_mm": 800.0,
+      "height_mm": 1000.0,
+      "gross_weight_kg": 300.0,
+      "units": 24
+    }
+  ],
+  "gap_mm": 0.0,
+  "allow_rotation": true
+}

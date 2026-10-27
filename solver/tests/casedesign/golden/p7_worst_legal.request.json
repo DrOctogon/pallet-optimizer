@@ -1,0 +1,105 @@
+{
+  "schema_version": 2,
+  "mode": "case_design",
+  "product": {
+    "length_mm": 40.0,
+    "width_mm": 30.0,
+    "height_mm": 20.0,
+    "weight_kg": 0.05,
+    "allowed_upright": [
+      "H",
+      "W",
+      "L"
+    ]
+  },
+  "case": {
+    "style": "rsc",
+    "board": {
+      "key": "c",
+      "name": "C flute single wall",
+      "caliper_mm": 4.0,
+      "grammage_gsm": 481.6
+    },
+    "allowed_upright": [
+      "H",
+      "W",
+      "L"
+    ]
+  },
+  "sizing": {
+    "kind": "search",
+    "counts": [
+      60,
+      73,
+      79,
+      83,
+      89,
+      97,
+      101,
+      103,
+      107,
+      109,
+      113,
+      120,
+      127,
+      144,
+      151,
+      157,
+      163,
+      167,
+      168,
+      173,
+      179,
+      180,
+      181,
+      191,
+      192,
+      193,
+      197,
+      199,
+      211,
+      216,
+      223,
+      227,
+      229,
+      233,
+      239,
+      240,
+      241,
+      251,
+      252,
+      264,
+      270,
+      280,
+      288,
+      300,
+      312,
+      324,
+      336,
+      360,
+      378,
+      384,
+      396,
+      400,
+      408,
+      420,
+      432,
+      440,
+      450,
+      456,
+      468,
+      480
+    ]
+  },
+  "pallet": {
+    "name": "GMA 48×40 in",
+    "length_mm": 1219.2,
+    "width_mm": 1016.0,
+    "height_mm": 152.4,
+    "weight_kg": 21.8
+  },
+  "constraints": {
+    "max_load_height_mm": 1524.0,
+    "max_gross_weight_kg": 997.9032
+  }
+}

@@ -1,5 +1,12 @@
-import { useEffect, useState } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { useEffect, useMemo, useState } from 'react'
+import { QueryClient, QueryClientProvider, useQueries } from '@tanstack/react-query'
+import { ApiError, solveRequest } from './lib/api.ts'
+import { stableKey } from './lib/stableKey.ts'
+import { unitLoadFromSolution } from './lib/unitLoad.ts'
+import { useVehicleRanking } from './lib/useVehicleRanking.ts'
+import { RankByVehicleSwitch } from './components/vehicle/RankByVehicleSwitch.tsx'
+import { VehicleViewer3D } from './components/vehicle/VehicleViewer3D.tsx'
+import type { UnitLoad } from './lib/vehicleSchema.ts'
 
 import { InputPanel } from './components/InputPanel.tsx'
 import { SolutionTable } from './components/SolutionTable.tsx'
@@ -11,6 +18,7 @@ import { ModeSwitch } from './components/ModeSwitch.tsx'
 import { CaseInputPanel } from './components/case/CaseInputPanel.tsx'
 import { CandidateTable } from './components/case/CandidateTable.tsx'
 import { CaseNotices } from './components/case/CaseNotices.tsx'
+import { LongSearchNotice } from './components/case/LongSearchNotice.tsx'
 import { CandidateCompare } from './components/case/CandidateCompare.tsx'
 import { CaseViewer3D } from './components/case/CaseViewer3D.tsx'
 import { useSolve } from './lib/useSolve.ts'
@@ -44,7 +52,7 @@ type ShareDecodeError = { message: string; seq: number }
  * task-W5-report.md).
  */
 function CaseAppBody() {
-  const { data, error, isCurrent } = useCaseDesign()
+  const { data, error, isCurrent, isLongRunning } = useCaseDesign()
   const sizingKind = useCaseStore((s) => s.inputs.sizing.kind)
   const selectedKey = useCaseStore((s) => s.selectedKey)
   const product = useCaseStore((s) => s.inputs.product)
@@ -52,13 +60,36 @@ function CaseAppBody() {
   const patchInputs = useCaseStore((s) => s.patchInputs)
   const setLimitsOpen = useCaseStore((s) => s.setLimitsOpen)
   const selectedCandidate = data?.candidates.find((c) => c.candidate_key === selectedKey)
+  const inputs = useCaseStore(s => s.inputs)
+  const settings = useCaseStore(s => s.vehicleLoad)
+  const setSettings = useCaseStore(s => s.setVehicleLoad)
+  const palletSolutionKey = useCaseStore(s => s.palletSolutionKey)
+  const unitSystem = useAppStore(s => s.unitSystem)
+  // Candidate summaries omit footprint dimensions. Resolve real slice-1 solutions;
+  // share the exact W6 cache keys rather than guessing an envelope from the summary.
+  const candidates = useMemo(() => {
+    const rows = settings?.rank_by_vehicle ? data?.candidates ?? [] : selectedCandidate ? [selectedCandidate] : []
+    return [...new Map(rows.map(c => [c.candidate_key, c])).values()].sort((a, b) => Number(b.candidate_key === selectedKey) - Number(a.candidate_key === selectedKey))
+  }, [data, selectedCandidate, settings?.rank_by_vehicle, selectedKey])
+  const palletQueries = useQueries({ queries: candidates.map(candidate => {
+    const palletInputs = { schema_version: 1 as const, mode: 'single_sku_case' as const, case: candidate.pallet_case, pallet: inputs.pallet, constraints: inputs.constraints }
+    return { queryKey: ['case-pallet-solve', candidate.candidate_key, stableKey({ pallet_case: candidate.pallet_case, pallet: inputs.pallet, constraints: inputs.constraints })], queryFn: ({ signal }: { signal: AbortSignal }) => solveRequest(palletInputs, signal), enabled: !!settings && isCurrent, staleTime: Infinity }
+  }) })
+  const loadsKey = JSON.stringify(candidates.flatMap((candidate, index) => {
+    const solutions = palletQueries[index]?.data?.solutions
+    const key = candidate.candidate_key === selectedKey ? palletSolutionKey ?? candidate.pallet.solution_key : candidate.pallet.solution_key
+    const solution = solutions?.find(s => s.solution_key === key) ?? solutions?.[0]
+    return solution ? [unitLoadFromSolution(candidate.candidate_key, solution, inputs.pallet, solution.cases_per_pallet * candidate.units_per_case)] : []
+  }))
+  const loads = useMemo<UnitLoad[]>(() => JSON.parse(loadsKey), [loadsKey])
+  const vehicle = useVehicleRanking(settings, loads, isCurrent && (!settings || loads.length === candidates.length), setSettings, stableKey({ unitSystem, selectedKey, palletSolutionKey }))
 
   return (
     <div className="app-layout">
       <header className="app-topbar">
         <h1 className="app-title">Pallet Optimizer</h1>
         <ModeSwitch />
-        <TopBar result={undefined} isCurrent={isCurrent} />
+        <TopBar result={undefined} isCurrent={vehicle.current} />
       </header>
       <aside className="app-left-panel">
         <CaseInputPanel designError={error} />
@@ -74,10 +105,14 @@ function CaseAppBody() {
           }
           onOpenLimits={() => setLimitsOpen(true)}
         />
-        <CaseViewer3D candidate={selectedCandidate} product={product} caseSpec={caseSpec} isCurrent={isCurrent} />
+        <LongSearchNotice show={isLongRunning} />
+        <CaseViewer3D candidate={selectedCandidate} product={product} caseSpec={caseSpec} isCurrent={isCurrent} vehicleQuery={vehicle.query} />
         {data && <CandidateCompare result={data} />}
       </main>
-      <footer className="app-bottom">{data && <CandidateTable result={data} isCurrent={isCurrent} />}</footer>
+      <footer className="app-bottom">
+        <RankByVehicleSwitch settings={settings} onChange={setSettings} error={vehicle.rankError} />
+        {data && <CandidateTable result={data} isCurrent={isCurrent} vehicleRanking={settings?.rank_by_vehicle && vehicle.query.isCurrent ? vehicle.query.data : undefined} vehicleLoads={loads} vehicleSettings={settings} />}
+      </footer>
     </div>
   )
 }
@@ -93,6 +128,17 @@ function PalletAppBody({
   const inputs = useAppStore((s) => s.inputs)
   const selectedKey = useAppStore((s) => s.selectedKey)
   const selectedSolution = data?.solutions.find((s) => s.solution_key === selectedKey)
+  const settings = useAppStore(s => s.vehicleLoad)
+  const setSettings = useAppStore(s => s.setVehicleLoad)
+  const view = useAppStore(s => s.palletView)
+  const setView = useAppStore(s => s.setPalletView)
+  const unitSystem = useAppStore(s => s.unitSystem)
+  const familyFilter = useAppStore(s => s.familyFilter)
+  const loads = useMemo(() => {
+    const rows = settings?.rank_by_vehicle ? data?.solutions.filter(s => familyFilter.length === 0 || familyFilter.includes(s.family)) ?? [] : selectedSolution ? [selectedSolution] : []
+    return [...new Map(rows.map(s => [s.solution_key, s])).values()].sort((a, b) => Number(b.solution_key === selectedKey) - Number(a.solution_key === selectedKey)).map(s => unitLoadFromSolution(s.solution_key, s, inputs.pallet, s.cases_per_pallet))
+  }, [data, familyFilter, settings?.rank_by_vehicle, selectedSolution, selectedKey, inputs.pallet])
+  const vehicle = useVehicleRanking(settings, loads, isCurrent, setSettings, stableKey({ unitSystem, selectedKey }))
 
   // Results live region (review Important #4): announces "Solving…" while an auto-solve
   // is in flight, and the arrangement count/no-fit message once a *current* (non-
@@ -111,7 +157,7 @@ function PalletAppBody({
       <header className="app-topbar">
         <h1 className="app-title">Pallet Optimizer</h1>
         <ModeSwitch />
-        <TopBar result={data} isCurrent={isCurrent} shareDecodeError={shareDecodeError} onDismissShareError={onDismissShareError} />
+        <TopBar result={data} isCurrent={vehicle.current} shareDecodeError={shareDecodeError} onDismissShareError={onDismissShareError} />
       </header>
       <aside className="app-left-panel">
         <InputPanel />
@@ -122,9 +168,16 @@ function PalletAppBody({
         <p role="status" aria-live="polite" data-testid="solve-live-region">
           {liveMessage}
         </p>
-        <Viewer3D solution={selectedSolution} inputs={inputs} />
+        <div role="group" aria-label="Pallet view">
+          <button type="button" aria-pressed={view === 'pallet'} onClick={() => setView('pallet')}>On pallet</button>
+          <button type="button" aria-pressed={view === 'vehicle'} onClick={() => setView('vehicle')}>On vehicle</button>
+        </div>
+        {view === 'vehicle' ? <VehicleViewer3D solution={selectedSolution} inputs={inputs} settings={settings} onSettingsChange={setSettings} unitSystem={unitSystem} isCurrent={isCurrent} vehicleQuery={vehicle.query} /> : <Viewer3D solution={selectedSolution} inputs={inputs} />}
       </main>
-      <footer className="app-bottom">{data && <SolutionTable result={data} isCurrent={isCurrent} />}</footer>
+      <footer className="app-bottom">
+        <RankByVehicleSwitch settings={settings} onChange={setSettings} error={vehicle.rankError} />
+        {data && <SolutionTable result={data} isCurrent={isCurrent} vehicleRanking={settings?.rank_by_vehicle && vehicle.query.isCurrent ? vehicle.query.data : undefined} vehicleLoads={loads} vehicleSettings={settings} />}
+      </footer>
     </div>
   )
 }
@@ -148,12 +201,12 @@ function AppBody() {
       const result = decodeShare(window.location.hash)
       if (result.ok) {
         setShareDecodeError(null)
-        if (result.payload.schema_version === 2) {
+        if (result.payload.schema_version === 2 || result.payload.schema_version === 3) {
           useAppStore.getState().setMode('case')
           // Fix round 1, gap #3 (spec §8 payload includes `unit_system`): apply the
           // shared tab's display units the same way v1's `enterShared` already does
           // (store.ts:115) — `unitSystem` lives on `useAppStore` for both modes, so a
-          // freshly opened v2 link must not silently stay at this tab's own default.
+          // freshly opened v2/v3 link must not silently stay at this tab's own default.
           useAppStore.getState().setUnitSystem(result.payload.unit_system)
           useCaseStore.getState().loadFromShare(result.payload)
         } else {
@@ -186,7 +239,25 @@ function AppBody() {
 function App() {
   // Created per mount (not module-level) so each `<App />` instance — and each test
   // render — gets its own cache; the production entry point mounts App exactly once.
-  const [queryClient] = useState(() => new QueryClient())
+  //
+  // `retry` (bug fix round 1, bug 2): react-query's own default retries every failure —
+  // including a permanent 4xx validation error, e.g. a 422 over a cap — 3 times with
+  // exponential backoff (~1s + 2s + 4s). That turns an already-rejected request into a
+  // ~7s delay plus 3 extra failed network calls before the inline error ever renders.
+  // A 4xx is never going to succeed on retry, so give up immediately for those; keep the
+  // existing default (up to 3 retries) for network errors and 5xx, which can be
+  // transient. None of `useSolve`/`useCaseDesign`/`useVehicleLoad`/`useVehicleRanking`
+  // set a per-query `retry`, so this one shared default governs all of them.
+  const [queryClient] = useState(() => new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: (failureCount, error) => {
+          if (error instanceof ApiError && error.status >= 400 && error.status <= 499) return false
+          return failureCount < 3
+        },
+      },
+    },
+  }))
   return (
     <QueryClientProvider client={queryClient}>
       <AppBody />

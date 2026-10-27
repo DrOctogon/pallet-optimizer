@@ -174,8 +174,21 @@ function CameraRig({ view, bounds, fitContent }: { view: ViewMode; bounds: ViewB
  * layer slider and an overhang tint. Renders an empty-state message when no solution is
  * selected, and a WebGL-unavailable message when the browser can't do WebGL — both paths
  * keep `<Canvas>` (and thus jsdom's missing WebGL) out of the render tree.
+ *
+ * Bug fix round 1 (bug 1): this used to own its own "On pallet"/"On vehicle"
+ * `role="group" aria-label="Pallet view"` toggle, switching internally to a nested
+ * `VehicleViewer3D`. `App.tsx`'s `PalletAppBody` already renders the SAME toggle (bound
+ * to the same `palletView` store field) one level up and, once `palletView === 'vehicle'`,
+ * swaps straight to `<VehicleViewer3D>` without mounting `Viewer3D` at all — so this
+ * component's own toggle/switch branch was dead in production and only ever doubled the
+ * landmark in the DOM. `Viewer3D` is now just the pallet-only 3D canvas; the single
+ * toggle and the pallet/vehicle switch live solely in `App.tsx`.
  */
 export function Viewer3D({ solution, inputs, fitContent }: { solution: Solution | undefined; inputs: Inputs; fitContent?: boolean }) {
+  return <PalletViewer3D solution={solution} inputs={inputs} fitContent={fitContent} />
+}
+
+function PalletViewer3D({ solution, inputs, fitContent }: { solution: Solution | undefined; inputs: Inputs; fitContent?: boolean }) {
   const [view, setView] = useState<ViewMode>('3D')
   const [visibleLayers, setVisibleLayers] = useState<number>(solution?.layers ?? 1)
 

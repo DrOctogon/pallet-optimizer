@@ -3,6 +3,8 @@ import type { KeyboardEvent } from 'react'
 import { useAppStore } from '../state/store.ts'
 import { formatLength, formatPercent, formatWeight } from '../lib/units.ts'
 import type { Family, Solution, SolveResult } from '../lib/schema.ts'
+import { rankVehicleRows, VehicleRankCells } from './vehicle/VehicleRankCells.tsx'
+import type { VehicleRankProps } from './vehicle/VehicleRankCells.tsx'
 
 export const FAMILY_LABELS: Record<Family, string> = {
   column: 'Column',
@@ -74,7 +76,7 @@ function badgesFor(s: Solution, searchComplete: boolean): string[] {
  * prop; reads/writes selection, compare and filter state from the store. Renders
  * nothing when the solver returned zero solutions (Notices carries that message).
  */
-export function SolutionTable({ result, isCurrent = true }: { result: SolveResult; isCurrent?: boolean }) {
+export function SolutionTable({ result, isCurrent = true, ...vehicle }: { result: SolveResult; isCurrent?: boolean } & VehicleRankProps) {
   const unitSystem = useAppStore((s) => s.unitSystem)
   const selectedKey = useAppStore((s) => s.selectedKey)
   const select = useAppStore((s) => s.select)
@@ -86,8 +88,8 @@ export function SolutionTable({ result, isCurrent = true }: { result: SolveResul
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
 
   const visible = useMemo(() => {
-    const base = familyFilter.length === 0 ? result.solutions : result.solutions.filter((s) => familyFilter.includes(s.family))
-    if (!sort) return base
+    const base = [...new Map((familyFilter.length === 0 ? result.solutions : result.solutions.filter((s) => familyFilter.includes(s.family))).map(s => [s.solution_key, s])).values()]
+    if (!sort) return rankVehicleRows(base, s => s.solution_key, vehicle.vehicleRanking)
     const col = COLUMNS.find((c) => c.key === sort.key)!
     const sorted = [...base].sort((a, b) => {
       const av = col.sortValue(a)
@@ -97,8 +99,8 @@ export function SolutionTable({ result, isCurrent = true }: { result: SolveResul
       return 0
     })
     if (sort.direction === 'desc') sorted.reverse()
-    return sorted
-  }, [result.solutions, familyFilter, sort])
+    return rankVehicleRows(sorted, s => s.solution_key, vehicle.vehicleRanking)
+  }, [result.solutions, familyFilter, sort, vehicle.vehicleRanking])
 
   // Only reselect against a result that actually belongs to the current, settled
   // inputs (§review Critical #2) — never against stale `keepPreviousData` shown while
@@ -180,12 +182,13 @@ export function SolutionTable({ result, isCurrent = true }: { result: SolveResul
           <tr>
             <th scope="col">Compare</th>
             {COLUMNS.map((c) => (
-              <th key={c.key} scope="col" aria-sort={sort?.key === c.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+              <th key={c.key} scope="col" aria-sort={vehicle.vehicleSettings?.rank_by_vehicle ? 'none' : sort?.key === c.key ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
                 <button type="button" onClick={() => handleSort(c.key)}>
                   {c.label}
                 </button>
               </th>
             ))}
+            {vehicle.vehicleSettings?.rank_by_vehicle && <><th scope="col">Pallets/vehicle</th><th scope="col" aria-sort="descending">Units/vehicle</th></>}
             <th scope="col">Badges</th>
           </tr>
         </thead>
@@ -226,6 +229,7 @@ export function SolutionTable({ result, isCurrent = true }: { result: SolveResul
                     {c.render(s, unitSystem)}
                   </td>
                 ))}
+                <VehicleRankCells {...vehicle} rowKey={s.solution_key} unitSystem={unitSystem} />
                 <td data-testid="cell-badges" className="badges-cell">
                   <span className="badges-cell-inner">
                     {badges.map((b) => (

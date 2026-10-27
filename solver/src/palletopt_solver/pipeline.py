@@ -8,6 +8,7 @@ only `meta.timings_ms`, never a search decision (ruling h).
 
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Literal
 
 from palletopt_solver.basic import column_layout, two_block_layout
@@ -84,17 +85,23 @@ def _dedup_layouts(layouts: list[Layout]) -> list[Layout]:
     return list(kept.values())
 
 
-def _layer_search(
-    Lc: int, Wc: int, a: int, b: int, ub: int, share: int, exact_phase: bool
-) -> tuple[list[Layout], int | None, bool]:
-    """§5.2-§5.3 families 1-5 for one upright.
+@dataclass(frozen=True)
+class _BaseLayerSearch:
+    """Immutable, picklable pre-exact work; no table or mutable layout list."""
 
-    Returns `(deduped layouts, proven_optimum | None, search_complete)`.
-    `proven_optimum` (ruling c) is the count every solution of this upright
-    must match to be `proven_optimal`: `ub` if the best count reached it,
-    else the exact count if the exact phase proved `OPTIMAL`, else `None`
-    (nothing provably optimal).
-    """
+    layouts: tuple[Layout, ...]
+    optimized: Layout | None
+    exact_eligible: bool
+    complete: bool
+
+
+# Owned by one design call and carried explicitly across worker boundaries.
+# Including the per-upright budget share prevents reuse across different budgets.
+type LayerCache = dict[tuple[int, int, int, int, int], _BaseLayerSearch]
+
+
+def _base_layer_search(Lc: int, Wc: int, a: int, b: int, share: int) -> _BaseLayerSearch:
+    """§5.2 families 1-4 plus the five-block optimized candidate, in order."""
     Rx = raster_points(Lc, a, b)
     Ry = raster_points(Wc, a, b)
 
@@ -124,10 +131,45 @@ def _layer_search(
         if guillotine_rects:
             layouts.append(Layout("guillotine", tuple(guillotine_rects)))
 
+    return _BaseLayerSearch(tuple(layouts), fb.optimized, table is not None, complete)
+
+
+def _get_base_layer_search(
+    Lc: int, Wc: int, a: int, b: int, share: int, cache: LayerCache | None
+) -> _BaseLayerSearch:
+    key = (Lc, Wc, a, b, share)
+    if cache is not None and key in cache:
+        return cache[key]
+    base = _base_layer_search(Lc, Wc, a, b, share)
+    if cache is not None:
+        cache[key] = base
+    return base
+
+
+def _layer_search(
+    Lc: int,
+    Wc: int,
+    a: int,
+    b: int,
+    ub: int,
+    share: int,
+    exact_phase: bool,
+    cache: LayerCache | None = None,
+) -> tuple[list[Layout], int | None, bool]:
+    """§5.2-§5.3: reuse only pre-exact work, then apply the exact delta.
+
+    Returns `(deduped layouts, proven_optimum | None, search_complete)`.
+    Preserve pre-dedup family order, hint selection and optimized tie-breaking.
+    No exact result or stacking result is memoized.
+    """
+    base = _get_base_layer_search(Lc, Wc, a, b, share, cache)
+    layouts = list(base.layouts)
     best_1_4 = max((layout.count for layout in layouts), default=0)
 
     exact_result: ExactResult | None = None
-    if exact_phase and table is not None and best_1_4 < ub:
+    if exact_phase and base.exact_eligible and best_1_4 < ub:
+        Rx = raster_points(Lc, a, b)
+        Ry = raster_points(Wc, a, b)
         hint_layout = max(layouts, key=lambda layout: layout.count, default=None)
         exact_result = exact_layer(Lc, Wc, a, b, Rx, Ry, ub, hint_layout)
 
@@ -136,7 +178,7 @@ def _layer_search(
     # only if it strictly beats every one of families 1-4.
     optimized_candidates = [
         candidate
-        for candidate in (fb.optimized, exact_result.layout if exact_result is not None else None)
+        for candidate in (base.optimized, exact_result.layout if exact_result is not None else None)
         if candidate is not None
     ]
     best_final = best_1_4
@@ -154,7 +196,7 @@ def _layer_search(
     else:
         proven_optimum = None
 
-    return _dedup_layouts(layouts), proven_optimum, complete
+    return _dedup_layouts(layouts), proven_optimum, base.complete
 
 
 def _layer_sequence(stack_mode: StackMode, k: int) -> list[Literal["A", "B"]]:
@@ -355,7 +397,13 @@ def _stack_upright(
     return kept, hidden, reason
 
 
-def solve(request: Inputs, *, exact_phase: bool = True, budget_cells: int = BUDGET_CELLS) -> SolveResult:
+def solve(
+    request: Inputs,
+    *,
+    exact_phase: bool = True,
+    budget_cells: int = BUDGET_CELLS,
+    _layer_cache: LayerCache | None = None,
+) -> SolveResult:
     """Public entry point (spec §5.1): layer search, exact phase, stacking,
     metrics, dedup/filter, and rank across every allowed upright."""
     t0 = time.perf_counter()
@@ -402,7 +450,7 @@ def solve(request: Inputs, *, exact_phase: bool = True, budget_cells: int = BUDG
 
     for upright, a, b, h in running:
         ub = upper_bound(Lc, Wc, a, b)
-        layouts, proven_optimum, complete = _layer_search(Lc, Wc, a, b, ub, share, exact_phase)
+        layouts, proven_optimum, complete = _layer_search(Lc, Wc, a, b, ub, share, exact_phase, _layer_cache)
         if not complete:
             search_complete = False
 

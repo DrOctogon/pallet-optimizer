@@ -1,12 +1,21 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useAppStore } from './store.ts'
 import { FALLBACK_PALLETS } from '../lib/defaults.ts'
+import { VEHICLE_PRESETS } from '../lib/vehicleDefaults.ts'
 import type { SharePayload } from '../lib/share.ts'
 import type { Project } from '../lib/api.ts'
+import type { VehicleSettings } from '../lib/vehicleSchema.ts'
 
 beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState(), true)
 })
+
+const vehicleSettings: VehicleSettings = {
+  vehicle: VEHICLE_PRESETS[0]!,
+  gap_mm: 25,
+  allow_rotation: true,
+  rank_by_vehicle: false,
+}
 
 describe('initial state', () => {
   it('is a new imperial project on the GMA pallet, named "Untitled project"', () => {
@@ -19,6 +28,8 @@ describe('initial state', () => {
     expect(s.readOnly).toBe(false)
     expect(s.shared).toBeNull()
     expect(s.inputs.pallet.name).toBe(FALLBACK_PALLETS[0]!.name)
+    expect(s.vehicleLoad).toBeNull()
+    expect(s.palletView).toBe('pallet')
   })
 })
 
@@ -90,6 +101,22 @@ describe('setProjectName', () => {
   })
 })
 
+describe('setVehicleLoad / setPalletView', () => {
+  it('setVehicleLoad sets and clears vehicleLoad', () => {
+    useAppStore.getState().setVehicleLoad(vehicleSettings)
+    expect(useAppStore.getState().vehicleLoad).toEqual(vehicleSettings)
+    useAppStore.getState().setVehicleLoad(null)
+    expect(useAppStore.getState().vehicleLoad).toBeNull()
+  })
+
+  it('setPalletView switches between pallet and vehicle', () => {
+    useAppStore.getState().setPalletView('vehicle')
+    expect(useAppStore.getState().palletView).toBe('vehicle')
+    useAppStore.getState().setPalletView('pallet')
+    expect(useAppStore.getState().palletView).toBe('pallet')
+  })
+})
+
 describe('newProject', () => {
   it("gives 1500 mm / 1000 kg limits and name 'Untitled project' for metric/eur", () => {
     useAppStore.getState().newProject('metric', FALLBACK_PALLETS[1]!)
@@ -101,6 +128,8 @@ describe('newProject', () => {
     expect(s.project).toBeNull()
     expect(s.readOnly).toBe(false)
     expect(s.shared).toBeNull()
+    expect(s.vehicleLoad).toBeNull()
+    expect(s.palletView).toBe('pallet')
   })
 
   it('resets selection, compare keys and field errors', () => {
@@ -113,6 +142,15 @@ describe('newProject', () => {
     expect(s.compareKeys).toEqual([])
     expect(s.selectedKey).toBeNull()
     expect(s.fieldErrors).toEqual({})
+  })
+
+  it('resets vehicleLoad and palletView left over from a previous share/project', () => {
+    useAppStore.getState().setVehicleLoad(vehicleSettings)
+    useAppStore.getState().setPalletView('vehicle')
+    useAppStore.getState().newProject('imperial', FALLBACK_PALLETS[0]!)
+    const s = useAppStore.getState()
+    expect(s.vehicleLoad).toBeNull()
+    expect(s.palletView).toBe('pallet')
   })
 })
 
@@ -215,5 +253,37 @@ describe('enterShared / exitShared', () => {
     const s = useAppStore.getState()
     expect(s.readOnly).toBe(false)
     expect(s.shared).toBeNull()
+  })
+
+  it('restores vehicle_load and view "vehicle" from a v1 payload that carries them', () => {
+    const payload: SharePayload = {
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs: useAppStore.getState().inputs,
+      sel: null,
+      vehicle_load: vehicleSettings,
+      view: 'vehicle',
+    }
+    useAppStore.getState().enterShared(payload)
+    const s = useAppStore.getState()
+    expect(s.vehicleLoad).toEqual(vehicleSettings)
+    expect(s.palletView).toBe('vehicle')
+  })
+
+  it('defaults vehicleLoad to null and palletView to "pallet" for an old v1 payload lacking both', () => {
+    const payload: SharePayload = {
+      schema_version: 1,
+      solver_version: '0.1.0',
+      unit_system: 'imperial',
+      inputs: useAppStore.getState().inputs,
+      sel: null,
+    }
+    useAppStore.getState().setVehicleLoad(vehicleSettings)
+    useAppStore.getState().setPalletView('vehicle')
+    useAppStore.getState().enterShared(payload)
+    const s = useAppStore.getState()
+    expect(s.vehicleLoad).toBeNull()
+    expect(s.palletView).toBe('pallet')
   })
 })

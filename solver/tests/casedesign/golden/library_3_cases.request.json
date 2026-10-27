@@ -1,0 +1,174 @@
+{
+  "schema_version": 2,
+  "mode": "case_design",
+  "product": {
+    "name": "",
+    "length_mm": 100.0,
+    "width_mm": 50.0,
+    "height_mm": 200.0,
+    "weight_kg": 0.5,
+    "allowed_upright": [
+      "H"
+    ]
+  },
+  "clearance": {
+    "length_mm": 0.0,
+    "width_mm": 0.0,
+    "height_mm": 0.0
+  },
+  "case": {
+    "style": "rsc",
+    "board": {
+      "key": "c",
+      "name": "C flute single wall",
+      "caliper_mm": 4.0,
+      "grammage_gsm": 481.6
+    },
+    "allowances": null,
+    "blank": {
+      "joint_mm": 35.0,
+      "flap_gap_mm": 3.0
+    },
+    "dividers": {
+      "enabled": false,
+      "thickness_mm": 2.0,
+      "grammage_gsm": 400.0
+    },
+    "rounding_mm": 1.0,
+    "allowed_upright": [
+      "H"
+    ]
+  },
+  "sizing": {
+    "kind": "library",
+    "case_ids": [
+      "a",
+      "b",
+      "c"
+    ]
+  },
+  "limits": {
+    "max_inside_mm": {
+      "length": null,
+      "width": null,
+      "height": null
+    },
+    "max_case_gross_kg": null,
+    "warn_case_gross_kg": 23.0,
+    "max_aspect_ratio": null
+  },
+  "library_cases": [
+    {
+      "id": "a",
+      "name": "A",
+      "basis": "inside",
+      "dims_mm": {
+        "length": 400.0,
+        "width": 150.0,
+        "height": 200.0
+      },
+      "style": "rsc",
+      "board": {
+        "key": "c",
+        "name": "C flute single wall",
+        "caliper_mm": 4.0,
+        "grammage_gsm": 481.6
+      },
+      "allowances": {
+        "length_t": 2,
+        "width_t": 2,
+        "height_t": 4
+      },
+      "blank": {
+        "joint_mm": 35.0,
+        "flap_gap_mm": 3.0
+      },
+      "dividers": {
+        "enabled": false,
+        "thickness_mm": 2.0,
+        "grammage_gsm": 400.0
+      },
+      "rounding_mm": 1.0
+    },
+    {
+      "id": "b",
+      "name": "B",
+      "basis": "inside",
+      "dims_mm": {
+        "length": 500.0,
+        "width": 200.0,
+        "height": 200.0
+      },
+      "style": "fol",
+      "board": {
+        "key": "b",
+        "name": "B flute single wall",
+        "caliper_mm": 3.0,
+        "grammage_gsm": 468.4
+      },
+      "allowances": null,
+      "blank": {
+        "joint_mm": 35.0,
+        "flap_gap_mm": 3.0
+      },
+      "dividers": {
+        "enabled": false,
+        "thickness_mm": 2.0,
+        "grammage_gsm": 400.0
+      },
+      "rounding_mm": 1.0
+    },
+    {
+      "id": "c",
+      "name": "C",
+      "basis": "outside",
+      "dims_mm": {
+        "length": 408.0,
+        "width": 158.0,
+        "height": 216.0
+      },
+      "style": "rsc",
+      "board": {
+        "key": "c",
+        "name": "C flute single wall",
+        "caliper_mm": 4.0,
+        "grammage_gsm": 481.6
+      },
+      "allowances": {
+        "length_t": 2,
+        "width_t": 2,
+        "height_t": 4
+      },
+      "blank": {
+        "joint_mm": 35.0,
+        "flap_gap_mm": 3.0
+      },
+      "dividers": {
+        "enabled": false,
+        "thickness_mm": 2.0,
+        "grammage_gsm": 400.0
+      },
+      "rounding_mm": 1.0
+    }
+  ],
+  "pallet": {
+    "name": "GMA 48×40 in",
+    "length_mm": 1219.2,
+    "width_mm": 1016.0,
+    "height_mm": 152.4,
+    "weight_kg": 21.8
+  },
+  "constraints": {
+    "max_load_height_mm": 1524.0,
+    "max_gross_weight_kg": 997.9032,
+    "max_overhang_mm": {
+      "length": 0.0,
+      "width": 0.0
+    },
+    "max_underhang_mm": {
+      "length": null,
+      "width": null
+    },
+    "max_layers": null
+  }
+}

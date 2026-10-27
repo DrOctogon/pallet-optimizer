@@ -10,20 +10,30 @@ P2-P4 take primitive tuples, so the P1 <-> primitive conversion lives here
 
 Pure: no I/O, no globals, no randomness. `design_cases` never creates a
 process pool itself -- the caller (the API) injects an executor.
+
+Phase 3 task S0 ("Seam in casedesign", spec §5): every stage below takes
+the thing it packs as `ProductLike` primitives, never a pydantic `Product`
+or a full `CaseDesignInputs`. The request's product is unwrapped exactly
+once, in `design_cases` (`product_like`), so `innerdesign`'s joint sweep
+can call `case_stage`, `select_solve_set`, `solve_all`, `apply_solve_result`,
+`run_exact_phase` and `rank` with an inner carton's outside dims and gross
+weight standing in for a product -- behaviour-neutral for Phase 2 callers.
 """
 
 from __future__ import annotations
 
 import itertools
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 
 from palletopt_solver import (
     Case,
+    Constraints,
     Inputs,
+    Pallet,
     SolveResult,
     Upright,
     check_problem_size,
@@ -56,10 +66,16 @@ from palletopt_solver.casedesign.models import (
     CaseSpec,
     Dims3,
     Excluded,
+    FixedSizing,
     LibraryCase,
     PalletSummary,
+    Product,
+    SearchLimits,
+    SearchSizing,
+    Sizing,
     _BlankMm,
 )
+from palletopt_solver.pipeline import LayerCache
 from palletopt_solver.units import kg, mm, q, q_floor, qw, qw_floor
 from palletopt_solver.version import SOLVER_VERSION
 
@@ -72,6 +88,31 @@ _POOL_MIN_JOBS = 8
 _STYLE_FOR_BOARD: dict[str, str] = {"rsc": "RSC", "fol": "FOL", "wrap": "Wrap"}
 
 
+# --- Seam (task S0, spec §5): what a case-stage sweep needs to know -----
+# about the thing it packs, as primitives. A Phase 2 product or a Phase 3
+# inner carton's outside dims/gross weight both fit this shape.
+
+
+@dataclass(frozen=True)
+class ProductLike:
+    dims_um: tuple[int, int, int]  # length, width, height
+    weight_mg: int  # per unit
+    allowed_upright: tuple[Upright, ...]
+    volume_um3: int  # for case_fill
+
+
+def product_like(product: Product) -> ProductLike:
+    """The only place `CaseDesignInputs.product` is read (spec §5): every
+    stage downstream takes a `ProductLike`."""
+    dims_um = (q(product.length_mm), q(product.width_mm), q(product.height_mm))
+    return ProductLike(
+        dims_um=dims_um,
+        weight_mg=qw(product.weight_kg),
+        allowed_upright=tuple(product.allowed_upright),
+        volume_um3=dims_um[0] * dims_um[1] * dims_um[2],
+    )
+
+
 # --- P1 <-> primitive conversion (controller ruling: "one private helper") -
 
 
@@ -79,8 +120,9 @@ def _allow_tuple(allow: Allowances) -> tuple[float, float, float]:
     return (allow.length_t, allow.width_t, allow.height_t)
 
 
-def _product_axis_value(product) -> dict[str, int]:
-    return {"L": q(product.length_mm), "W": q(product.width_mm), "H": q(product.height_mm)}
+def _product_axis_value(product: ProductLike) -> dict[str, int]:
+    length_um, width_um, height_um = product.dims_um
+    return {"L": length_um, "W": width_um, "H": height_um}
 
 
 def _case_params(
@@ -119,18 +161,15 @@ class _RawCandidate:
     allow: tuple[float, float, float]
 
 
-def _enumerate_search(inputs: CaseDesignInputs) -> list[_RawCandidate]:
-    sizing = inputs.sizing
-    product = inputs.product
-    p_dims_um = (q(product.length_mm), q(product.width_mm), q(product.height_mm))
+def _enumerate_search(
+    product: ProductLike,
+    clearance_um: tuple[int, int, int],
+    case_spec: CaseSpec,
+    sizing: SearchSizing,
+) -> list[_RawCandidate]:
+    p_dims_um = product.dims_um
     orientations = product_orientations(p_dims_um, product.allowed_upright)
     axis_value = _product_axis_value(product)
-    clearance_um = (
-        q(inputs.clearance.length_mm),
-        q(inputs.clearance.width_mm),
-        q(inputs.clearance.height_mm),
-    )
-    case_spec = inputs.case
     allow = _allow_tuple(resolve_allowances(case_spec))
     divider_um = q(case_spec.dividers.thickness_mm) if case_spec.dividers.enabled else 0
 
@@ -158,7 +197,7 @@ def _enumerate_search(inputs: CaseDesignInputs) -> list[_RawCandidate]:
 
 
 def _enumerate_box(
-    product,
+    product: ProductLike,
     clearance_um: tuple[int, int, int],
     inside_um: tuple[int, int, int],
     divider_um: int,
@@ -171,7 +210,7 @@ def _enumerate_box(
     """One fixed-size box (the Fixed sizing box, or one library case):
     every allowed product orientation, keeping the ones reaching the
     maximum packed unit count (spec §5.1 step 2)."""
-    p_dims_um = (q(product.length_mm), q(product.width_mm), q(product.height_mm))
+    p_dims_um = product.dims_um
     orientations = product_orientations(p_dims_um, product.allowed_upright)
     axis_value = _product_axis_value(product)
 
@@ -208,16 +247,14 @@ def _enumerate_box(
     return out
 
 
-def _enumerate_fixed(inputs: CaseDesignInputs) -> list[_RawCandidate]:
-    sizing = inputs.sizing
-    case_spec = inputs.case
+def _enumerate_fixed(
+    product: ProductLike,
+    clearance_um: tuple[int, int, int],
+    case_spec: CaseSpec,
+    sizing: FixedSizing,
+) -> list[_RawCandidate]:
     allow = _allow_tuple(resolve_allowances(case_spec))
     caliper_um = q(case_spec.board.caliper_mm)
-    clearance_um = (
-        q(inputs.clearance.length_mm),
-        q(inputs.clearance.width_mm),
-        q(inputs.clearance.height_mm),
-    )
     divider_um = q(case_spec.dividers.thickness_mm) if case_spec.dividers.enabled else 0
 
     if sizing.basis == "outside":
@@ -228,19 +265,16 @@ def _enumerate_fixed(inputs: CaseDesignInputs) -> list[_RawCandidate]:
     else:
         inside = (q(sizing.dims_mm.length), q(sizing.dims_mm.width), q(sizing.dims_mm.height))
 
-    return _enumerate_box(
-        inputs.product, clearance_um, inside, divider_um, case_spec, allow, "fixed", None, 0
-    )
+    return _enumerate_box(product, clearance_um, inside, divider_um, case_spec, allow, "fixed", None, 0)
 
 
-def _enumerate_library(inputs: CaseDesignInputs) -> list[_RawCandidate]:
-    clearance_um = (
-        q(inputs.clearance.length_mm),
-        q(inputs.clearance.width_mm),
-        q(inputs.clearance.height_mm),
-    )
+def _enumerate_library(
+    product: ProductLike,
+    clearance_um: tuple[int, int, int],
+    library_cases: list[LibraryCase],
+) -> list[_RawCandidate]:
     out: list[_RawCandidate] = []
-    for box_index, lib_case in enumerate(inputs.library_cases):
+    for box_index, lib_case in enumerate(library_cases):
         allow = _allow_tuple(resolve_allowances(lib_case))
         caliper_um = q(lib_case.board.caliper_mm)
         divider_um = q(lib_case.dividers.thickness_mm) if lib_case.dividers.enabled else 0
@@ -255,7 +289,7 @@ def _enumerate_library(inputs: CaseDesignInputs) -> list[_RawCandidate]:
 
         out.extend(
             _enumerate_box(
-                inputs.product,
+                product,
                 clearance_um,
                 inside,
                 divider_um,
@@ -269,13 +303,19 @@ def _enumerate_library(inputs: CaseDesignInputs) -> list[_RawCandidate]:
     return out
 
 
-def _enumerate(inputs: CaseDesignInputs) -> list[_RawCandidate]:
-    kind = inputs.sizing.kind
+def _enumerate(
+    product: ProductLike,
+    clearance_um: tuple[int, int, int],
+    case_spec: CaseSpec,
+    sizing: Sizing,
+    library_cases: list[LibraryCase],
+) -> list[_RawCandidate]:
+    kind = sizing.kind
     if kind == "search":
-        return _enumerate_search(inputs)
+        return _enumerate_search(product, clearance_um, case_spec, sizing)
     if kind == "fixed":
-        return _enumerate_fixed(inputs)
-    return _enumerate_library(inputs)
+        return _enumerate_fixed(product, clearance_um, case_spec, sizing)
+    return _enumerate_library(product, clearance_um, library_cases)
 
 
 # --- §5.1 step 3-4: derive + canonicalize/dedup -------------------------
@@ -307,15 +347,21 @@ class _Candidate:
     units_per_pallet: int = 0
 
 
-def _derive_one(inputs: CaseDesignInputs, raw: _RawCandidate) -> tuple[str, _Candidate]:
+# Public alias (task S0, spec §5 Interfaces): `innerdesign` and tests refer
+# to this type as `Candidate_`; `_Candidate` keeps working for existing
+# imports inside this module.
+Candidate_ = _Candidate
+
+
+def _derive_one(
+    product: ProductLike, case_allowed_upright: Sequence[Upright], raw: _RawCandidate
+) -> tuple[str, _Candidate]:
     units = raw.nxyz[0] * raw.nxyz[1] * raw.nxyz[2]
     nx, ny, _nz = raw.nxyz
     params = _case_params(raw.case_like, raw.allow, nx, ny)
-    unit_mg = qw(inputs.product.weight_kg)
+    unit_mg = product.weight_mg
     derived = derive_case(raw.inside_um, units, unit_mg, params)
-    uprights = allowed_case_uprights(
-        raw.orientation, inputs.product.allowed_upright, inputs.case.allowed_upright
-    )
+    uprights = allowed_case_uprights(raw.orientation, product.allowed_upright, case_allowed_upright)
     key = canonical_key(
         raw.case_like.style,
         raw.case_like.board.key,
@@ -355,7 +401,9 @@ def _derive_one(inputs: CaseDesignInputs, raw: _RawCandidate) -> tuple[str, _Can
     return key, candidate
 
 
-def _derive_all(inputs: CaseDesignInputs, raw_list: list[_RawCandidate]) -> list[tuple[str, _Candidate]]:
+def _derive_all(
+    product: ProductLike, case_allowed_upright: Sequence[Upright], raw_list: list[_RawCandidate]
+) -> list[tuple[str, _Candidate]]:
     """§5.1 step 4: canonicalize and dedup. The first arrangement in
     deterministic enumeration order (count asc, nx asc, ny asc, nz asc,
     orientation index asc) is kept per canonical key."""
@@ -363,7 +411,7 @@ def _derive_all(inputs: CaseDesignInputs, raw_list: list[_RawCandidate]) -> list
     kept: dict[str, _Candidate] = {}
     order: list[str] = []
     for _, raw in ordered:
-        key, candidate = _derive_one(inputs, raw)
+        key, candidate = _derive_one(product, case_allowed_upright, raw)
         if key not in kept:
             kept[key] = candidate
             order.append(key)
@@ -373,7 +421,7 @@ def _derive_all(inputs: CaseDesignInputs, raw_list: list[_RawCandidate]) -> list
 # --- §5.1 step 5: request-level filters ---------------------------------
 
 
-def _filter_reason(cand: _Candidate, limits_) -> str | None:
+def _filter_reason(cand: _Candidate, limits_: SearchLimits) -> str | None:
     if not cand.uprights:
         return "NO_ALLOWED_CASE_UPRIGHT"
     max_inside = limits_.max_inside_mm
@@ -393,12 +441,12 @@ def _filter_reason(cand: _Candidate, limits_) -> str | None:
 
 
 def _apply_filters(
-    inputs: CaseDesignInputs, kept: list[tuple[str, _Candidate]]
+    limits: SearchLimits, kept: list[tuple[str, _Candidate]]
 ) -> tuple[list[tuple[str, _Candidate]], dict[str, int]]:
     survivors: list[tuple[str, _Candidate]] = []
     filtered_counts: dict[str, int] = {}
     for key, cand in kept:
-        reason = _filter_reason(cand, inputs.limits)
+        reason = _filter_reason(cand, limits)
         if reason is not None:
             filtered_counts[reason] = filtered_counts.get(reason, 0) + 1
             continue
@@ -409,16 +457,16 @@ def _apply_filters(
 # --- §5.1 step 6: bound (area bound, O(1), never raster.upper_bound) ----
 
 
-def _add_bounds(inputs: CaseDesignInputs, survivors: list[tuple[str, _Candidate]]) -> None:
+def _add_bounds(pallet: Pallet, constraints: Constraints, survivors: list[tuple[str, _Candidate]]) -> None:
     Lc, Wc = container_dims(
-        inputs.pallet.length_mm,
-        inputs.pallet.width_mm,
-        inputs.constraints.max_overhang_mm.length,
-        inputs.constraints.max_overhang_mm.width,
+        pallet.length_mm,
+        pallet.width_mm,
+        constraints.max_overhang_mm.length,
+        constraints.max_overhang_mm.width,
     )
-    avail_h = q_floor(inputs.constraints.max_load_height_mm) - q(inputs.pallet.height_mm)
-    avail_mg = qw_floor(inputs.constraints.max_gross_weight_kg) - qw(inputs.pallet.weight_kg)
-    max_layers = inputs.constraints.max_layers
+    avail_h = q_floor(constraints.max_load_height_mm) - q(pallet.height_mm)
+    avail_mg = qw_floor(constraints.max_gross_weight_kg) - qw(pallet.weight_kg)
+    max_layers = constraints.max_layers
 
     for _, cand in survivors:
         outside = cand.derived_case.outside
@@ -438,6 +486,58 @@ def _add_bounds(inputs: CaseDesignInputs, survivors: list[tuple[str, _Candidate]
         cand.upper_bound_units = cand.units_per_case * best
 
 
+# --- Seam (task S0, spec §5): case_stage = enumerate -> derive ->  ------
+# canonicalize -> filter -> bound, as one public stage.
+
+
+@dataclass(frozen=True)
+class CaseStageOut:
+    raw: int
+    distinct: int
+    survivors: list[tuple[str, Candidate_]]
+    filtered: dict[str, int]
+    # Fix (controller finding, restores v2's pre-seam `timings_ms["bound"]`,
+    # dropped by the S0 refactor): the bounds step (§5.1 step 6, `_add_bounds`)
+    # is no longer separable from enumerate/derive/filter at the call-site of
+    # `case_stage`, so it's timed here, inside the stage, and threaded back
+    # out. Only the v2 path (casedesign.sweep.design_cases) surfaces it as a
+    # `timings_ms` key; v3 (innerdesign) ignores this field — its frozen
+    # contract example never had a `bound` key.
+    bound_ms: float = 0.0
+
+
+def case_stage(
+    product: ProductLike,
+    clearance_um: tuple[int, int, int],
+    case: CaseSpec,
+    sizing: Sizing,
+    limits: SearchLimits,
+    library_cases: list[LibraryCase],
+    pallet: Pallet,
+    constraints: Constraints,
+) -> CaseStageOut:
+    """§5.1 steps 2-6: enumerate -> derive/canonicalize/dedup -> filter ->
+    bound, over one case shape (Search/Fixed/library) for one `product`.
+    `innerdesign`'s joint sweep calls this once per inner shape, with the
+    inner's outside dims and gross weight as `product`."""
+    raw_list = _enumerate(product, clearance_um, case, sizing, library_cases)
+    if not raw_list:
+        return CaseStageOut(raw=0, distinct=0, survivors=[], filtered={})
+
+    kept = _derive_all(product, case.allowed_upright, raw_list)
+    survivors, filtered_counts = _apply_filters(limits, kept)
+    t_bound0 = time.perf_counter()
+    _add_bounds(pallet, constraints, survivors)
+    bound_ms = round((time.perf_counter() - t_bound0) * 1000, 1)
+    return CaseStageOut(
+        raw=len(raw_list),
+        distinct=len(kept),
+        survivors=survivors,
+        filtered=filtered_counts,
+        bound_ms=bound_ms,
+    )
+
+
 # --- §4.4 lazy per-candidate pallet limits -------------------------------
 
 
@@ -447,7 +547,10 @@ def pallet_case_violation(
     """§4.4 lazy checks on a candidate about to be pallet-solved, without
     constructing a validated slice-1 `Inputs`: the derived case's slice-1
     `Case` field bounds, then `check_problem_size`. Returns
-    `"PALLET_PROBLEM_TOO_LARGE"` or `None`."""
+    `"PALLET_PROBLEM_TOO_LARGE"` or `None`. Signature pinned (task S0
+    brief): P9's API imports this; `inputs` only needs `.pallet` and
+    `.constraints`, so `select_solve_set` below passes a duck-typed stand-in
+    rather than a full `CaseDesignInputs`."""
     outside_mm = tuple(mm(v) for v in derived.outside)
     gross_kg = kg(derived.gross_mg)
     if any(not (1 <= dim <= 20000) for dim in outside_mm):
@@ -475,7 +578,19 @@ def pallet_case_violation(
     return None
 
 
-def _build_pallet_stage(inputs: CaseDesignInputs, cand: _Candidate) -> None:
+@dataclass(frozen=True)
+class _PalletConstraintsProbe:
+    """Duck-typed stand-in for `CaseDesignInputs`, carrying only the two
+    attributes `pallet_case_violation` reads (`.pallet`, `.constraints`).
+    `pallet_case_violation`'s signature is pinned to take a full
+    `CaseDesignInputs`-shaped `inputs`, but `select_solve_set` below only
+    has the two primitives, never a full request."""
+
+    pallet: Pallet
+    constraints: Constraints
+
+
+def _build_pallet_stage(pallet: Pallet, constraints: Constraints, cand: _Candidate) -> None:
     outside = cand.derived_case.outside
     case = Case(
         id=None,
@@ -490,17 +605,18 @@ def _build_pallet_stage(inputs: CaseDesignInputs, cand: _Candidate) -> None:
         schema_version=1,
         mode="single_sku_case",
         case=case,
-        pallet=inputs.pallet,
-        constraints=inputs.constraints,
+        pallet=pallet,
+        constraints=constraints,
     )
 
 
-def _select_solve_set(
-    inputs: CaseDesignInputs, survivors: list[tuple[str, _Candidate]]
-) -> tuple[list[tuple[str, _Candidate]], list[tuple[str, _Candidate, str]], list[tuple[str, _Candidate]]]:
+def select_solve_set(
+    survivors: list[tuple[str, Candidate_]], pallet: Pallet, constraints: Constraints
+) -> tuple[list[tuple[str, Candidate_]], list[tuple[str, Candidate_, str]], list[tuple[str, Candidate_]]]:
     """§5.1 step 7: the static solve set. Sort by bound desc, key asc;
     walk applying the lazy per-candidate limits until `MAX_PALLET_SOLVES`
-    candidates have passed."""
+    candidates have passed. Reads only its own arguments (task S0 brief)."""
+    probe = _PalletConstraintsProbe(pallet=pallet, constraints=constraints)
     ordered = sorted(survivors, key=lambda kv: (-kv[1].upper_bound_units, kv[0]))
     solve_set: list[tuple[str, _Candidate]] = []
     excluded: list[tuple[str, _Candidate, str]] = []
@@ -508,9 +624,9 @@ def _select_solve_set(
     n = len(ordered)
     while i < n and len(solve_set) < climits.MAX_PALLET_SOLVES:
         key, cand = ordered[i]
-        reason = pallet_case_violation(cand.derived_case, cand.uprights, inputs)
+        reason = pallet_case_violation(cand.derived_case, cand.uprights, probe)
         if reason is None:
-            _build_pallet_stage(inputs, cand)
+            _build_pallet_stage(pallet, constraints, cand)
             solve_set.append((key, cand))
         else:
             excluded.append((key, cand, reason))
@@ -522,38 +638,63 @@ def _select_solve_set(
 # --- pallet solve: picklable worker entry point + pool/serial dispatch --
 
 
-def solve_job(inputs_json: str, exact: bool) -> str:
+def solve_job(inputs_json: str, exact: bool, layer_cache: LayerCache | None = None) -> str:
     """Top-level picklable worker entry point (P9 also uses this): parse,
     solve, re-serialize. Serial and pooled runs both go through this
-    function, so their output bytes are identical."""
+    function, so their output bytes are identical. The optional cache is
+    caller-owned; the two-argument API and JSON return value are unchanged."""
     request = Inputs.model_validate_json(inputs_json)
-    result = solve(request, exact_phase=exact)
+    result = solve(request, exact_phase=exact, _layer_cache=layer_cache)
     return result.model_dump_json()
 
 
-def _solve_all(
-    jobs: list[tuple[str, Inputs]], *, exact: bool, executor: Executor | None
+def _solve_cached_job(
+    inputs_json: str, exact: bool, layer_cache: LayerCache | None
+) -> tuple[str, LayerCache | None]:
+    """Return worker-local cache updates explicitly; never rely on pool affinity."""
+    if layer_cache is None:
+        return solve_job(inputs_json, exact), None
+    return solve_job(inputs_json, exact, layer_cache), layer_cache
+
+
+def solve_all(
+    jobs: list[tuple[str, Inputs]],
+    *,
+    exact: bool,
+    executor: Executor | None,
+    layer_caches: dict[str, LayerCache] | None = None,
 ) -> tuple[dict[str, SolveResult], bool]:
     if not jobs:
         return {}, False
     keys = [key for key, _ in jobs]
     payloads = [request.model_dump_json() for _, request in jobs]
+    caches = [None if layer_caches is None else layer_caches.get(key, {}) for key in keys]
 
     pool_degraded = False
-    if executor is not None and not exact and len(jobs) > _POOL_MIN_JOBS:
+    if executor is not None and len(jobs) > _POOL_MIN_JOBS:
         try:
-            raw_results = list(executor.map(solve_job, payloads, itertools.repeat(exact)))
+            raw_results = list(executor.map(_solve_cached_job, payloads, itertools.repeat(exact), caches))
         except BrokenProcessPool:
             pool_degraded = True
-            raw_results = [solve_job(payload, exact) for payload in payloads]
+            raw_results = [
+                _solve_cached_job(payload, exact, cache)
+                for payload, cache in zip(payloads, caches, strict=True)
+            ]
     else:
-        raw_results = [solve_job(payload, exact) for payload in payloads]
+        raw_results = [
+            _solve_cached_job(payload, exact, cache) for payload, cache in zip(payloads, caches, strict=True)
+        ]
 
-    results = {key: SolveResult.model_validate_json(raw) for key, raw in zip(keys, raw_results, strict=True)}
+    results = {}
+    for key, (raw, cache) in zip(keys, raw_results, strict=True):
+        results[key] = SolveResult.model_validate_json(raw)
+        if layer_caches is not None:
+            assert cache is not None
+            layer_caches[key] = cache
     return results, pool_degraded
 
 
-def _apply_solve_result(cand: _Candidate, result: SolveResult) -> None:
+def apply_solve_result(cand: Candidate_, result: SolveResult) -> None:
     if not result.solutions:
         cand.pallet_summary = None
         cand.units_per_pallet = 0
@@ -578,7 +719,12 @@ def _apply_solve_result(cand: _Candidate, result: SolveResult) -> None:
 # --- §5.1 step 8: exact phase for the top 10 ----------------------------
 
 
-def _run_exact_phase(working: dict[str, _Candidate]) -> None:
+def run_exact_phase(
+    working: dict[str, Candidate_],
+    *,
+    executor: Executor | None = None,
+    layer_caches: dict[str, LayerCache] | None = None,
+) -> None:
     exact_done: set[str] = set()
     rounds = 0
     while rounds < climits.EXACT_ROUNDS:
@@ -593,11 +739,31 @@ def _run_exact_phase(working: dict[str, _Candidate]) -> None:
         if not need:
             break
         jobs = [(k, working[k].pallet_inputs) for k in need]
-        results, _ = _solve_all(jobs, exact=True, executor=None)
+        results, _ = solve_all(jobs, exact=True, executor=executor, layer_caches=layer_caches)
         for k in need:
             exact_done.add(k)
-            _apply_solve_result(working[k], results[k])
+            apply_solve_result(working[k], results[k])
         rounds += 1
+
+
+# --- §5.5 rank: sort + Pareto flags --------------------------------------
+
+
+def rank(working: dict[str, Candidate_], weight_key: Callable[[Candidate_], float]) -> list[tuple[str, bool]]:
+    """§5.5: sort by units per pallet desc, case fill desc, `weight_key(c)`
+    asc, canonical key asc; the best-trade-off flag per Pareto domination
+    on those same three metrics. Phase 2 passes `lambda c:
+    c.board_area_per_unit_m2`; `innerdesign` passes total board weight per
+    unit (spec §5.3, C4). Returns `(key, best_tradeoff)` in rank order."""
+    final_keys = sorted(
+        working.keys(),
+        key=lambda k: metrics.sort_key(
+            working[k].units_per_pallet, working[k].case_fill, weight_key(working[k]), k
+        ),
+    )
+    points = [(working[k].units_per_pallet, working[k].case_fill, weight_key(working[k])) for k in final_keys]
+    flags = metrics.pareto_flags(points)
+    return list(zip(final_keys, flags, strict=True))
 
 
 # --- §5.1 step 1 & 10: entry point, assembly ----------------------------
@@ -630,39 +796,62 @@ def design_cases(inputs: CaseDesignInputs, *, executor: Executor | None = None) 
     """Spec §5.1: enumerate -> canonicalize/dedup -> filter -> bound ->
     pallet-solve (static set) -> exact phase -> rank. `inputs` is already
     pydantic-validated (step 1); `limits.py`'s §4.4 request-size cap runs
-    inside `CaseDesignInputs`' own validator."""
+    inside `CaseDesignInputs`' own validator.
+
+    Task S0 (spec §5 "Seam in casedesign"): the request's product is read
+    exactly once, right here (`product_like`), and every stage below --
+    `case_stage`, `select_solve_set`, `solve_all`, `apply_solve_result`,
+    `run_exact_phase`, `rank` -- takes it (or the request's other fields)
+    as primitives, never the pydantic `inputs` object itself.
+    """
     t_total0 = time.perf_counter()
     timings: dict[str, float] = {}
 
+    product = product_like(inputs.product)
+    clearance_um = (
+        q(inputs.clearance.length_mm),
+        q(inputs.clearance.width_mm),
+        q(inputs.clearance.height_mm),
+    )
+
     t0 = time.perf_counter()
-    raw_list = _enumerate(inputs)
+    stage = case_stage(
+        product,
+        clearance_um,
+        inputs.case,
+        inputs.sizing,
+        inputs.limits,
+        inputs.library_cases,
+        inputs.pallet,
+        inputs.constraints,
+    )
     timings["enumerate"] = round((time.perf_counter() - t0) * 1000, 1)
 
-    if not raw_list:
+    if stage.raw == 0:
         timings["bound"] = 0.0
         timings["solve"] = 0.0
         timings["exact"] = 0.0
         timings["total"] = round((time.perf_counter() - t_total0) * 1000, 1)
         return _empty_result(timings)
 
-    kept = _derive_all(inputs, raw_list)
-    raw_count = len(raw_list)
-    distinct_count = len(kept)
-    duplicates = raw_count - distinct_count
+    # Fix (controller finding): v2's pre-seam `design_cases` timed the bounds
+    # step (§5.1 step 6) separately; `case_stage` now folds it in but reports
+    # it back via `stage.bound_ms`, so the key and its semantics (0.0 when
+    # empty, else the measured bounds-step duration) are unchanged.
+    timings["bound"] = stage.bound_ms
 
-    survivors, filtered_counts = _apply_filters(inputs, kept)
+    duplicates = stage.raw - stage.distinct
 
-    t0 = time.perf_counter()
-    _add_bounds(inputs, survivors)
-    timings["bound"] = round((time.perf_counter() - t0) * 1000, 1)
-
-    solve_set, excluded_entries, not_solved_list = _select_solve_set(inputs, survivors)
+    solve_set, excluded_entries, not_solved_list = select_solve_set(
+        stage.survivors, inputs.pallet, inputs.constraints
+    )
 
     t0 = time.perf_counter()
     jobs = [(key, cand.pallet_inputs) for key, cand in solve_set]
-    results, pool_degraded = _solve_all(jobs, exact=False, executor=executor)
+    layer_caches: dict[str, LayerCache] = {}
+    results, pool_degraded = solve_all(jobs, exact=False, executor=executor, layer_caches=layer_caches)
     for key, cand in solve_set:
-        _apply_solve_result(cand, results[key])
+        apply_solve_result(cand, results[key])
     timings["solve"] = round((time.perf_counter() - t0) * 1000, 1)
 
     # A pallet-solved candidate whose solve returns zero solutions (e.g. a
@@ -677,23 +866,13 @@ def design_cases(inputs: CaseDesignInputs, *, executor: Executor | None = None) 
     working = {key: cand for key, cand in solve_set if cand.pallet_summary is not None}
 
     t0 = time.perf_counter()
-    _run_exact_phase(working)
+    run_exact_phase(working, executor=executor, layer_caches=layer_caches)
     timings["exact"] = round((time.perf_counter() - t0) * 1000, 1)
 
-    final_keys = sorted(
-        working.keys(),
-        key=lambda k: metrics.sort_key(
-            working[k].units_per_pallet, working[k].case_fill, working[k].board_area_per_unit_m2, k
-        ),
-    )
-    points = [
-        (working[k].units_per_pallet, working[k].case_fill, working[k].board_area_per_unit_m2)
-        for k in final_keys
-    ]
-    flags = metrics.pareto_flags(points)
+    ranked = rank(working, lambda c: c.board_area_per_unit_m2)
 
     candidates_out: list[Candidate] = []
-    for rank, (key, flag) in enumerate(zip(final_keys, flags, strict=True), start=1):
+    for position, (key, flag) in enumerate(ranked, start=1):
         cand = working[key]
         warn = metrics.warnings(
             cand.gross_mg, inputs.limits.warn_case_gross_kg, cand.style, cand.pallet_summary.proven_optimal
@@ -701,7 +880,7 @@ def design_cases(inputs: CaseDesignInputs, *, executor: Executor | None = None) 
         candidates_out.append(
             Candidate(
                 candidate_key=key,
-                rank=rank,
+                rank=position,
                 source=cand.source,
                 library_case_id=cand.library_case_id,
                 arrangement=cand.arrangement,
@@ -742,15 +921,15 @@ def design_cases(inputs: CaseDesignInputs, *, executor: Executor | None = None) 
 
     meta = CaseDesignMeta(
         search_complete=search_complete,
-        raw_candidates=raw_count,
-        distinct_candidates=distinct_count,
+        raw_candidates=stage.raw,
+        distinct_candidates=stage.distinct,
         duplicates=duplicates,
         solved=len(working),
         excluded_total=len(excluded_entries),
         not_solved=not_solved_count,
         best_unsolved_bound=best_unsolved_bound,
         pool_degraded=pool_degraded,
-        filtered=filtered_counts,
+        filtered=stage.filtered,
         reason=None,
         timings_ms=timings,
     )

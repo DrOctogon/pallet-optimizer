@@ -1,8 +1,12 @@
 import { z } from 'zod'
+import { vehicleSettingsSchema } from './vehicleSchema.ts'
+import type { VehicleSettings } from './vehicleSchema.ts'
 import { inputsSchema, solveResultSchema } from './schema.ts'
 import type { Inputs, SolveResult, UnitSystem } from './schema.ts'
 import { caseDesignInputsSchema } from './caseSchema.ts'
 import type { CaseDesignInputs } from './caseSchema.ts'
+import { caseDesignInputsV3Schema } from './caseSchemaV3.ts'
+import type { CaseDesignInputsV3 } from './caseSchemaV3.ts'
 
 const API_BASE = '/api'
 
@@ -89,12 +93,13 @@ export type NewPallet = {
 
 // --- Projects (§6, §7) ------------------------------------------------------
 
-// A project's `inputs` is either a v1 `Inputs` (slice 1) or a v2 `CaseDesignInputs` (Case
-// Designer), discriminated on the shared `mode` field (design spec §7, mirrors the API's
-// `ProjectInputs` in `models.py`). Plain `z.union`, not `z.discriminatedUnion`, because both
-// member schemas are wrapped in `.superRefine` (`ZodEffects`, not bare `ZodObject`), which
-// `discriminatedUnion` doesn't accept.
-const projectInputsSchema = z.union([inputsSchema, caseDesignInputsSchema])
+// A project's `inputs` is either a v1 `Inputs` (slice 1), a v2 `CaseDesignInputs` or a v3
+// `CaseDesignInputsV3` (Case Designer; task W2 — the Case Designer only ever sends v3 from
+// now on, but an old v2 project still round-trips), discriminated on the shared `mode` field
+// (design spec §7/§9, mirrors the API's `ProjectInputs` in `models.py`). Plain `z.union`, not
+// `z.discriminatedUnion`, because the member schemas are wrapped in `.superRefine`
+// (`ZodEffects`, not bare `ZodObject`), which `discriminatedUnion` doesn't accept.
+const projectInputsSchema = z.union([inputsSchema, caseDesignInputsSchema, caseDesignInputsV3Schema])
 
 export const projectSchema = z
   .object({
@@ -103,6 +108,7 @@ export const projectSchema = z
     unit_system: z.enum(['imperial', 'metric']),
     inputs: projectInputsSchema,
     selected_solution_key: z.string().nullable(),
+    vehicle_load: vehicleSettingsSchema.nullable().optional(),
     version: z.number().int(),
     created_at: z.string(),
     updated_at: z.string(),
@@ -116,8 +122,9 @@ export type ProjectSummary = z.infer<typeof projectSummarySchema>
 export type ProjectIn = {
   name: string
   unit_system: UnitSystem
-  inputs: Inputs | CaseDesignInputs
+  inputs: Inputs | CaseDesignInputs | CaseDesignInputsV3
   selected_solution_key: string | null
+  vehicle_load?: VehicleSettings | null
 }
 
 export type ReportRequest = {
@@ -125,6 +132,7 @@ export type ReportRequest = {
   unit_system: UnitSystem
   inputs: Inputs
   solution_key: string
+  vehicle_load?: VehicleSettings | null
   snapshot_png_base64?: string
 }
 

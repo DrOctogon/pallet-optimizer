@@ -3,9 +3,11 @@ candidate pipeline composing P1-P4 with the frozen slice-1 solver.
 """
 
 import copy
+import json
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from multiprocessing import get_context
+from pathlib import Path
 
 import pytest
 from palletopt_solver import Inputs, solve
@@ -232,8 +234,14 @@ def test_criterion3_distinct_counts(dims_mm, expected_distinct):
             "sizing": {"kind": "search", "counts": [12]},
         }
     )
-    raw = sweep._enumerate(inputs)
-    kept = sweep._derive_all(inputs, raw)
+    product = sweep.product_like(inputs.product)
+    clearance_um = (
+        0,
+        0,
+        0,
+    )
+    raw = sweep._enumerate(product, clearance_um, inputs.case, inputs.sizing, inputs.library_cases)
+    kept = sweep._derive_all(product, inputs.case.allowed_upright, raw)
 
     assert len(raw) == 36
     assert len(kept) == expected_distinct
@@ -417,10 +425,10 @@ def test_exact_top_k_rounds(monkeypatch):
     calls: list[tuple[str, bool]] = []
     original_solve_job = sweep.solve_job
 
-    def spy(inputs_json: str, exact: bool) -> str:
+    def spy(inputs_json: str, exact: bool, layer_cache=None) -> str:
         request = Inputs.model_validate_json(inputs_json)
         calls.append((request.case.model_dump_json(), exact))
-        return original_solve_job(inputs_json, exact)
+        return original_solve_job(inputs_json, exact, layer_cache)
 
     monkeypatch.setattr(sweep, "solve_job", spy)
 
@@ -561,3 +569,32 @@ def test_pool_degraded_fallback():
     degraded_json["meta"]["pool_degraded"] = False
 
     assert serial_json == degraded_json
+
+
+# --- regression: v2 timings_ms key order (controller finding, "bound") -----
+
+_CONTRACT_V2_RESULT = (
+    Path(__file__).resolve().parents[3] / "docs" / "contract" / "case-design-result.v2.example.json"
+)
+
+
+def test_timings_ms_key_order_matches_v2_contract_example():
+    """Commit ee10995's seam refactor dropped `timings_ms["bound"]` from the
+    v2 `design_cases` result (goldens zero timings_ms entirely, so the drop
+    went unnoticed). The frozen v2 contract example pins the key order:
+    enumerate, bound, solve, exact, total."""
+    expected_keys = list(json.loads(_CONTRACT_V2_RESULT.read_text())["meta"]["timings_ms"].keys())
+
+    result = design_cases(_request())
+
+    assert (
+        list(result.meta.timings_ms.keys())
+        == expected_keys
+        == [
+            "enumerate",
+            "bound",
+            "solve",
+            "exact",
+            "total",
+        ]
+    )

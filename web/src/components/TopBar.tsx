@@ -80,6 +80,8 @@ function PalletTopBar({
   const projectName = useAppStore((s) => s.projectName)
   const setProjectName = useAppStore((s) => s.setProjectName)
   const selectedKey = useAppStore((s) => s.selectedKey)
+  const vehicleLoad = useAppStore(s => s.vehicleLoad)
+  const palletView = useAppStore(s => s.palletView)
   const select = useAppStore((s) => s.select)
   const readOnly = useAppStore((s) => s.readOnly)
   const shared = useAppStore((s) => s.shared)
@@ -190,14 +192,14 @@ function PalletTopBar({
     setConflict(null)
     try {
       if (!project) {
-        const created = await createProject({ name: projectName, unit_system: unitSystem, inputs, selected_solution_key: selectedKey })
+        const created = await createProject({ name: projectName, unit_system: unitSystem, inputs, selected_solution_key: selectedKey, vehicle_load: vehicleLoad })
         loadProject(created)
       } else {
         const updated = await updateProject(project.id, {
           name: projectName,
           unit_system: unitSystem,
           inputs,
-          selected_solution_key: selectedKey,
+          selected_solution_key: selectedKey, vehicle_load: vehicleLoad,
           version: project.version,
         })
         loadProject(updated)
@@ -228,7 +230,7 @@ function PalletTopBar({
         name: `${projectName} (copy)`,
         unit_system: unitSystem,
         inputs,
-        selected_solution_key: selectedKey,
+        selected_solution_key: selectedKey, vehicle_load: vehicleLoad,
       })
       loadProject(created)
       setConflict(null)
@@ -243,6 +245,8 @@ function PalletTopBar({
       unit_system: unitSystem,
       inputs,
       sel: selectedKey,
+      vehicle_load: vehicleLoad,
+      view: palletView,
     })
     await navigator.clipboard.writeText(window.location.origin + window.location.pathname + hash)
     showToast('Link copied')
@@ -254,7 +258,7 @@ function PalletTopBar({
         name: 'Copy of shared view',
         unit_system: unitSystem,
         inputs,
-        selected_solution_key: selectedKey,
+        selected_solution_key: selectedKey, vehicle_load: vehicleLoad,
       })
       exitShared()
       clearHash()
@@ -273,6 +277,7 @@ function PalletTopBar({
         unit_system: unitSystem,
         inputs,
         solution_key: selectedKey,
+        vehicle_load: vehicleLoad,
         snapshot_png_base64: captureCanvasPng() ?? undefined,
       })
       const url = URL.createObjectURL(blob)
@@ -299,16 +304,16 @@ function PalletTopBar({
         <button type="button" ref={openButtonRef} onClick={() => setDialogOpen(true)}>
           Open
         </button>
-        <button type="button" onClick={handleSave} disabled={readOnly}>
+        <button type="button" onClick={handleSave} disabled={readOnly || !isCurrent}>
           Save
         </button>
-        <button type="button" onClick={handleShare} disabled={!hasSelection}>
+        <button type="button" onClick={handleShare} disabled={!hasSelection || !isCurrent}>
           Share link
         </button>
-        <button type="button" onClick={handlePdf} disabled={!hasSelection}>
+        <button type="button" onClick={handlePdf} disabled={!hasSelection || !isCurrent}>
           PDF
         </button>
-        <button type="button" onClick={handlePng} disabled={!hasSelection}>
+        <button type="button" onClick={handlePng} disabled={!hasSelection || !isCurrent}>
           PNG
         </button>
         <UnitToggle />
@@ -331,7 +336,7 @@ function PalletTopBar({
           <button type="button" onClick={handleReloadConflict}>
             Reload
           </button>
-          <button type="button" onClick={handleSaveAsCopy}>
+          <button type="button" onClick={handleSaveAsCopy} disabled={!isCurrent}>
             Save as copy
           </button>
         </div>
@@ -339,7 +344,7 @@ function PalletTopBar({
       {shared && (
         <div role="status" className="top-bar-shared">
           <p>Shared view — Duplicate to edit</p>
-          <button type="button" onClick={handleDuplicate}>
+          <button type="button" onClick={handleDuplicate} disabled={vehicleLoad !== null && !isCurrent}>
             Duplicate
           </button>
         </div>

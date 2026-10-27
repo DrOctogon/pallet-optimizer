@@ -156,6 +156,36 @@ def test_case_spec_lines_metric_has_no_imperial_units(client):
     assert " lb" not in text
 
 
+# --- controller finding: per-unit weights readable, not "0.0 lb"/"0.0 kg" --
+
+
+def test_board_per_unit_weight_imperial_shows_ounces_not_zero_lb(client):
+    """Commit-level PDF bug: 'Board per unit: 5.51 in\u00b2; 0.0 lb' hides a
+    gram-scale weight behind one-decimal lb. Per-unit weights must render
+    in oz (2dp) for imperial so a few grams isn't rounded to zero."""
+    inputs = _case_design_request()
+    candidate = _design_one_candidate(client, inputs)
+    req = CaseDesignReportRequest(
+        inputs=inputs, candidate_key=candidate["candidate_key"], unit_system="imperial"
+    )
+    lines = case_spec_lines(req, candidate_fixture(candidate))
+    board_per_unit_line = next(line for line in lines if line.startswith("Board per unit:"))
+    assert "0.0 lb" not in board_per_unit_line
+    assert re.search(r"\d+\.\d{2} oz$", board_per_unit_line), board_per_unit_line
+
+
+def test_board_per_unit_weight_metric_shows_grams_not_zero_kg(client):
+    inputs = _case_design_request()
+    candidate = _design_one_candidate(client, inputs)
+    req = CaseDesignReportRequest(
+        inputs=inputs, candidate_key=candidate["candidate_key"], unit_system="metric"
+    )
+    lines = case_spec_lines(req, candidate_fixture(candidate))
+    board_per_unit_line = next(line for line in lines if line.startswith("Board per unit:"))
+    assert "0.0 kg" not in board_per_unit_line
+    assert re.search(r"\d+\.\d g$", board_per_unit_line), board_per_unit_line
+
+
 # --- page 2: pallet page is "the slice 1 pallet page" (task-P11-brief.md,
 # fix round 1) -------------------------------------------------------------
 

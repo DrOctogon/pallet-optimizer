@@ -7,6 +7,7 @@ rolls back on exception).
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -50,6 +51,21 @@ CREATE TABLE IF NOT EXISTS custom_cases (
     version INTEGER NOT NULL DEFAULT 1,
     created_at TEXT,
     updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS custom_vehicles (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    spec_json TEXT NOT NULL,
+    created_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS project_vehicle (
+    project_id TEXT PRIMARY KEY,
+    vehicle_json TEXT NOT NULL,
+    gap_mm REAL NOT NULL,
+    allow_rotation INTEGER NOT NULL,
+    rank_by_vehicle INTEGER NOT NULL
 );
 """
 
@@ -106,7 +122,49 @@ def delete_custom_pallet(conn: sqlite3.Connection, pallet_id: str) -> bool:
 # --- projects ----------------------------------------------------------------
 
 
-def insert_project(conn: sqlite3.Connection, row: dict) -> None:
+def upsert_project_vehicle(conn: sqlite3.Connection, project_id: str, vehicle_load_json: str | None) -> None:
+    """Write or delete the `project_vehicle` row for `project_id`. Must
+    run inside the *same* `with conn:` transaction as the project row's
+    own write (see `insert_project`/`update_project` below), so a failure
+    here rolls back the project write too, and a failure in the project
+    write never reaches here -- neither table is left with an orphan row
+    (task A3 brief). A `None` `vehicle_load_json` deletes the row.
+    """
+    if vehicle_load_json is None:
+        conn.execute("DELETE FROM project_vehicle WHERE project_id = ?", (project_id,))
+    else:
+        settings = json.loads(vehicle_load_json)
+        conn.execute(
+            "INSERT INTO project_vehicle "
+            "(project_id, vehicle_json, gap_mm, allow_rotation, rank_by_vehicle) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT(project_id) DO UPDATE SET vehicle_json = excluded.vehicle_json, "
+            "gap_mm = excluded.gap_mm, allow_rotation = excluded.allow_rotation, "
+            "rank_by_vehicle = excluded.rank_by_vehicle",
+            (
+                project_id,
+                json.dumps(settings["vehicle"]),
+                settings["gap_mm"],
+                int(settings["allow_rotation"]),
+                int(settings["rank_by_vehicle"]),
+            ),
+        )
+
+
+def get_project_vehicle(conn: sqlite3.Connection, project_id: str) -> str | None:
+    row = conn.execute("SELECT * FROM project_vehicle WHERE project_id = ?", (project_id,)).fetchone()
+    if row is None:
+        return None
+    return json.dumps(
+        {
+            "vehicle": json.loads(row["vehicle_json"]),
+            "gap_mm": row["gap_mm"],
+            "allow_rotation": bool(row["allow_rotation"]),
+            "rank_by_vehicle": bool(row["rank_by_vehicle"]),
+        }
+    )
+
+
+def insert_project(conn: sqlite3.Connection, row: dict, vehicle_load_json: str | None = None) -> None:
     with conn:
         conn.execute(
             "INSERT INTO projects "
@@ -115,6 +173,7 @@ def insert_project(conn: sqlite3.Connection, row: dict) -> None:
             ":version, :created_at, :updated_at)",
             row,
         )
+        upsert_project_vehicle(conn, row["id"], vehicle_load_json)
 
 
 def get_project(conn: sqlite3.Connection, project_id: str) -> sqlite3.Row | None:
@@ -127,7 +186,7 @@ def list_projects(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def update_project(conn: sqlite3.Connection, row: dict) -> int:
+def update_project(conn: sqlite3.Connection, row: dict, vehicle_load_json: str | None = None) -> int:
     """Atomic conditional write: `row` must include `id`, `expected_version`
     (the version the caller last saw), `updated_at`, and all other mutable
     columns. The version check and the increment happen in the single
@@ -137,7 +196,9 @@ def update_project(conn: sqlite3.Connection, row: dict) -> int:
     Returns the number of rows updated: 1 on success, 0 if `id` doesn't
     exist or `expected_version` no longer matches the stored version (the
     caller must re-read the row on the same connection to tell those two
-    cases apart and return 404 vs. 409).
+    cases apart and return 404 vs. 409). `project_vehicle` is only
+    written when the project row itself updates, in the same transaction
+    (task A3 brief); a stale/missing `id` leaves it untouched.
     """
     with conn:
         cur = conn.execute(
@@ -147,11 +208,14 @@ def update_project(conn: sqlite3.Connection, row: dict) -> int:
             "WHERE id = :id AND version = :expected_version",
             row,
         )
+        if cur.rowcount:
+            upsert_project_vehicle(conn, row["id"], vehicle_load_json)
     return cur.rowcount
 
 
 def delete_project(conn: sqlite3.Connection, project_id: str) -> bool:
     with conn:
+        conn.execute("DELETE FROM project_vehicle WHERE project_id = ?", (project_id,))
         cur = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
     return cur.rowcount > 0
 
@@ -198,4 +262,28 @@ def update_case(conn: sqlite3.Connection, row: dict) -> int:
 def delete_case(conn: sqlite3.Connection, case_id: str) -> bool:
     with conn:
         cur = conn.execute("DELETE FROM custom_cases WHERE id = ?", (case_id,))
+    return cur.rowcount > 0
+
+
+# --- custom vehicles (design spec §8, task A2) ------------------------------
+
+
+def insert_custom_vehicle(conn: sqlite3.Connection, row: dict) -> None:
+    with conn:
+        conn.execute(
+            "INSERT INTO custom_vehicles (id, name, spec_json, created_at) "
+            "VALUES (:id, :name, :spec_json, :created_at)",
+            row,
+        )
+
+
+def list_custom_vehicles(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT id, name, spec_json, created_at FROM custom_vehicles ORDER BY created_at ASC"
+    ).fetchall()
+
+
+def delete_custom_vehicle(conn: sqlite3.Connection, vehicle_id: str) -> bool:
+    with conn:
+        cur = conn.execute("DELETE FROM custom_vehicles WHERE id = ?", (vehicle_id,))
     return cur.rowcount > 0

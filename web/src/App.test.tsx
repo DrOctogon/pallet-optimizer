@@ -3,8 +3,9 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import App from './App.tsx'
 import { useAppStore } from './state/store.ts'
 import { useCaseStore } from './state/caseStore.ts'
-import { makeCaseDesignResult, makeResult, makeSolution } from './test/factories.ts'
-import { makeCandidate } from './test/caseFactories.ts'
+import { makeResult, makeSolution } from './test/factories.ts'
+import { makeCaseDesignResultV3 } from './test/factories.ts'
+import { makeCandidateV3 } from './test/caseFactories.ts'
 import type { SolveResult } from './lib/schema.ts'
 import * as api from './lib/api.ts'
 import * as caseApi from './lib/caseApi.ts'
@@ -31,7 +32,7 @@ beforeEach(() => {
   vi.mocked(api.solveRequest).mockReset()
   vi.mocked(caseApi.getBoards).mockReset().mockRejectedValue(new Error('offline'))
   vi.mocked(caseApi.getCasePresets).mockReset().mockRejectedValue(new Error('offline'))
-  vi.mocked(caseApi.designCases).mockReset().mockResolvedValue(makeCaseDesignResult())
+  vi.mocked(caseApi.designCases).mockReset().mockResolvedValue(makeCaseDesignResultV3())
   vi.mocked(casesApi.listCases).mockReset().mockResolvedValue([])
   vi.useFakeTimers()
 })
@@ -130,6 +131,35 @@ describe('App — results live region (Important #4)', () => {
       await Promise.resolve()
     })
     await vi.waitFor(() => expect(screen.getByTestId('solve-live-region')).toHaveTextContent('2 arrangements found'))
+  })
+})
+
+/**
+ * Single Pallet view toggle (Important bug, fix round 1): `PalletAppBody` and `Viewer3D`
+ * used to each render their own `role="group" aria-label="Pallet view"` toggle bound to
+ * the same `palletView` store field — a duplicate landmark/controls pair for assistive
+ * tech. Exactly one must exist, in both pallet and vehicle views, and it must still let
+ * the user switch back from On vehicle to On pallet.
+ */
+describe('App — single Pallet view toggle (bug 1)', () => {
+  it('renders exactly one Pallet view toggle in pallet view and in vehicle view, and toggles both ways', async () => {
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+
+    expect(screen.getAllByRole('group', { name: 'Pallet view' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'On pallet' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'On vehicle' }))
+    expect(screen.getAllByRole('group', { name: 'Pallet view' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'On vehicle' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('vehicle-empty')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'On pallet' }))
+    expect(screen.getAllByRole('group', { name: 'Pallet view' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'On pallet' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByTestId('vehicle-empty')).not.toBeInTheDocument()
   })
 })
 
@@ -312,7 +342,7 @@ describe('App — CaseNotices buttons wire into CaseInputPanel\'s real disclosur
  */
 describe('App — CaseViewer3D receives the selected candidate from the design result', () => {
   it('shows the 3D empty state before any result, then the toolbar once a candidate is selected', async () => {
-    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult({ candidates: [makeCandidate()] }))
+    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResultV3({ candidates: [makeCandidateV3()] }))
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
 
@@ -337,7 +367,7 @@ describe('App — CaseViewer3D receives the selected candidate from the design r
  */
 describe('App — Case mode Share/PDF are disabled while the design result is not current (Fix round 1, Critical #1)', () => {
   it('disables Share link and PDF during the debounce window after an input change, then re-enables once current again', async () => {
-    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResult({ candidates: [makeCandidate()] }))
+    vi.mocked(caseApi.designCases).mockResolvedValue(makeCaseDesignResultV3({ candidates: [makeCandidateV3()] }))
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Case design' }))
 
@@ -367,5 +397,48 @@ describe('App — Case mode Share/PDF are disabled while the design result is no
     })
     await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Share link' })).not.toBeDisabled())
     expect(screen.getByRole('button', { name: 'PDF' })).not.toBeDisabled()
+  })
+})
+
+/**
+ * No retry on client 4xx errors (Important bug, fix round 1): the shared `QueryClient`
+ * (`App.tsx`) used to rely on react-query's default `retry` (3 attempts with backoff),
+ * which also retries a permanent validation error — e.g. a 422 — turning an instantly
+ * rejected request into a ~7s delay plus 3 extra failed network calls before the error
+ * ever surfaces. `retry` must give up immediately for any `ApiError` with a 4xx status,
+ * while still retrying network errors and 5xx up to the existing default of 3 attempts.
+ */
+describe('App — shared QueryClient does not retry client 4xx errors (bug 2)', () => {
+  it('surfaces a 422 after exactly one request, with no retry backoff delay', async () => {
+    vi.mocked(api.solveRequest).mockRejectedValue(new api.ApiError(422, { detail: [] }, 'over the limit of 30,000'))
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50)
+    })
+    // No real delay needed: a 4xx must not wait out any retry backoff before erroring.
+    expect(api.solveRequest).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't calculate: over the limit of 30,000")
+
+    // Advancing well past the default backoff window (~1s + 2s + 4s) must not add calls.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000)
+    })
+    expect(api.solveRequest).toHaveBeenCalledTimes(1)
+  })
+
+  it('still retries a transient 503 up to the default 3 times', async () => {
+    vi.mocked(api.solveRequest).mockRejectedValue(new api.ApiError(503, null, 'server unavailable'))
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000)
+    })
+    expect(api.solveRequest).toHaveBeenCalledTimes(4)
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't calculate: server unavailable")
   })
 })

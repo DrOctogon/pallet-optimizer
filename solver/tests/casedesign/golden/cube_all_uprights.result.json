@@ -1,0 +1,889 @@
+{
+  "schema_version": 2,
+  "solver_version": "0.1.0",
+  "candidates": [
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|308000x108000x216000|6|HWL",
+      "rank": 1,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 3,
+        "ny": 1,
+        "nz": 2,
+        "product_axes": [
+          "W",
+          "L",
+          "H"
+        ]
+      },
+      "units_per_case": 6,
+      "inside_mm": {
+        "length": 300.0,
+        "width": 100.0,
+        "height": 200.0
+      },
+      "outside_mm": {
+        "length": 308.0,
+        "width": 108.0,
+        "height": 216.0
+      },
+      "blank_mm": {
+        "length": 851.0,
+        "height": 305.0
+      },
+      "board_area_m2": 0.259555,
+      "board_weight_kg": 0.125002,
+      "gross_weight_kg": 3.125002,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 308.0,
+        "width_mm": 108.0,
+        "height_mm": 216.0,
+        "weight_kg": 3.125002,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "H|column|column",
+        "family": "column",
+        "cases_per_layer": 33,
+        "layers": 6,
+        "cases_per_pallet": 198,
+        "upright": "H",
+        "proven_optimal": true,
+        "cube_efficiency": 0.837331,
+        "load_height_mm": 1448.4,
+        "gross_weight_kg": 640.550396,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1188,
+      "upper_bound_units": 1332,
+      "board_area_per_unit_m2": 0.043259,
+      "board_weight_per_unit_g": 20.833667,
+      "best_tradeoff": true,
+      "warnings": []
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|208000x108000x316000|6|HWL",
+      "rank": 2,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 2,
+        "ny": 1,
+        "nz": 3,
+        "product_axes": [
+          "W",
+          "L",
+          "H"
+        ]
+      },
+      "units_per_case": 6,
+      "inside_mm": {
+        "length": 200.0,
+        "width": 100.0,
+        "height": 300.0
+      },
+      "outside_mm": {
+        "length": 208.0,
+        "width": 108.0,
+        "height": 316.0
+      },
+      "blank_mm": {
+        "length": 651.0,
+        "height": 405.0
+      },
+      "board_area_m2": 0.263655,
+      "board_weight_kg": 0.126976,
+      "gross_weight_kg": 3.126976,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 208.0,
+        "width_mm": 108.0,
+        "height_mm": 316.0,
+        "weight_kg": 3.126976,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "L|column|column",
+        "family": "column",
+        "cases_per_layer": 33,
+        "layers": 6,
+        "cases_per_pallet": 198,
+        "upright": "L",
+        "proven_optimal": true,
+        "cube_efficiency": 0.827262,
+        "load_height_mm": 1400.4,
+        "gross_weight_kg": 640.941248,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1188,
+      "upper_bound_units": 1320,
+      "board_area_per_unit_m2": 0.043942,
+      "board_weight_per_unit_g": 21.162667,
+      "best_tradeoff": false,
+      "warnings": []
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|608000x108000x116000|6|HWL",
+      "rank": 3,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 6,
+        "ny": 1,
+        "nz": 1,
+        "product_axes": [
+          "W",
+          "L",
+          "H"
+        ]
+      },
+      "units_per_case": 6,
+      "inside_mm": {
+        "length": 600.0,
+        "width": 100.0,
+        "height": 100.0
+      },
+      "outside_mm": {
+        "length": 608.0,
+        "width": 108.0,
+        "height": 116.0
+      },
+      "blank_mm": {
+        "length": 1451.0,
+        "height": 205.0
+      },
+      "board_area_m2": 0.297455,
+      "board_weight_kg": 0.143254,
+      "gross_weight_kg": 3.143254,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 608.0,
+        "width_mm": 108.0,
+        "height_mm": 116.0,
+        "weight_kg": 3.143254,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "H|column|column",
+        "family": "column",
+        "cases_per_layer": 18,
+        "layers": 11,
+        "cases_per_pallet": 198,
+        "upright": "H",
+        "proven_optimal": true,
+        "cube_efficiency": 0.887676,
+        "load_height_mm": 1428.4,
+        "gross_weight_kg": 644.164292,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1188,
+      "upper_bound_units": 1224,
+      "board_area_per_unit_m2": 0.049576,
+      "board_weight_per_unit_g": 23.875667,
+      "best_tradeoff": false,
+      "warnings": []
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|108000x108000x616000|6|HWL",
+      "rank": 4,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 1,
+        "ny": 1,
+        "nz": 6,
+        "product_axes": [
+          "L",
+          "W",
+          "H"
+        ]
+      },
+      "units_per_case": 6,
+      "inside_mm": {
+        "length": 100.0,
+        "width": 100.0,
+        "height": 600.0
+      },
+      "outside_mm": {
+        "length": 108.0,
+        "width": 108.0,
+        "height": 616.0
+      },
+      "blank_mm": {
+        "length": 451.0,
+        "height": 705.0
+      },
+      "board_area_m2": 0.317955,
+      "board_weight_kg": 0.153127,
+      "gross_weight_kg": 3.153127,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 108.0,
+        "width_mm": 108.0,
+        "height_mm": 616.0,
+        "weight_kg": 3.153127,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "H|column|column",
+        "family": "column",
+        "cases_per_layer": 99,
+        "layers": 2,
+        "cases_per_pallet": 198,
+        "upright": "H",
+        "proven_optimal": true,
+        "cube_efficiency": 0.837331,
+        "load_height_mm": 1384.4,
+        "gross_weight_kg": 646.119146,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1188,
+      "upper_bound_units": 1296,
+      "board_area_per_unit_m2": 0.052992,
+      "board_weight_per_unit_g": 25.521167,
+      "best_tradeoff": false,
+      "warnings": []
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|308000x208000x116000|6|HWL",
+      "rank": 5,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 3,
+        "ny": 2,
+        "nz": 1,
+        "product_axes": [
+          "W",
+          "L",
+          "H"
+        ]
+      },
+      "units_per_case": 6,
+      "inside_mm": {
+        "length": 300.0,
+        "width": 200.0,
+        "height": 100.0
+      },
+      "outside_mm": {
+        "length": 308.0,
+        "width": 208.0,
+        "height": 116.0
+      },
+      "blank_mm": {
+        "length": 1051.0,
+        "height": 305.0
+      },
+      "board_area_m2": 0.320555,
+      "board_weight_kg": 0.154379,
+      "gross_weight_kg": 3.154379,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 308.0,
+        "width_mm": 208.0,
+        "height_mm": 116.0,
+        "weight_kg": 3.154379,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "W|optimized|column",
+        "family": "optimized",
+        "cases_per_layer": 33,
+        "layers": 6,
+        "cases_per_pallet": 198,
+        "upright": "W",
+        "proven_optimal": true,
+        "cube_efficiency": 0.866046,
+        "load_height_mm": 1400.4,
+        "gross_weight_kg": 646.367042,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1188,
+      "upper_bound_units": 1254,
+      "board_area_per_unit_m2": 0.053426,
+      "board_weight_per_unit_g": 25.729833,
+      "best_tradeoff": false,
+      "warnings": []
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|408000x108000x216000|8|HWL",
+      "rank": 6,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 4,
+        "ny": 1,
+        "nz": 2,
+        "product_axes": [
+          "W",
+          "L",
+          "H"
+        ]
+      },
+      "units_per_case": 8,
+      "inside_mm": {
+        "length": 400.0,
+        "width": 100.0,
+        "height": 200.0
+      },
+      "outside_mm": {
+        "length": 408.0,
+        "width": 108.0,
+        "height": 216.0
+      },
+      "blank_mm": {
+        "length": 1051.0,
+        "height": 305.0
+      },
+      "board_area_m2": 0.320555,
+      "board_weight_kg": 0.154379,
+      "gross_weight_kg": 4.154379,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 408.0,
+        "width_mm": 108.0,
+        "height_mm": 216.0,
+        "weight_kg": 4.154379,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "L|two_block|column",
+        "family": "two_block",
+        "cases_per_layer": 49,
+        "layers": 3,
+        "cases_per_pallet": 147,
+        "upright": "L",
+        "proven_optimal": true,
+        "cube_efficiency": 0.823491,
+        "load_height_mm": 1376.4,
+        "gross_weight_kg": 632.493713,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1176,
+      "upper_bound_units": 1344,
+      "board_area_per_unit_m2": 0.040069,
+      "board_weight_per_unit_g": 19.297375,
+      "best_tradeoff": true,
+      "warnings": []
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|208000x108000x416000|8|HWL",
+      "rank": 7,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 2,
+        "ny": 1,
+        "nz": 4,
+        "product_axes": [
+          "W",
+          "L",
+          "H"
+        ]
+      },
+      "units_per_case": 8,
+      "inside_mm": {
+        "length": 200.0,
+        "width": 100.0,
+        "height": 400.0
+      },
+      "outside_mm": {
+        "length": 208.0,
+        "width": 108.0,
+        "height": 416.0
+      },
+      "blank_mm": {
+        "length": 651.0,
+        "height": 505.0
+      },
+      "board_area_m2": 0.328755,
+      "board_weight_kg": 0.158328,
+      "gross_weight_kg": 4.158328,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 208.0,
+        "width_mm": 108.0,
+        "height_mm": 416.0,
+        "weight_kg": 4.158328,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "H|two_block|column",
+        "family": "two_block",
+        "cases_per_layer": 49,
+        "layers": 3,
+        "cases_per_pallet": 147,
+        "upright": "H",
+        "proven_optimal": true,
+        "cube_efficiency": 0.80854,
+        "load_height_mm": 1400.4,
+        "gross_weight_kg": 633.074216,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1176,
+      "upper_bound_units": 1344,
+      "board_area_per_unit_m2": 0.041094,
+      "board_weight_per_unit_g": 19.791,
+      "best_tradeoff": false,
+      "warnings": []
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|408000x208000x116000|8|HWL",
+      "rank": 8,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 4,
+        "ny": 2,
+        "nz": 1,
+        "product_axes": [
+          "W",
+          "L",
+          "H"
+        ]
+      },
+      "units_per_case": 8,
+      "inside_mm": {
+        "length": 400.0,
+        "width": 200.0,
+        "height": 100.0
+      },
+      "outside_mm": {
+        "length": 408.0,
+        "width": 208.0,
+        "height": 116.0
+      },
+      "blank_mm": {
+        "length": 1251.0,
+        "height": 305.0
+      },
+      "board_area_m2": 0.381555,
+      "board_weight_kg": 0.183757,
+      "gross_weight_kg": 4.183757,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 408.0,
+        "width_mm": 208.0,
+        "height_mm": 116.0,
+        "weight_kg": 4.183757,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "L|pinwheel|column",
+        "family": "pinwheel",
+        "cases_per_layer": 49,
+        "layers": 3,
+        "cases_per_pallet": 147,
+        "upright": "L",
+        "proven_optimal": true,
+        "cube_efficiency": 0.851731,
+        "load_height_mm": 1376.4,
+        "gross_weight_kg": 636.812279,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1176,
+      "upper_bound_units": 1248,
+      "board_area_per_unit_m2": 0.047694,
+      "board_weight_per_unit_g": 22.969625,
+      "best_tradeoff": false,
+      "warnings": []
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|108000x108000x816000|8|HWL",
+      "rank": 9,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 1,
+        "ny": 1,
+        "nz": 8,
+        "product_axes": [
+          "L",
+          "W",
+          "H"
+        ]
+      },
+      "units_per_case": 8,
+      "inside_mm": {
+        "length": 100.0,
+        "width": 100.0,
+        "height": 800.0
+      },
+      "outside_mm": {
+        "length": 108.0,
+        "width": 108.0,
+        "height": 816.0
+      },
+      "blank_mm": {
+        "length": 451.0,
+        "height": 905.0
+      },
+      "board_area_m2": 0.408155,
+      "board_weight_kg": 0.196567,
+      "gross_weight_kg": 4.196567,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 108.0,
+        "width_mm": 108.0,
+        "height_mm": 816.0,
+        "weight_kg": 4.196567,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "W|two_block|column",
+        "family": "two_block",
+        "cases_per_layer": 12,
+        "layers": 12,
+        "cases_per_pallet": 144,
+        "upright": "W",
+        "proven_optimal": true,
+        "cube_efficiency": 0.806685,
+        "load_height_mm": 1448.4,
+        "gross_weight_kg": 626.105648,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1152,
+      "upper_bound_units": 1344,
+      "board_area_per_unit_m2": 0.051019,
+      "board_weight_per_unit_g": 24.570875,
+      "best_tradeoff": false,
+      "warnings": []
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|108000x108000x716000|7|HWL",
+      "rank": 10,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 1,
+        "ny": 1,
+        "nz": 7,
+        "product_axes": [
+          "L",
+          "W",
+          "H"
+        ]
+      },
+      "units_per_case": 7,
+      "inside_mm": {
+        "length": 100.0,
+        "width": 100.0,
+        "height": 700.0
+      },
+      "outside_mm": {
+        "length": 108.0,
+        "width": 108.0,
+        "height": 716.0
+      },
+      "blank_mm": {
+        "length": 451.0,
+        "height": 805.0
+      },
+      "board_area_m2": 0.363055,
+      "board_weight_kg": 0.174847,
+      "gross_weight_kg": 3.674847,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 108.0,
+        "width_mm": 108.0,
+        "height_mm": 716.0,
+        "weight_kg": 3.674847,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "W|two_block|column",
+        "family": "two_block",
+        "cases_per_layer": 13,
+        "layers": 12,
+        "cases_per_pallet": 156,
+        "upright": "W",
+        "proven_optimal": true,
+        "cube_efficiency": 0.766812,
+        "load_height_mm": 1448.4,
+        "gross_weight_kg": 595.076132,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1092,
+      "upper_bound_units": 1344,
+      "board_area_per_unit_m2": 0.051865,
+      "board_weight_per_unit_g": 24.978143,
+      "best_tradeoff": false,
+      "warnings": []
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|808000x108000x116000|8|HWL",
+      "rank": 11,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 8,
+        "ny": 1,
+        "nz": 1,
+        "product_axes": [
+          "W",
+          "L",
+          "H"
+        ]
+      },
+      "units_per_case": 8,
+      "inside_mm": {
+        "length": 800.0,
+        "width": 100.0,
+        "height": 100.0
+      },
+      "outside_mm": {
+        "length": 808.0,
+        "width": 108.0,
+        "height": 116.0
+      },
+      "blank_mm": {
+        "length": 1851.0,
+        "height": 205.0
+      },
+      "board_area_m2": 0.379455,
+      "board_weight_kg": 0.182746,
+      "gross_weight_kg": 4.182746,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 808.0,
+        "width_mm": 108.0,
+        "height_mm": 116.0,
+        "weight_kg": 4.182746,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "H|two_block|column",
+        "family": "two_block",
+        "cases_per_layer": 12,
+        "layers": 11,
+        "cases_per_pallet": 132,
+        "upright": "H",
+        "proven_optimal": false,
+        "cube_efficiency": 0.78645,
+        "load_height_mm": 1428.4,
+        "gross_weight_kg": 573.922472,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1056,
+      "upper_bound_units": 1248,
+      "board_area_per_unit_m2": 0.047432,
+      "board_weight_per_unit_g": 22.84325,
+      "best_tradeoff": false,
+      "warnings": [
+        "PALLET_NOT_PROVEN"
+      ]
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|708000x108000x116000|7|HWL",
+      "rank": 12,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 7,
+        "ny": 1,
+        "nz": 1,
+        "product_axes": [
+          "W",
+          "L",
+          "H"
+        ]
+      },
+      "units_per_case": 7,
+      "inside_mm": {
+        "length": 700.0,
+        "width": 100.0,
+        "height": 100.0
+      },
+      "outside_mm": {
+        "length": 708.0,
+        "width": 108.0,
+        "height": 116.0
+      },
+      "blank_mm": {
+        "length": 1651.0,
+        "height": 205.0
+      },
+      "board_area_m2": 0.338455,
+      "board_weight_kg": 0.163,
+      "gross_weight_kg": 3.663,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 708.0,
+        "width_mm": 108.0,
+        "height_mm": 116.0,
+        "weight_kg": 3.663,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "W|two_block|column",
+        "family": "two_block",
+        "cases_per_layer": 12,
+        "layers": 12,
+        "cases_per_pallet": 144,
+        "upright": "W",
+        "proven_optimal": false,
+        "cube_efficiency": 0.751764,
+        "load_height_mm": 1448.4,
+        "gross_weight_kg": 549.272,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 1008,
+      "upper_bound_units": 1260,
+      "board_area_per_unit_m2": 0.048351,
+      "board_weight_per_unit_g": 23.285714,
+      "best_tradeoff": false,
+      "warnings": [
+        "PALLET_NOT_PROVEN"
+      ]
+    },
+    {
+      "candidate_key": "rsc|c|4000|2,2,4|0|208000x208000x216000|8|HWL",
+      "rank": 13,
+      "source": "search",
+      "library_case_id": null,
+      "arrangement": {
+        "nx": 2,
+        "ny": 2,
+        "nz": 2,
+        "product_axes": [
+          "L",
+          "W",
+          "H"
+        ]
+      },
+      "units_per_case": 8,
+      "inside_mm": {
+        "length": 200.0,
+        "width": 200.0,
+        "height": 200.0
+      },
+      "outside_mm": {
+        "length": 208.0,
+        "width": 208.0,
+        "height": 216.0
+      },
+      "blank_mm": {
+        "length": 851.0,
+        "height": 405.0
+      },
+      "board_area_m2": 0.344655,
+      "board_weight_kg": 0.165986,
+      "gross_weight_kg": 4.165986,
+      "case_fill": 1.0,
+      "pallet_case": {
+        "id": null,
+        "length_mm": 208.0,
+        "width_mm": 208.0,
+        "height_mm": 216.0,
+        "weight_kg": 4.165986,
+        "allowed_upright": [
+          "H",
+          "W",
+          "L"
+        ]
+      },
+      "pallet": {
+        "solution_key": "W|column|column",
+        "family": "column",
+        "cases_per_layer": 20,
+        "layers": 6,
+        "cases_per_pallet": 120,
+        "upright": "W",
+        "proven_optimal": true,
+        "cube_efficiency": 0.660033,
+        "load_height_mm": 1400.4,
+        "gross_weight_kg": 521.71832,
+        "limiting_factor": "height"
+      },
+      "units_per_pallet": 960,
+      "upper_bound_units": 1344,
+      "board_area_per_unit_m2": 0.043082,
+      "board_weight_per_unit_g": 20.74825,
+      "best_tradeoff": false,
+      "warnings": []
+    }
+  ],
+  "excluded": [],
+  "meta": {
+    "search_complete": true,
+    "raw_candidates": 22,
+    "distinct_candidates": 13,
+    "duplicates": 9,
+    "solved": 13,
+    "excluded_total": 0,
+    "not_solved": 0,
+    "best_unsolved_bound": null,
+    "pool_degraded": false,
+    "filtered": {},
+    "reason": null,
+    "timings_ms": {
+      "enumerate": 0.0,
+      "bound": 0.0,
+      "solve": 0.0,
+      "exact": 0.0,
+      "total": 0.0
+    }
+  }
+}

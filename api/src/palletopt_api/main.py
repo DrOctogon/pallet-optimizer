@@ -20,6 +20,7 @@ from .routes_cases import router as cases_router
 from .routes_pallets import router as pallets_router
 from .routes_projects import router as projects_router
 from .routes_solve import router as solve_router
+from .routes_vehicles import router as vehicles_router
 
 logger = logging.getLogger("palletopt_api")
 
@@ -97,6 +98,7 @@ def create_app(db_path: str | os.PathLike | None = None) -> FastAPI:
     app.include_router(solve_router)
     app.include_router(cases_router)
     app.include_router(casedesign_router)
+    app.include_router(vehicles_router)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:

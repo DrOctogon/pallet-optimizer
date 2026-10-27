@@ -1,14 +1,20 @@
 import { useAppStore } from '../../state/store.ts'
 import { useCaseStore } from '../../state/caseStore.ts'
-import { formatPercent, formatWeight } from '../../lib/units.ts'
-import type { CaseDesignResult, Candidate } from '../../lib/caseSchema.ts'
+import { formatPercent, formatWeight, gToOz } from '../../lib/units.ts'
+import type { UnitSystem } from '../../lib/schema.ts'
+import type { CaseDesignResultV3, CandidateV3 } from '../../lib/caseSchemaV3.ts'
 
-/** The slice of `CaseDesignResult` this card strip reads (mirrors `CandidateTable`'s). */
-export type CaseResultForCompare = Pick<CaseDesignResult, 'schema_version' | 'solver_version' | 'candidates' | 'meta'>
+/** The slice of `CaseDesignResultV3` this card strip reads (mirrors `CandidateTable`'s). */
+export type CaseResultForCompare = Pick<CaseDesignResultV3, 'schema_version' | 'solver_version' | 'candidates' | 'meta'>
+
+function formatBoardWeightPerUnit(g: number, u: UnitSystem): string {
+  return u === 'imperial' ? `${gToOz(g).toFixed(2)} oz` : `${g.toFixed(1)} g`
+}
 
 /**
- * Candidate comparison strip (W5, §8): up to 3 candidates picked via the table's compare
- * checkboxes, shown as cards with the key metrics and a click-to-view link that selects the
+ * Candidate comparison strip (W5, §9): up to 3 candidates picked via the table's compare
+ * checkboxes, shown as cards with the key metrics (plus the inner fields when the candidate
+ * has an inner — "Compare: gains the inner fields") and a click-to-view link that selects the
  * candidate. Mirrors slice 1's `CompareStrip`. Renders nothing when none are being compared.
  */
 export function CandidateCompare({ result }: { result: CaseResultForCompare }) {
@@ -17,7 +23,7 @@ export function CandidateCompare({ result }: { result: CaseResultForCompare }) {
   const select = useCaseStore((s) => s.select)
 
   const byKey = new Map(result.candidates.map((c) => [c.candidate_key, c]))
-  const items = compareKeys.map((k) => byKey.get(k)).filter((c): c is Candidate => c !== undefined)
+  const items = compareKeys.map((k) => byKey.get(k)).filter((c): c is CandidateV3 => c !== undefined)
 
   if (items.length === 0) return null
 
@@ -33,6 +39,14 @@ export function CandidateCompare({ result }: { result: CaseResultForCompare }) {
             <dd>{c.rank}</dd>
             <dt>Units/case</dt>
             <dd>{c.units_per_case}</dd>
+            {c.inner && (
+              <>
+                <dt>Units/inner</dt>
+                <dd>{c.inner.arrangement.units}</dd>
+                <dt>Paperboard/unit</dt>
+                <dd>{formatBoardWeightPerUnit(c.paperboard_weight_per_unit_g, unitSystem)}</dd>
+              </>
+            )}
             <dt>Units/pallet</dt>
             <dd>{c.units_per_pallet.toLocaleString('en-US')}</dd>
             <dt>Case fill</dt>

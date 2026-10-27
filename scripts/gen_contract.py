@@ -1,4 +1,4 @@
-"""Generate the v1 and v2 solve contract example files (docs/contract/).
+"""Generate the v1, v2 and v3 solve contract example files (docs/contract/).
 
 v1: builds the Wire Format `Inputs` example (design spec Wire Format
 section, global-constraints.md: GMA 48x40 preset pallet, the criterion-1
@@ -18,9 +18,30 @@ concern, not the contract's), and writes the request, the result (with
 `meta.timings_ms` zeroed) and the catalog (`BOARDS` + `CASE_PRESETS`) as
 pretty JSON.
 
+v3 (task A1): builds the Wire Format v3 `CaseDesignInputsV3` example
+(design spec §1 criterion 1's product, 100x50x200mm, H-only, with a
+Designed inner `units_per_inner=[6]` and case Search `counts=[4]` — the
+same request as `solver/tests/innerdesign/test_oracles.py::_base_designed`),
+runs it through `design_cases_v3` directly, and writes the request and
+result (`meta.timings_ms` zeroed).
+
+Vehicle v1 (task A1): builds the `VehicleLoadInputs` example (design spec
+§6.1-6.2: the GMA starter load — spec §9's pallet-tool starter case, 50
+per GMA pallet, 1219.2x1016.0x1524.0mm, 520.72 kg gross, the same load as
+`api/tests/test_vehicle_api.py::_starter_load_body` — plus a second
+Euro-pallet load, `EUR1` footprint 1200x800mm, the same footprint constant
+as `solver/tests/vehicle/test_load.py`), both carried in one `iso-40`
+40' container request so the example's `loads`/`layouts` plurality is
+exercised, runs it through `load_vehicle` directly, and writes the
+request and result (`meta.timings_ms` zeroed).
+
+`catalog.v3.json` (task A1): `PAPERBOARDS` + inner-style label/description
+(mirrors `GET /api/paperboards`, task A2) + `VEHICLE_PRESETS`, as
+`{"paperboards", "styles", "vehicles"}`.
+
 Run with `env -u PYTHONPATH uv run python scripts/gen_contract.py`.
-Idempotent: running it twice yields byte-identical output files (both v1
-and v2).
+Idempotent: running it twice yields byte-identical output files (v1, v2
+and v3, plus the vehicle v1 files).
 """
 
 import json
@@ -31,6 +52,13 @@ from palletopt_solver import Inputs, solve
 from palletopt_solver.casedesign import design_cases
 from palletopt_solver.casedesign.catalog import BOARDS, CASE_PRESETS
 from palletopt_solver.casedesign.models import CaseDesignInputs
+from palletopt_solver.innerdesign import (
+    INNER_STYLE_DESCRIPTIONS,
+    PAPERBOARDS,
+    CaseDesignInputsV3,
+    design_cases_v3,
+)
+from palletopt_solver.vehicle import VEHICLE_PRESETS, VehicleLoadInputs, load_vehicle
 
 REQUEST: dict[str, Any] = {
     "schema_version": 1,
@@ -104,12 +132,105 @@ REQUEST_V2: dict[str, Any] = {
     },
 }
 
+# v3 (task A1): spec §1 criterion 1's product with a Designed inner [6]
+# and case Search [4] (same request as
+# solver/tests/innerdesign/test_oracles.py::_base_designed).
+REQUEST_V3: dict[str, Any] = {
+    "schema_version": 3,
+    "mode": "case_design",
+    "product": {
+        "name": "",
+        "length_mm": 100.0,
+        "width_mm": 50.0,
+        "height_mm": 200.0,
+        "weight_kg": 0.5,
+        "allowed_upright": ["H"],
+    },
+    "clearance": {"length_mm": 0.0, "width_mm": 0.0, "height_mm": 0.0},
+    "case": {
+        "style": "rsc",
+        "board": {"key": "c", "name": "C flute single wall", "caliper_mm": 4.0, "grammage_gsm": 481.6},
+        "allowances": None,
+        "blank": {"joint_mm": 35.0, "flap_gap_mm": 3.0},
+        "dividers": {"enabled": False, "thickness_mm": 2.0, "grammage_gsm": 400.0},
+        "rounding_mm": 1.0,
+        "allowed_upright": ["H"],
+    },
+    "sizing": {"kind": "search", "counts": [4]},
+    "limits": {
+        "max_inside_mm": {"length": None, "width": None, "height": None},
+        "max_case_gross_kg": None,
+        "warn_case_gross_kg": 23.0,
+        "max_aspect_ratio": None,
+    },
+    "library_cases": [],
+    "pallet": {
+        "name": "GMA 48\u00d740 in",
+        "length_mm": 1219.2,
+        "width_mm": 1016.0,
+        "height_mm": 152.4,
+        "weight_kg": 21.8,
+    },
+    "constraints": {
+        "max_load_height_mm": 1524.0,
+        "max_gross_weight_kg": 997.9032,
+        "max_overhang_mm": {"length": 0.0, "width": 0.0},
+        "max_underhang_mm": {"length": None, "width": None},
+        "max_layers": None,
+    },
+    "inner": {
+        "style": "rte",
+        "board": {
+            "key": "sbs-18",
+            "name": "SBS 18 pt",
+            "caliper_mm": 0.457,
+            "grammage_gsm": 396.0,
+            "derived": False,
+        },
+        "blank": {"glue_mm": 15.0, "tuck_mm": 15.0},
+        "clearance_mm": {"length": 1.0, "width": 1.0, "height": 1.0},
+        "allowed_upright": ["H"],
+        "sizing": {"kind": "designed", "units_per_inner": [6]},
+    },
+}
+
+# Vehicle v1 (task A1): the GMA starter load (spec §9's pallet-tool
+# starter case, same numbers as api/tests/test_vehicle_api.py's
+# `_starter_load_body`) plus a second Euro-pallet load (EUR1 footprint,
+# same constant as solver/tests/vehicle/test_load.py), both carried in
+# one iso-40 40' container request so the result's `loads`/`layouts`
+# plurality is exercised. `vehicle` is filled in from `VEHICLE_PRESETS`
+# in `main()` so it can never drift from the source table.
+VEHICLE_LOADS: list[dict[str, Any]] = [
+    {
+        "key": "gma",
+        "length_mm": 1219.2,
+        "width_mm": 1016.0,
+        "height_mm": 1524.0,
+        "gross_weight_kg": 520.72,
+        "units": 50,
+    },
+    {
+        "key": "eur1",
+        "length_mm": 1200.0,
+        "width_mm": 800.0,
+        "height_mm": 1000.0,
+        "gross_weight_kg": 300.0,
+        "units": 24,
+    },
+]
+
 CONTRACT_DIR = Path(__file__).resolve().parent.parent / "docs" / "contract"
 REQUEST_PATH = CONTRACT_DIR / "solve-request.v1.example.json"
 RESULT_PATH = CONTRACT_DIR / "solve-result.v1.example.json"
 REQUEST_V2_PATH = CONTRACT_DIR / "case-design-request.v2.example.json"
 RESULT_V2_PATH = CONTRACT_DIR / "case-design-result.v2.example.json"
 CATALOG_V2_PATH = CONTRACT_DIR / "catalog.v2.json"
+REQUEST_V3_PATH = CONTRACT_DIR / "case-design-request.v3.example.json"
+RESULT_V3_PATH = CONTRACT_DIR / "case-design-result.v3.example.json"
+CATALOG_V3_PATH = CONTRACT_DIR / "catalog.v3.json"
+VEHICLE_REQUEST_PATH = CONTRACT_DIR / "vehicle-load-request.v1.example.json"
+VEHICLE_RESULT_PATH = CONTRACT_DIR / "vehicle-load-result.v1.example.json"
 
 
 def _write_json(path: Path, obj: dict[str, Any]) -> None:
@@ -118,6 +239,19 @@ def _write_json(path: Path, obj: dict[str, Any]) -> None:
 
 def _zeroed_timings(timings_ms: dict[str, float]) -> dict[str, float]:
     return {key: 0.0 for key in timings_ms}
+
+
+def _paperboard_styles() -> list[dict[str, str]]:
+    """Mirrors `GET /api/paperboards`' `styles` shape exactly (task A2,
+    `routes_casedesign.paperboards_endpoint`): one `{key, label,
+    description}` per `INNER_STYLE_DESCRIPTIONS` entry, `"<label>:
+    <description>."` split on the first `": "`.
+    """
+    styles = []
+    for key, text in INNER_STYLE_DESCRIPTIONS.items():
+        label, _, description = text.partition(": ")
+        styles.append({"key": key, "label": label, "description": description})
+    return styles
 
 
 def main() -> None:
@@ -134,12 +268,40 @@ def main() -> None:
         "presets": [preset.model_dump(mode="json") for preset in CASE_PRESETS],
     }
 
+    case_inputs_v3 = CaseDesignInputsV3.model_validate(REQUEST_V3)
+    case_result_v3 = design_cases_v3(case_inputs_v3).model_dump(mode="json")
+    case_result_v3["meta"]["timings_ms"] = _zeroed_timings(case_result_v3["meta"]["timings_ms"])
+
+    catalog_v3 = {
+        "paperboards": [board.model_dump(mode="json") for board in PAPERBOARDS],
+        "styles": _paperboard_styles(),
+        "vehicles": [vehicle.model_dump(mode="json") for vehicle in VEHICLE_PRESETS],
+    }
+
+    vehicle = next(v for v in VEHICLE_PRESETS if v.key == "iso-40")
+    vehicle_request: dict[str, Any] = {
+        "schema_version": 1,
+        "mode": "vehicle_load",
+        "vehicle": vehicle.model_dump(mode="json"),
+        "loads": VEHICLE_LOADS,
+        "gap_mm": 0.0,
+        "allow_rotation": True,
+    }
+    vehicle_inputs = VehicleLoadInputs.model_validate(vehicle_request)
+    vehicle_result = load_vehicle(vehicle_inputs).model_dump(mode="json")
+    vehicle_result["meta"]["timings_ms"] = _zeroed_timings(vehicle_result["meta"]["timings_ms"])
+
     CONTRACT_DIR.mkdir(parents=True, exist_ok=True)
     _write_json(REQUEST_PATH, REQUEST)
     _write_json(RESULT_PATH, result)
     _write_json(REQUEST_V2_PATH, REQUEST_V2)
     _write_json(RESULT_V2_PATH, case_result)
     _write_json(CATALOG_V2_PATH, catalog_v2)
+    _write_json(REQUEST_V3_PATH, REQUEST_V3)
+    _write_json(RESULT_V3_PATH, case_result_v3)
+    _write_json(CATALOG_V3_PATH, catalog_v3)
+    _write_json(VEHICLE_REQUEST_PATH, vehicle_request)
+    _write_json(VEHICLE_RESULT_PATH, vehicle_result)
 
 
 if __name__ == "__main__":

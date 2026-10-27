@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import type { UseVehicleLoadResult } from '../../lib/useVehicleLoad.ts'
 import type { InstancedMesh } from 'three'
 import { useQuery } from '@tanstack/react-query'
 import { Canvas } from '@react-three/fiber'
 import { OrbitControls, PerspectiveCamera } from '@react-three/drei'
 import * as THREE from 'three'
 import { useCaseStore } from '../../state/caseStore.ts'
-import type { Candidate } from '../../lib/caseSchema.ts'
+import type { CandidateV3 } from '../../lib/caseSchemaV3.ts'
 import { solveRequest } from '../../lib/api.ts'
 import type { Inputs, Solution } from '../../lib/schema.ts'
 import { stableKey } from '../../lib/stableKey.ts'
@@ -15,12 +16,15 @@ import { buildCaseScene, outsideBoxBounds, toInstanceMatrices } from '../../thre
 import type { CaseScene, CaseSpec, Product } from '../../three/caseScene.ts'
 import { useEdgeGeometry } from '../../three/edges.ts'
 import { CAMERA_FILL_FRACTION, CAMERA_FOV_DEG } from '../../three/cameraFit.ts'
+import { useAppStore } from '../../state/store.ts'
+import { VehicleViewer3D } from '../vehicle/VehicleViewer3D.tsx'
 import { useFittedCameraPosition } from '../../three/useFittedCameraPosition.ts'
 
-type CaseViewMode = 'case' | 'pallet'
+type CaseViewMode = 'case' | 'pallet' | 'vehicle'
 const VIEW_LABELS: { mode: CaseViewMode; label: string }[] = [
   { mode: 'case', label: 'In case' },
   { mode: 'pallet', label: 'On pallet' },
+  { mode: 'vehicle', label: 'On vehicle' },
 ]
 
 const PRODUCT_COLOR = new THREE.Color('#4a7fb5')
@@ -31,7 +35,11 @@ const EDGE_COLOR = new THREE.Color('#2a2420')
 /** Builds the slice-1 `Inputs` needed to solve a candidate's derived case on the pallet
  * (spec §8: "the slice 1 viewer fed by `/api/solve` for the candidate's `pallet_case`"). The
  * case-design pallet/constraints shapes are structurally identical to slice 1's. */
-function buildPalletInputs(candidate: Candidate, pallet: Inputs['pallet'], constraints: Inputs['constraints']): Inputs {
+type CaseViewerCandidate = Pick<CandidateV3, 'candidate_key' | 'pallet_case' | 'arrangement' | 'inside_mm' | 'outside_mm'> & {
+  pallet: Pick<CandidateV3['pallet'], 'solution_key'>
+} & Partial<Pick<CandidateV3, 'inner' | 'case_arrangement' | 'units_per_case'>>
+
+function buildPalletInputs(candidate: CaseViewerCandidate, pallet: Inputs['pallet'], constraints: Inputs['constraints']): Inputs {
   return {
     schema_version: 1,
     mode: 'single_sku_case',
@@ -42,13 +50,14 @@ function buildPalletInputs(candidate: Candidate, pallet: Inputs['pallet'], const
 }
 
 type CaseViewer3DProps = {
-  candidate: Candidate | undefined
+  candidate: CaseViewerCandidate | undefined
   product: Product
   caseSpec: CaseSpec
   // Whether the design result this candidate came from is still current (not stale while a
   // newer solve is in flight — same convention as `SolutionTable`/`CandidateTable`'s
   // `isCurrent` prop, task W8). Defaults to true so existing callers/tests are unaffected.
   isCurrent?: boolean
+  vehicleQuery?: UseVehicleLoadResult
 }
 
 /** "17 per layer × 6 layers = 102 cases · Pinwheel · Proven optimal" (task W8, §8/C3). */
@@ -71,13 +80,16 @@ function patternOptionLabel(s: Solution): string {
  * Writes `view` and `palletSolutionKey` to `caseStore` so the toggle and pallet selection
  * round-trip through a share link (W7).
  */
-export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true }: CaseViewer3DProps) {
+export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true, vehicleQuery }: CaseViewer3DProps) {
   const view = useCaseStore((s) => s.view)
   const palletSolutionKey = useCaseStore((s) => s.palletSolutionKey)
   const setView = useCaseStore((s) => s.setView)
   const setPalletSolutionKey = useCaseStore((s) => s.setPalletSolutionKey)
   const pallet = useCaseStore((s) => s.inputs.pallet)
   const constraints = useCaseStore((s) => s.inputs.constraints)
+  const vehicleSettings = useCaseStore(s => s.vehicleLoad)
+  const setVehicleSettings = useCaseStore(s => s.setVehicleLoad)
+  const unitSystem = useAppStore(s => s.unitSystem)
 
   // The query key must track the actual slice-1 Inputs sent (pallet_case + pallet +
   // constraints), not just `candidate_key` alone: `candidate_key` is derived from case
@@ -89,7 +101,7 @@ export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true }:
   const palletQuery = useQuery({
     queryKey: ['case-pallet-solve', candidate?.candidate_key, palletSolveKey],
     queryFn: ({ signal }) => solveRequest(buildPalletInputs(candidate!, pallet, constraints), signal),
-    enabled: view === 'pallet' && candidate !== undefined,
+    enabled: (view === 'pallet' || view === 'vehicle') && candidate !== undefined && isCurrent,
     staleTime: Infinity,
   })
 
@@ -150,8 +162,11 @@ export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true }:
           </button>
         ))}
       </div>
-      {view === 'case' && <InCaseView scene={scene} />}
-      {view === 'pallet' && (
+      {view === 'case' && <>
+        {scene.productsHidden && <p>More than 20,000 products; showing solid inner cartons.</p>}
+        <InCaseView scene={scene} />
+      </>}
+      {(view === 'pallet' || view === 'vehicle') && (
         <div className="pallet-pattern-panel">
           <label htmlFor="pallet-pattern-select">Pallet pattern</label>
           <select
@@ -166,8 +181,22 @@ export function CaseViewer3D({ candidate, product, caseSpec, isCurrent = true }:
               </option>
             ))}
           </select>
-          {palletSolution && <p data-testid="pallet-summary">{patternSummaryText(palletSolution)}</p>}
-          <Viewer3D solution={palletSolution} inputs={palletInputs} fitContent />
+          {palletQuery.isError && <p role="alert">Could not load the pallet pattern. Try selecting it again.</p>}
+          {view === 'vehicle' ? <VehicleViewer3D
+            solution={palletSolution}
+            inputs={palletInputs}
+            settings={vehicleSettings}
+            onSettingsChange={setVehicleSettings}
+            unitSystem={unitSystem}
+            loadKey={candidate.candidate_key}
+            units={(candidate.units_per_case ?? candidate.arrangement.nx * candidate.arrangement.ny * candidate.arrangement.nz) * (palletSolution?.cases_per_pallet ?? 0)}
+            unitLabel="units"
+            vehicleQuery={vehicleQuery}
+            isCurrent={isCurrent && !palletQuery.isFetching && !palletQuery.isError}
+          /> : <>
+            {palletSolution && <p data-testid="pallet-summary">{patternSummaryText(palletSolution)}</p>}
+            <Viewer3D solution={palletSolution} inputs={palletInputs} fitContent />
+          </>}
         </div>
       )}
     </div>
@@ -254,8 +283,8 @@ function CaseCanvas({ scene }: { scene: CaseScene }) {
   }
   const spans: [number, number, number] = [
     (bounds.maxX - bounds.minX) / 1000 || 1,
-    (bounds.maxY - bounds.minY) / 1000 || 1,
     (bounds.maxZ - bounds.minZ) / 1000 || 1,
+    (bounds.maxY - bounds.minY) / 1000 || 1,
   ]
   const maxDim = Math.max(...spans)
 
@@ -266,6 +295,7 @@ function CaseCanvas({ scene }: { scene: CaseScene }) {
         <directionalLight position={[maxDim, maxDim * 2, maxDim]} intensity={0.8} />
         <FittedCaseCamera spans={spans} />
         <ProductMesh scene={scene} center={center} />
+        <BoxMeshes boxes={scene.inners} center={center} color={WALL_COLOR} opacity={scene.productsHidden ? 1 : 0.2} />
         <BoxMeshes boxes={scene.walls} center={center} color={WALL_COLOR} opacity={0.25} />
         <BoxMeshes boxes={scene.dividers} center={center} color={DIVIDER_COLOR} opacity={0.85} />
       </Canvas>

@@ -45,12 +45,39 @@ Starts the API (Uvicorn, `--reload`, `127.0.0.1:8765`) and the web dev server
 Switch the **Case design** mode (top bar) to go from a product size to a case: enter the
 product's dimensions/weight, then size the case by **Search** (scans count combinations
 for the best board-efficient box), **Fixed** (a specific inside/outside size, with ISO/US
-stock and "My cases" presets), or **My cases** (your saved custom cases). The ranked
-candidate table shows units/case, units/pallet, board use and badges (best trade-off,
-proven-optimal, heavy); select a row to see it **In case** (3D, with walls and dividers) or
-**On pallet** (the slice 1 solver run against that case). From there you can save a
-candidate as a custom case, share a read-only link, or export a PDF report — the same
-Save/Open/Share/PDF actions as the Pallet mode above, scoped to the case design.
+stock and "My cases" presets), or **My cases** (your saved custom cases — Search and Fixed
+both let you save a candidate into this library; **My cases** case sizing works on top of a
+Fixed inner carton too, but not a Designed one, since a Designed inner always drives case
+sizing by Search). The ranked candidate table shows units/case, units/pallet, board use and
+badges (best trade-off, proven-optimal, heavy); select a row to see it **In case** (3D, with
+walls and dividers) or **On pallet** (the slice 1 solver run against that case). From there
+you can save a candidate as a custom case, share a read-only link, or export a PDF report —
+the same Save/Open/Share/PDF actions as the Pallet mode above, scoped to the case design.
+
+### Inner cartons
+
+Turn on **Inner carton** (between Product and Case) to add a folding-carton inner — reverse
+tuck, straight tuck, seal end or auto-bottom, in a choice of paperboard grades — between the
+product and the shipping case. **Fixed** lets you enter a known inner's size directly;
+**Designed** has the tool search units-per-inner × inners-per-case combinations the same way
+the case search does, up to a request-size cap (over the cap, the units-per-inner and
+inners-per-case fields show an inline message naming the limit instead of a raw error). With
+an inner on, the candidate table adds units/inner, inner arrangement, inner size and
+paperboard-per-unit columns, and **In case** draws both levels — products inside their
+inners, inners inside the case.
+
+### On vehicle
+
+Once you have a pallet load (Pallet mode) or a case candidate **On pallet** (Case Designer),
+switch to **On vehicle** to see how many identical pallets fit a truck or container: pick a
+built-in preset (20'/40'/40' HC/45' HC containers, 53'/48' US dry vans, 13.6 m EU
+curtainsider/mega trailer) or add a custom vehicle, with payload, door-opening and inside-size
+checks, an optional gap between pallets, and a 3D plan view with the door end marked. **Rank
+by units per vehicle** re-sorts the results table by `count × units per pallet` once a vehicle
+is selected, so you can see which pallet pattern actually ships the most product. Vehicle
+settings round-trip through share links, projects and PDF exports alongside everything else.
+Weight distribution and axle loads aren't assessed (a later-phase item, same deferral as
+mixed-SKU pallets, which was already out of scope in Phase 2's roadmap).
 
 ## Tests, lint, e2e, bench
 
