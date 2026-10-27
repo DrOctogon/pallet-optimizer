@@ -11,17 +11,9 @@ import { ProjectsDialog } from '../ProjectsDialog.tsx'
 import { clearHash } from '../TopBar.tsx'
 import { MyCasesDialog } from './MyCasesDialog.tsx'
 import { UnitToggle } from '../UnitToggle.tsx'
+import { triggerDownload } from '../../lib/download.ts'
 
 type ConflictState = { currentVersion: number | undefined }
-
-function triggerDownload(href: string, filename: string) {
-  const a = document.createElement('a')
-  a.href = href
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-}
 
 /** The v3 share payload (spec §9 Wire Formats: "Case Designer always writes v3") for the
  * case design currently in `useCaseStore`. */

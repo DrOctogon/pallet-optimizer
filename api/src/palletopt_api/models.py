@@ -5,6 +5,7 @@ allows a subclass to add fields to a frozen/extra="forbid" base.
 
 from typing import Annotated, Literal
 
+import pydantic_core
 from palletopt_solver import Inputs, Pallet
 from palletopt_solver.casedesign.models import (
     Allowances,
@@ -16,8 +17,9 @@ from palletopt_solver.casedesign.models import (
     Dividers,
 )
 from palletopt_solver.innerdesign.models import CaseDesignInputsV3
+from palletopt_solver.mixed import MixedPalletInputs
 from palletopt_solver.vehicle import Vehicle
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class PresetPallet(Pallet):
@@ -70,9 +72,10 @@ class VehicleSettings(BaseModel):
 
 
 # v2 and v3 share mode="case_design"; schema_version distinguishes all
-# three project input formats, including the original pallet tool.
+# four project input formats, including the original pallet tool and
+# the mixed-pallet v4 tool (task A1; seams §2.2).
 ProjectInputs = Annotated[
-    Inputs | CaseDesignInputs | CaseDesignInputsV3, Field(discriminator="schema_version")
+    Inputs | CaseDesignInputs | CaseDesignInputsV3 | MixedPalletInputs, Field(discriminator="schema_version")
 ]
 
 
@@ -84,6 +87,28 @@ class ProjectIn(BaseModel):
     inputs: ProjectInputs
     selected_solution_key: str | None = None
     vehicle_load: VehicleSettings | None = None
+
+    @model_validator(mode="after")
+    def _mixed_pallet_has_no_vehicle_load(self) -> "ProjectIn":
+        # §6/§7: `project_vehicle` stays unused for v4 projects -- a
+        # mixed-pallet order has no vehicle-load feed (unlike case
+        # design), so a non-null `vehicle_load` alongside v4 `inputs` is
+        # rejected rather than silently ignored.
+        if isinstance(self.inputs, MixedPalletInputs) and self.vehicle_load is not None:
+            raise pydantic_core.ValidationError.from_exception_data(
+                "ProjectIn",
+                [
+                    {
+                        "type": "value_error",
+                        "loc": ("vehicle_load",),
+                        "input": self.vehicle_load.model_dump(mode="json"),
+                        "ctx": {
+                            "error": ValueError("vehicle_load must be null for a mixed-pallet (v4) project")
+                        },
+                    }
+                ],
+            )
+        return self
 
 
 class ProjectUpdate(ProjectIn):

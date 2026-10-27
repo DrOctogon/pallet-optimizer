@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 from palletopt_solver import Inputs
 from palletopt_solver.casedesign.models import CaseDesignInputs
 from palletopt_solver.innerdesign.models import CaseDesignInputsV3
+from palletopt_solver.mixed import MixedPalletInputs
 from pydantic import ValidationError
 
 from . import db
@@ -32,6 +33,7 @@ _INPUTS_MODELS_BY_SCHEMA_AND_MODE = {
     (1, "single_sku_case"): Inputs,
     (2, "case_design"): CaseDesignInputs,
     (3, "case_design"): CaseDesignInputsV3,
+    (4, "mixed_pallet"): MixedPalletInputs,
 }
 
 

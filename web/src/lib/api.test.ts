@@ -14,6 +14,7 @@ import {
 } from './api.ts'
 import { FALLBACK_PALLETS, starterInputs } from './defaults.ts'
 import { makeResult } from '../test/factories.ts'
+import { newMixedPalletInputs } from './mixedDefaults.ts'
 
 type MockResponseOptions = { status?: number; body?: unknown; blob?: Blob }
 
@@ -159,6 +160,23 @@ describe('projects', () => {
   it('deleteProject resolves on 204', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockResponse({ status: 204 })))
     await expect(deleteProject('p1')).resolves.toBeUndefined()
+  })
+
+  // Task W6 (ProjectInputs union widened for the mixed-pallet tool, seams §2.2/§3.4): a v4
+  // (mixed_pallet) project must parse through the same generic `projectSchema`/`ProjectIn`
+  // as v1/v2/v3, with no mixed-pallet-specific branch in the API client.
+  it('getProject / createProject parse a v4 (mixed_pallet) Project', async () => {
+    const mixedProject = { ...project, inputs: newMixedPalletInputs('metric') }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockResponse({ body: mixedProject })))
+    expect(await getProject('p1')).toEqual(mixedProject)
+    expect(
+      await createProject({
+        name: mixedProject.name,
+        unit_system: mixedProject.unit_system,
+        inputs: mixedProject.inputs,
+        selected_solution_key: mixedProject.selected_solution_key,
+      }),
+    ).toEqual(mixedProject)
   })
 })
 

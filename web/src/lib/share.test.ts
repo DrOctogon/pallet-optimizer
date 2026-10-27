@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { decodeShare, encodeShare, shareTooLong } from './share.ts'
-import type { SharePayload, SharePayloadV1, SharePayloadV2, SharePayloadV3 } from './share.ts'
+import type { SharePayload, SharePayloadV1, SharePayloadV2, SharePayloadV3, SharePayloadV4 } from './share.ts'
 import { FALLBACK_PALLETS, starterInputs } from './defaults.ts'
 import { newCaseDesignInputs } from './caseDefaults.ts'
 import { upgradeV2Inputs } from './caseSchemaV3.ts'
 import { newInnerSpec } from './paperboardDefaults.ts'
 import { VEHICLE_PRESETS } from './vehicleDefaults.ts'
 import type { VehicleSettings } from './vehicleSchema.ts'
+import { newMixedPalletInputs } from './mixedDefaults.ts'
+import type { MixedSku } from './mixedSchema.ts'
 
 const inputs = starterInputs('imperial', FALLBACK_PALLETS[0]!)
 
@@ -241,5 +243,98 @@ describe('committed fixture hashes decode unchanged after the v3 change', () => 
       view: 'case',
       pallet_solution_key: null,
     })
+  })
+})
+
+// --- v4 (Mixed pallet, task W6, spec §7) -----------------------------------
+
+function makeV4Payload(overrides?: Partial<SharePayloadV4>): SharePayloadV4 {
+  return {
+    schema_version: 4,
+    unit_system: 'imperial',
+    inputs: newMixedPalletInputs('imperial'),
+    view: { selected_build: null, visible_layers: 1 },
+    ...overrides,
+  }
+}
+
+describe('decodeShare (v4)', () => {
+  it('round-trips a v4 (mixed pallet) payload', () => {
+    const payload = makeV4Payload()
+    const decoded = decodeShare(encodeShare(payload))
+    expect(decoded).toEqual({ ok: true, payload })
+  })
+
+  it('round-trips a v4 payload with a selected build and multiple visible layers', () => {
+    const payload = makeV4Payload({ view: { selected_build: 'B1', visible_layers: 3 } })
+    const decoded = decodeShare(encodeShare(payload))
+    expect(decoded).toEqual({ ok: true, payload })
+  })
+
+  it("returns { ok: false, error: 'malformed' } for a v4 payload missing view", () => {
+    const bad = { ...makeV4Payload() } as Record<string, unknown>
+    delete bad.view
+    expect(decodeShare(encodeShare(bad as unknown as SharePayload))).toEqual({ ok: false, error: 'malformed' })
+  })
+
+  it("returns { ok: false, error: 'malformed' } for a v4 payload with invalid inputs (duplicate sku_id)", () => {
+    const base = newMixedPalletInputs('imperial')
+    const bad = makeV4Payload({ inputs: { ...base, skus: [base.skus[0]!, base.skus[0]!] } })
+    expect(decodeShare(encodeShare(bad))).toEqual({ ok: false, error: 'malformed' })
+  })
+
+  it('decoding a v4 payload returns it unchanged (schema_version stays 4)', () => {
+    const payload = makeV4Payload()
+    const decoded = decodeShare(encodeShare(payload))
+    expect(decoded.ok).toBe(true)
+    if (decoded.ok) expect(decoded.payload.schema_version).toBe(4)
+  })
+})
+
+describe('encodeShare (v4, 150-row share length, spec §7/risk 8)', () => {
+  it('stays under the 8,000-char guard for 150 rows with no free-text SKU names', () => {
+    const base = newMixedPalletInputs('metric')
+    const sku = base.skus[0]!
+    const skus: MixedSku[] = Array.from({ length: 150 }, (_, i) => ({
+      ...sku,
+      sku_id: `S${i}`,
+      name: null,
+      length_mm: 300 + (i % 50),
+      width_mm: 200 + (i % 30),
+      height_mm: 150 + (i % 20),
+      weight_kg: 5 + (i % 10) * 0.37,
+      qty: 10 + (i % 25),
+      max_load_on_top_kg: i % 3 === 0 ? null : 50 + i,
+    }))
+    const payload = makeV4Payload({ unit_system: 'metric', inputs: { ...base, skus }, view: { selected_build: 'B12', visible_layers: 4 } })
+    const hash = encodeShare(payload)
+
+    expect(shareTooLong(hash)).toBe(false)
+    expect(hash.length).toBeLessThan(8000)
+    expect(decodeShare(hash)).toEqual({ ok: true, payload })
+  })
+
+  it('exceeds the 8,000-char guard for 150 rows with realistic free-text SKU names (risk 8: confirmed, not just a theoretical margin — the UI falls back to "save the project instead")', () => {
+    const base = newMixedPalletInputs('metric')
+    const sku = base.skus[0]!
+    const skus: MixedSku[] = Array.from({ length: 150 }, (_, i) => ({
+      ...sku,
+      sku_id: `SKU-${String(i).padStart(4, '0')}`,
+      name: `Widget assembly part number ${i} — blue variant`,
+      length_mm: 300 + (i % 50),
+      width_mm: 200 + (i % 30),
+      height_mm: 150 + (i % 20),
+      weight_kg: 5 + (i % 10) * 0.37,
+      qty: 10 + (i % 25),
+      max_load_on_top_kg: i % 3 === 0 ? null : 50 + i,
+    }))
+    const payload = makeV4Payload({ unit_system: 'metric', inputs: { ...base, skus }, view: { selected_build: 'B12', visible_layers: 4 } })
+    const hash = encodeShare(payload)
+
+    // Measured (task-W6-report.md): 8,751 chars — over the 8,000 guard. The crossover with this
+    // name shape is ~130-135 rows; names add real weight that the W1 seams measurement (short
+    // placeholder names) did not capture.
+    expect(shareTooLong(hash)).toBe(true)
+    expect(decodeShare(hash)).toEqual({ ok: true, payload }) // still a valid, decodable payload — just over budget
   })
 })

@@ -7,6 +7,8 @@ import { caseDesignInputsSchema } from './caseSchema.ts'
 import type { CaseDesignInputs } from './caseSchema.ts'
 import { caseDesignInputsV3Schema } from './caseSchemaV3.ts'
 import type { CaseDesignInputsV3 } from './caseSchemaV3.ts'
+import { mixedPalletInputsSchema } from './mixedSchema.ts'
+import type { MixedPalletInputs } from './mixedSchema.ts'
 
 const API_BASE = '/api'
 
@@ -93,13 +95,14 @@ export type NewPallet = {
 
 // --- Projects (§6, §7) ------------------------------------------------------
 
-// A project's `inputs` is either a v1 `Inputs` (slice 1), a v2 `CaseDesignInputs` or a v3
+// A project's `inputs` is either a v1 `Inputs` (slice 1), a v2 `CaseDesignInputs`, a v3
 // `CaseDesignInputsV3` (Case Designer; task W2 — the Case Designer only ever sends v3 from
-// now on, but an old v2 project still round-trips), discriminated on the shared `mode` field
-// (design spec §7/§9, mirrors the API's `ProjectInputs` in `models.py`). Plain `z.union`, not
-// `z.discriminatedUnion`, because the member schemas are wrapped in `.superRefine`
-// (`ZodEffects`, not bare `ZodObject`), which `discriminatedUnion` doesn't accept.
-const projectInputsSchema = z.union([inputsSchema, caseDesignInputsSchema, caseDesignInputsV3Schema])
+// now on, but an old v2 project still round-trips) or a v4 `MixedPalletInputs` (Mixed pallet;
+// task W6, R2), discriminated on the shared `mode` field (design spec §7/§9, mirrors the
+// API's `ProjectInputs` in `models.py`). Plain `z.union`, not `z.discriminatedUnion`, because
+// the member schemas are wrapped in `.superRefine` (`ZodEffects`, not bare `ZodObject`), which
+// `discriminatedUnion` doesn't accept.
+const projectInputsSchema = z.union([inputsSchema, caseDesignInputsSchema, caseDesignInputsV3Schema, mixedPalletInputsSchema])
 
 export const projectSchema = z
   .object({
@@ -122,7 +125,7 @@ export type ProjectSummary = z.infer<typeof projectSummarySchema>
 export type ProjectIn = {
   name: string
   unit_system: UnitSystem
-  inputs: Inputs | CaseDesignInputs | CaseDesignInputsV3
+  inputs: Inputs | CaseDesignInputs | CaseDesignInputsV3 | MixedPalletInputs
   selected_solution_key: string | null
   vehicle_load?: VehicleSettings | null
 }

@@ -23,9 +23,13 @@ import { CandidateCompare } from './components/case/CandidateCompare.tsx'
 import { CaseViewer3D } from './components/case/CaseViewer3D.tsx'
 import { useSolve } from './lib/useSolve.ts'
 import { useCaseDesign } from './lib/useCaseDesign.ts'
+import { useMixedPallet } from './lib/useMixedPallet.ts'
+import { MixedTool } from './components/mixed/MixedTool.tsx'
 import { useAppStore } from './state/store.ts'
 import { useCaseStore } from './state/caseStore.ts'
+import { useMixedStore } from './state/mixedStore.ts'
 import { decodeShare } from './lib/share.ts'
+import type { SharePayload, SharePayloadV1, SharePayloadV2, SharePayloadV3, SharePayloadV4 } from './lib/share.ts'
 import './App.css'
 
 /**
@@ -183,6 +187,43 @@ function PalletAppBody({
 }
 
 /**
+ * Mixed-pallet layout (task W6, §8): own header row (`ModeSwitch`/`TopBar`, same shape as
+ * `CaseAppBody`/`PalletAppBody`), one `useMixedPallet()` call, body delegated to `MixedTool`
+ * (grid + pallet/limits + results + viewer + legend + build list).
+ */
+function MixedAppBody() {
+  const { data, isCurrent } = useMixedPallet(true)
+  // R35/W-I2: "there is at least one build in the current result" — the same gate shape as
+  // the Pallet branch's `hasSelection`, computed here (not inside `TopBar`/`MixedActions`)
+  // because `data` only exists at this call site's `useMixedPallet()` hook.
+  const hasBuild = (data?.builds.length ?? 0) > 0
+  return (
+    <div className="app-layout">
+      <header className="app-topbar">
+        <h1 className="app-title">Pallet Optimizer</h1>
+        <ModeSwitch />
+        <TopBar result={undefined} isCurrent={isCurrent} hasBuild={hasBuild} />
+      </header>
+      <MixedTool />
+    </div>
+  )
+}
+
+/** Dispatch-point 1 (spec §8, A-C2): an exhaustive `schema_version -> mode` map with a
+ * TypeScript `never` check, replacing the old `if/else` that silently sent every non-1
+ * payload down the pallet branch (the bug that once "ignored v2"). A payload whose version
+ * isn't a key here can't reach this map at all — `decodeShare`'s zod `discriminatedUnion`
+ * already rejects any `schema_version` outside 1-4 as 'malformed' before `handleHash` ever
+ * sees it, so the `never` branch below is a compile-time guard against a *future* schema
+ * version being added to `SharePayload` without a matching dispatch entry, not a runtime path. */
+const SCHEMA_VERSION_MODE: Record<SharePayload['schema_version'], 'pallet' | 'case' | 'mixed'> = {
+  1: 'pallet',
+  2: 'case',
+  3: 'case',
+  4: 'mixed',
+}
+
+/**
  * Mode dispatcher (task W4, §8): reads `mode` and renders the matching body — so the
  * *other* mode's auto-solve query never runs in the background while that mode isn't
  * shown. Also owns the startup/`hashchange` share-link handling (task W7, controller
@@ -190,7 +231,8 @@ function PalletAppBody({
  * processed when the app happened to be in Case mode (W2 review ⚠️, "App.tsx enterShared
  * ignores v2"). Living here instead — a component that's always mounted regardless of
  * mode — fixes both that gap and the v2 case: a v2 hash switches to Case mode and loads
- * `useCaseStore` via `loadFromShare`; a v1 hash switches to Pallet mode as before.
+ * `useCaseStore` via `loadFromShare`; a v1 hash switches to Pallet mode as before; a v4
+ * hash (task W6) switches to Mixed mode and loads `useMixedStore`.
  */
 function AppBody() {
   const mode = useAppStore((s) => s.mode)
@@ -201,17 +243,30 @@ function AppBody() {
       const result = decodeShare(window.location.hash)
       if (result.ok) {
         setShareDecodeError(null)
-        if (result.payload.schema_version === 2 || result.payload.schema_version === 3) {
-          useAppStore.getState().setMode('case')
-          // Fix round 1, gap #3 (spec §8 payload includes `unit_system`): apply the
-          // shared tab's display units the same way v1's `enterShared` already does
-          // (store.ts:115) — `unitSystem` lives on `useAppStore` for both modes, so a
-          // freshly opened v2/v3 link must not silently stay at this tab's own default.
-          useAppStore.getState().setUnitSystem(result.payload.unit_system)
-          useCaseStore.getState().loadFromShare(result.payload)
-        } else {
-          useAppStore.getState().setMode('pallet')
-          useAppStore.getState().enterShared(result.payload)
+        const targetMode = SCHEMA_VERSION_MODE[result.payload.schema_version]
+        switch (targetMode) {
+          case 'case':
+            useAppStore.getState().setMode('case')
+            // Fix round 1, gap #3 (spec §8 payload includes `unit_system`): apply the
+            // shared tab's display units the same way v1's `enterShared` already does
+            // (store.ts:115) — `unitSystem` lives on `useAppStore` for both modes, so a
+            // freshly opened v2/v3 link must not silently stay at this tab's own default.
+            useAppStore.getState().setUnitSystem(result.payload.unit_system)
+            useCaseStore.getState().loadFromShare(result.payload as SharePayloadV2 | SharePayloadV3)
+            break
+          case 'mixed':
+            useAppStore.getState().setMode('mixed')
+            useAppStore.getState().setUnitSystem(result.payload.unit_system)
+            useMixedStore.getState().loadFromShare(result.payload as SharePayloadV4)
+            break
+          case 'pallet':
+            useAppStore.getState().setMode('pallet')
+            useAppStore.getState().enterShared(result.payload as SharePayloadV1)
+            break
+          default: {
+            const unreachable: never = targetMode
+            throw new Error(`Unhandled share target mode: ${String(unreachable)}`)
+          }
         }
         return
       }
@@ -233,6 +288,7 @@ function AppBody() {
   const clearShareError = () => setShareDecodeError(null)
 
   if (mode === 'case') return <CaseAppBody />
+  if (mode === 'mixed') return <MixedAppBody />
   return <PalletAppBody shareDecodeError={shareDecodeError} onDismissShareError={clearShareError} />
 }
 

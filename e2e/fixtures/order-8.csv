@@ -1,0 +1,9 @@
+﻿sku,name,length_mm,width_mm,height_mm,weight_kg,qty,orientation,max_weight_on_top_kg,top_only
+SKU-A,"Widget, Deluxe",300,200,150,5,10,,,no
+SKU-B,Gadget Pro,250,250,100,3,8,,,no
+SKU-C,Case C,400,300,200,12,6,,,no
+SKU-D,Case D,350,250,180,8,5,,,no
+SKU-E,Box E,200,150,120,2,12,,,no
+SKU-F,Box F,300,300,250,15,4,,,no
+SKU-G,Carton G,450,350,220,18,3,,,no
+SKU-H,Fragile H,250,200,100,4,6,HWL,10,yes

@@ -1,0 +1,239 @@
+{
+  "schema_version": 4,
+  "mode": "mixed_pallet",
+  "summary": {
+    "pallets": 1,
+    "builds": 1,
+    "cases": 10,
+    "lower_bound": {
+      "volume": 1,
+      "weight": 1,
+      "value": 1
+    },
+    "volume_used_frac": 0.151588,
+    "full_layers": 0,
+    "mixed_layers": 1,
+    "strategy": "mixed",
+    "plan": "mixed/extreme_point/0.15",
+    "top_only_pallets": 0
+  },
+  "builds": [
+    {
+      "build_id": "B1",
+      "copies": 1,
+      "load_height_mm": 550.0,
+      "gross_weight_kg": 99.0,
+      "sku_counts": [
+        {
+          "sku_id": "X",
+          "cases": 4
+        },
+        {
+          "sku_id": "Y",
+          "cases": 4
+        },
+        {
+          "sku_id": "T",
+          "cases": 2
+        }
+      ],
+      "layers": [
+        {
+          "index": 0,
+          "kind": "mixed",
+          "z_mm": 0.0,
+          "height_mm": 250.0,
+          "weight_kg": 72.0,
+          "placements": [
+            {
+              "sku_id": "X",
+              "x_mm": 9.6,
+              "y_mm": 108.0,
+              "z_mm": 0.0,
+              "dx_mm": 300.0,
+              "dy_mm": 400.0,
+              "dz_mm": 250.0,
+              "upright": "H",
+              "build_order": 1
+            },
+            {
+              "sku_id": "X",
+              "x_mm": 309.6,
+              "y_mm": 108.0,
+              "z_mm": 0.0,
+              "dx_mm": 300.0,
+              "dy_mm": 400.0,
+              "dz_mm": 250.0,
+              "upright": "H",
+              "build_order": 2
+            },
+            {
+              "sku_id": "X",
+              "x_mm": 609.6,
+              "y_mm": 108.0,
+              "z_mm": 0.0,
+              "dx_mm": 300.0,
+              "dy_mm": 400.0,
+              "dz_mm": 250.0,
+              "upright": "H",
+              "build_order": 3
+            },
+            {
+              "sku_id": "X",
+              "x_mm": 909.6,
+              "y_mm": 108.0,
+              "z_mm": 0.0,
+              "dx_mm": 300.0,
+              "dy_mm": 400.0,
+              "dz_mm": 250.0,
+              "upright": "H",
+              "build_order": 4
+            },
+            {
+              "sku_id": "Y",
+              "x_mm": 9.6,
+              "y_mm": 508.0,
+              "z_mm": 0.0,
+              "dx_mm": 300.0,
+              "dy_mm": 400.0,
+              "dz_mm": 250.0,
+              "upright": "H",
+              "build_order": 5
+            },
+            {
+              "sku_id": "Y",
+              "x_mm": 309.6,
+              "y_mm": 508.0,
+              "z_mm": 0.0,
+              "dx_mm": 300.0,
+              "dy_mm": 400.0,
+              "dz_mm": 250.0,
+              "upright": "H",
+              "build_order": 6
+            },
+            {
+              "sku_id": "Y",
+              "x_mm": 609.6,
+              "y_mm": 508.0,
+              "z_mm": 0.0,
+              "dx_mm": 300.0,
+              "dy_mm": 400.0,
+              "dz_mm": 250.0,
+              "upright": "H",
+              "build_order": 7
+            },
+            {
+              "sku_id": "Y",
+              "x_mm": 909.6,
+              "y_mm": 508.0,
+              "z_mm": 0.0,
+              "dx_mm": 300.0,
+              "dy_mm": 400.0,
+              "dz_mm": 250.0,
+              "upright": "H",
+              "build_order": 8
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "kind": "top",
+          "z_mm": 250.0,
+          "height_mm": 150.0,
+          "weight_kg": 2.0,
+          "placements": [
+            {
+              "sku_id": "T",
+              "x_mm": 309.6,
+              "y_mm": 408.0,
+              "z_mm": 250.0,
+              "dx_mm": 300.0,
+              "dy_mm": 200.0,
+              "dz_mm": 150.0,
+              "upright": "H",
+              "build_order": 9
+            },
+            {
+              "sku_id": "T",
+              "x_mm": 609.6,
+              "y_mm": 408.0,
+              "z_mm": 250.0,
+              "dx_mm": 300.0,
+              "dy_mm": 200.0,
+              "dz_mm": 150.0,
+              "upright": "H",
+              "build_order": 10
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "sku_totals": [
+    {
+      "sku_id": "X",
+      "requested": 4,
+      "placed": 4,
+      "unplaceable": 0
+    },
+    {
+      "sku_id": "Y",
+      "requested": 4,
+      "placed": 4,
+      "unplaceable": 0
+    },
+    {
+      "sku_id": "T",
+      "requested": 2,
+      "placed": 2,
+      "unplaceable": 0
+    }
+  ],
+  "unplaceable": [],
+  "meta": {
+    "timings_ms": {
+      "harvest": 0.0,
+      "plans": 0.0,
+      "assemble": 0.0,
+      "total": 0.0
+    },
+    "pool_degraded": false,
+    "plans_tried": [
+      {
+        "plan": "separate",
+        "pallets": 3,
+        "abandoned": false
+      },
+      {
+        "plan": "mixed/extreme_point/0.15",
+        "pallets": 1,
+        "abandoned": false
+      },
+      {
+        "plan": "mixed/max_rects/0.15",
+        "pallets": 1,
+        "abandoned": false
+      },
+      {
+        "plan": "mixed/extreme_point/0",
+        "pallets": 1,
+        "abandoned": false
+      },
+      {
+        "plan": "mixed/max_rects/0",
+        "pallets": 1,
+        "abandoned": false
+      },
+      {
+        "plan": "stack/extreme_point",
+        "pallets": 1,
+        "abandoned": false
+      },
+      {
+        "plan": "stack/max_rects",
+        "pallets": 1,
+        "abandoned": false
+      }
+    ]
+  }
+}
