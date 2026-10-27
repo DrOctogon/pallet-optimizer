@@ -533,7 +533,11 @@ def _label_groups(band_heights: Sequence[float], min_h: float) -> list[tuple[int
     side-elevation labelling -- each group accumulates bands until its
     own total height reaches `min_h` (so a label is drawn once per
     group instead of once per too-thin band, which would overlap its
-    neighbours), the last group taking whatever remains. Returns
+    neighbours). A trailing remainder shorter than `min_h` (e.g. 77
+    layers grouped 5-at-a-time leaves 2 left over) is merged into the
+    previous group rather than left as its own short, too-close-to-its-
+    neighbour group -- every returned group's own height is `>= min_h`
+    except when there's only one group in total. Returns
     `[(start, end), ...]` inclusive index pairs.
     """
     groups: list[tuple[int, int]] = []
@@ -545,6 +549,13 @@ def _label_groups(band_heights: Sequence[float], min_h: float) -> list[tuple[int
             groups.append((start, i))
             start = i + 1
             acc = 0.0
+    if len(groups) >= 2:
+        last_start, last_end = groups[-1]
+        last_h = sum(band_heights[last_start : last_end + 1])
+        if last_h < min_h:
+            prev_start, _prev_end = groups[-2]
+            groups[-2] = (prev_start, last_end)
+            groups.pop()
     return groups
 
 

@@ -27,10 +27,12 @@ from palletopt_api.report_mixed import (
     MAX_BUILD_PAGES,
     MIN_HEADER_ROW_GAP,
     SKU_TABLE_HEADERS,
+    _label_groups,
     build_continued_header_text,
     build_header_lines,
     build_list_row_fields,
     build_list_rows_that_fit,
+    build_side_elevation_drawing,
     layer_band_group_label,
     layer_band_label,
     layer_detail_line,
@@ -145,7 +147,9 @@ def _many_layer_build(build_id: str, n_layers: int, sku_id: str = "A") -> Pallet
     """A2-C1 repro (R26): a build with many thin layers, the same shape
     as a real 1-SKU/15 mm-tall/qty-1000 solve (the review's 77-layer
     repro) -- synthetic so the test stays fast and doesn't need a real
-    solve (R5).
+    solve (R5). `load_height_mm` is pallet height (R13: GMA_PALLET's
+    150 mm) plus the layers' own total height, same convention a real
+    solve uses (confirmed against `_one_layer_build`'s 150 + 250 = 400).
     """
     layers = [
         MixedLayer(
@@ -173,7 +177,7 @@ def _many_layer_build(build_id: str, n_layers: int, sku_id: str = "A") -> Pallet
     return PalletBuild(
         build_id=build_id,
         copies=1,
-        load_height_mm=n_layers * 15.0,
+        load_height_mm=GMA_PALLET["height_mm"] + n_layers * 15.0,
         gross_weight_kg=n_layers * 0.5 + 25.0,
         sku_counts=[SkuCount(sku_id=sku_id, cases=n_layers)],
         layers=layers,
@@ -800,6 +804,43 @@ def test_layer_band_group_label_ranges_sum_the_heights():
     layers = build.layers
     label = layer_band_group_label(layers, 0, 4, "metric")
     assert label == "Layers 1\u20135 \u00b7 75.0 mm"
+
+
+def test_label_groups_merges_a_too_short_trailing_remainder():
+    """A2-C1 repro: 7 bands of 4.0 pt, min_h=10.0 pt groups 3-at-a-time
+    (12.0 pt) leaving a trailing remainder of 1 band (4.0 pt) -- short
+    of the 10.0 pt threshold and too close to the group before it. The
+    remainder must be merged into the previous group, not left on its
+    own (every group's height is >= min_h, except when there's only
+    one group in total).
+    """
+    heights = [4.0] * 7
+    groups = _label_groups(heights, min_h=10.0)
+    assert sum(end - start + 1 for start, end in groups) == 7  # every band accounted for exactly once
+    assert groups[-1] == (3, 6)  # the trailing 1-band remainder (6) merged into the prior group (3-5)
+    for start, end in groups[:-1]:
+        assert sum(heights[start : end + 1]) >= 10.0
+
+
+def test_label_groups_single_group_when_everything_is_under_threshold():
+    heights = [1.0, 1.0, 1.0]
+    assert _label_groups(heights, min_h=100.0) == [(0, 2)]
+
+
+def test_build_side_elevation_drawing_group_labels_never_overlap_vertically():
+    """A2-C1 repro: renders the real drawing function for a 77-layer
+    build in a small box (forcing thin bands) and asserts every pair of
+    consecutive group-label y-positions is separated by at least one
+    font's worth of room -- the exact defect found in the round-4
+    render (a too-short trailing group's label sitting on top of its
+    neighbour's).
+    """
+    build = _many_layer_build("B1", 77)
+    drawing = build_side_elevation_drawing(build, 1219.2, 150.0, "metric", 416.0, 154.0)
+    labels = sorted(s.y for s in _strings(drawing))
+    assert len(labels) >= 2
+    for prev_y, next_y in zip(labels, labels[1:], strict=False):
+        assert next_y - prev_y >= 5.0  # Helvetica 6 pt needs about this much to not collide
 
 
 # --- R26 (A2-I1): the pallet name is sanitized like every other string --
