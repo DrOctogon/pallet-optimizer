@@ -30,7 +30,7 @@ stress instances (`sku150_near_20k_cases`, `near_2000_pallets_low_repeat`)
 all measure comfortably inside their targets (1.0s / 5.0s) -- see the
 assertions below.
 
-`test_bench_worst_legal_request` is the task brief's "worst legal
+`test_bench_mixed_worst_legal_request` is the task brief's "worst legal
 request found by a short search": starting from the `many_small_leftovers`
 shape (small footprints, non-layer-multiple quantities -- the spike's
 own worst-quality instance) scaled to `MAX_SKUS=150` SKUs, a handful of
@@ -39,18 +39,24 @@ worst_search*.py`, not committed) at total quantities from ~1,900 to
 ~19,700 cases; every one of them -- not just the final choice --
 measured between 8.9s and 11.0s, 2-3x over the 5.0s criterion-8 target,
 reproducibly, at a quiet system load (1.9-3.9 fifteen-minute load
-average throughout). `meta.timings_ms` pins the cause: harvest (pooled)
-is ~0.5s; `plans` (the 5-plan portfolio search in `plans.py`, which
-`run_portfolio`/`mixed_plan`/`assign_first_fit` never dispatch to an
-executor -- only per-SKU harvest is pool-aware) is ~10s, all of it on
-the single request-handling process. This is exactly spec risk 5 ("150
-tiny SKUs near slice 1's limits could exceed 5s") materializing at full
-severity, and it is still legal by every §4.4 pre-search check (total
-qty, SKU count and the raw pre-search bound are all well inside their
-caps -- see the printed table). Per the task brief's STOP rule, this
-test measures and prints the miss but does **not** assert a pass or pin
-it as a criterion-8 ceiling: that needs a controller ruling (task
-report `task-M-bench-report.md`, status NEEDS_CONTEXT).
+average throughout). M-bench's `meta.timings_ms` pinned the cause:
+harvest (pooled) ~0.5s; `plans` (the 5-plan portfolio search in
+`plans.py`, entirely serial, single-process) ~10s -- exactly spec risk
+5 ("150 tiny SKUs near slice 1's limits could exceed 5s") materializing
+at full severity, on a request legal by every §4.4 pre-search check.
+
+Per R21 (controller ruling, task S6-perf): the target is met without
+lowering any limit or changing any output (golden-hash identity pinned
+in `solver/tests/mixed/test_mixed_golden_hashes.py`), by memoizing and
+x-interval-pruning the flush-overlap geometry `can_add`/`crush_loads`/
+`support_ok` recomputed from scratch on every probe (`stacking.py`) and
+by running `run_portfolio`'s 5 independent plans concurrently on the
+injected executor instead of serially (`plans.py`). Measured after
+S6-perf (best-of-3, 4-worker pool): worst-legal pool time ~3.4-3.5s,
+comfortably under the 5.0s target (serial, info only: ~8.1s, down from
+M-bench's ~11.0s) -- see `task-S6-perf-report.md` for the full
+before/after tables and profile. `test_bench_mixed_worst_legal_request`
+now asserts the pass, same as every other criterion-8 case below.
 """
 
 import multiprocessing
@@ -304,28 +310,35 @@ def test_bench_mixed_pool_min_skus_crossover() -> None:
 
 @pytest.mark.bench
 def test_bench_mixed_worst_legal_request(mixed_pool: ProcessPoolExecutor) -> None:
-    """The task brief's "worst legal request found by a short search":
-    see the module docstring for how the search was run and why this
-    test does not assert a pass against the criterion-8 5.0s target.
-    Measures and prints the miss for visibility; the task report
-    (`task-M-bench-report.md`) carries the full numbers and the
-    NEEDS_CONTEXT status this requires."""
+    """The task brief's "worst legal request found by a short search"
+    (see the module docstring for how the search was run): criterion 8's
+    5.0s target, previously missed 2.2x (M-bench, NEEDS_CONTEXT), now
+    asserted as a pass per R21 (task S6-perf) -- the flush-overlap
+    memoization/pruning in `stacking.py` and the concurrent 5-plan
+    portfolio in `plans.py` brought it comfortably under budget without
+    lowering any §4.4 limit or changing any output (golden-hash identity:
+    `solver/tests/mixed/test_mixed_golden_hashes.py`)."""
     inputs = many_small_150(5, [100, 110, 120])
     total_qty = sum(sku.qty for sku in inputs.skus)
     raw = raw_lower_bound(inputs)
     # Sanity: this instance is legal by every §4.4 pre-search check --
-    # the miss below is a real solve-time problem, not an input that
-    # should have been rejected before search.
+    # the timing assertion below is a real solve-time measurement, not
+    # an input that should have been rejected before search.
     assert len(inputs.skus) <= 150
     assert total_qty <= MAX_TOTAL_CASES
     assert raw <= MAX_PALLETS
 
     pool_elapsed, result = _min_timing(inputs, executor=mixed_pool)
+    serial_elapsed, _serial_result = _min_timing(inputs, executor=None)
     assert result.summary.pallets <= MAX_PALLETS
-    mark = "OK" if pool_elapsed <= STRESS_TARGET_S else "MISS (NEEDS_CONTEXT, see task-M-bench-report.md)"
+    mark = "OK" if pool_elapsed <= STRESS_TARGET_S else "MISS"
     print()
     print(
         f"worst-legal search result: SKUs={len(inputs.skus)} total_qty={total_qty} raw_bound={raw} "
-        f"pallets={result.summary.pallets} pool={pool_elapsed:.4f}s target={STRESS_TARGET_S:.2f}s  {mark}"
+        f"pallets={result.summary.pallets} pool={pool_elapsed:.4f}s target={STRESS_TARGET_S:.2f}s "
+        f"serial(info)={serial_elapsed:.4f}s  {mark}"
     )
     print(f"  meta.timings_ms={result.meta.timings_ms}")
+    assert pool_elapsed <= STRESS_TARGET_S, (
+        f"worst-legal target ({STRESS_TARGET_S}s) missed: {pool_elapsed:.4f}s (R21, task S6-perf)"
+    )
