@@ -57,11 +57,26 @@ describe('MixedTool composition (task W6)', () => {
     expect(screen.queryByTestId('mixed-summary-line')).not.toBeInTheDocument()
   })
 
-  it('"Paste rows" in the empty state opens the import dialog', () => {
+  it('"Paste rows" in the empty state opens the import dialog (exactly one button, R19/W6-F1)', () => {
     useMixedStore.getState().setRows([])
     renderMixedTool()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Paste rows' })[0]!)
+    fireEvent.click(screen.getByRole('button', { name: 'Paste rows' }))
     expect(screen.getByRole('dialog', { name: 'Paste and import rows' })).toBeInTheDocument()
+  })
+
+  it('a read-only shared view\'s empty-state Paste rows button is inert, not wired to the import dialog (R19)', () => {
+    useMixedStore.setState({ readOnly: true })
+    useMixedStore.getState().setRows([])
+    renderMixedTool()
+    fireEvent.click(screen.getByRole('button', { name: 'Paste rows' }))
+    expect(screen.queryByRole('dialog', { name: 'Paste and import rows' })).not.toBeInTheDocument()
+  })
+
+  it('a read-only shared view disables the order grid (no Add row, inputs disabled) via mixedStore.readOnly', () => {
+    useMixedStore.setState({ readOnly: true })
+    renderMixedTool()
+    expect(screen.queryByRole('button', { name: 'Add row' })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Row 1 SKU' })).toBeDisabled()
   })
 
   it('shows the summary line, build table, viewer and build list once a result loads', async () => {

@@ -301,3 +301,63 @@ describe('OrderGrid — import dialog wiring', () => {
     expect(document.activeElement).toBe(pasteButton)
   })
 })
+
+describe('OrderGrid — read-only (R19, W6-F1)', () => {
+  it('disables every cell input, select and checkbox when mixedStore.readOnly is true', () => {
+    useMixedStore.setState({ readOnly: true })
+    render(<OrderGrid />)
+    expect(screen.getByRole('textbox', { name: 'Row 1 SKU' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Row 1 Name' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Row 1 Length (in)' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Row 1 Width (in)' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Row 1 Height (in)' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Row 1 Weight (lb)' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Row 1 Qty' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Row 1 Orientation' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Row 1 Max weight on top (lb)' })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: 'Row 1 Top only' })).toBeDisabled()
+  })
+
+  it('disables the custom-orientation checkboxes when readOnly is true', () => {
+    const rowId = useMixedStore.getState().rows[0]!.id
+    useMixedStore.getState().updateRow(rowId, { allowed_upright: ['H', 'W'] })
+    useMixedStore.setState({ readOnly: true })
+    render(<OrderGrid />)
+    expect(screen.getByRole('checkbox', { name: /Row 1 Height vertical/ })).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /Row 1 Width vertical/ })).toBeDisabled()
+  })
+
+  it('hides Add row, Paste rows, Import CSV and every per-row Duplicate/Delete button when readOnly is true', () => {
+    useMixedStore.setState({ readOnly: true })
+    render(<OrderGrid />)
+    expect(screen.queryByRole('button', { name: 'Add row' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Paste rows' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Import CSV' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Duplicate row 1' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete row 1' })).not.toBeInTheDocument()
+  })
+
+  it('still allows Download template and Export CSV when readOnly is true (non-mutating actions)', () => {
+    useMixedStore.setState({ readOnly: true })
+    render(<OrderGrid />)
+    expect(screen.getByRole('button', { name: 'Download template' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument()
+  })
+})
+
+describe('OrderGrid — duplicate "Paste rows" button in the empty state (R19, W6-F1)', () => {
+  it('does not render its own Paste rows button when the order has no rows (MixedSummary owns the empty-state one)', () => {
+    useMixedStore.getState().setRows([])
+    render(<OrderGrid />)
+    expect(screen.queryByRole('button', { name: 'Paste rows' })).not.toBeInTheDocument()
+    // Import CSV, Download template and Export CSV are unaffected by the empty-order case.
+    expect(screen.getByRole('button', { name: 'Import CSV' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download template' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument()
+  })
+
+  it('renders its own Paste rows button once the order has at least one row', () => {
+    render(<OrderGrid />)
+    expect(screen.getByRole('button', { name: 'Paste rows' })).toBeInTheDocument()
+  })
+})

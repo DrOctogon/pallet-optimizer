@@ -245,13 +245,17 @@ function MixedPalletLimitsPanel() {
  * input/viewer/table trio). `App.tsx` owns the header (`ModeSwitch`/`TopBar`); this is only
  * the body.
  *
- * Known gap (reported, not fixed here): `OrderGrid` (W3, read-only for this task) has no
- * `disabled`/read-only prop, so a shared (`mixedStore.readOnly`) view's grid stays editable —
- * unlike `InputPanel`/`CaseInputPanel`, which both thread `readOnly` through every field.
+ * R19 fix round 1 (W6-F1): `OrderGrid` now reads `mixedStore.readOnly` itself (same
+ * direct-store-read convention as `PalletPicker.tsx`) and disables every cell plus the
+ * Add/Paste/Import/per-row Duplicate/Delete actions. This component additionally withholds
+ * `MixedSummary`'s empty-state `onPasteRows` callback when read-only, so that button (which
+ * `OrderGrid` can't reach — it owns its own, now-conditionally-hidden dialog instance) stays
+ * inert rather than opening an edit dialog on a shared view.
  */
 export function MixedTool() {
   const unitSystem = useAppStore((s) => s.unitSystem)
   const rows = useMixedStore((s) => s.rows)
+  const readOnly = useMixedStore((s) => s.readOnly)
   const pallet = useMixedStore((s) => s.pallet)
   const constraints = useMixedStore((s) => s.constraints)
   const selectedBuildId = useMixedStore((s) => s.selectedBuildId)
@@ -322,7 +326,7 @@ export function MixedTool() {
           skuCount={rows.length}
           topOnlySkuIds={topOnlySkuIds}
           unitSystem={unitSystem}
-          onPasteRows={() => setImportOpen(true)}
+          onPasteRows={readOnly ? undefined : () => setImportOpen(true)}
           onDownloadTemplate={handleDownloadTemplate}
         />
         <LongSearchNotice show={isLongRunning} />

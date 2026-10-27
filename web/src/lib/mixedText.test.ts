@@ -97,6 +97,13 @@ describe('unplaceable sentences (§8.1)', () => {
     )
   })
 
+  it('footprintTooLargeSentence converts to inches, rounded, in imperial (W5-I1)', () => {
+    // 1300/25.4 = 51.18... -> 51; 1100/25.4 = 43.3... -> 43; 1219.2/25.4 = 48; 1016/25.4 = 40.
+    expect(footprintTooLargeSentence('K', 1300, 1100, 1219.2, 1016, 'imperial')).toBe(
+      "SKU K is 51 × 43 in; the pallet deck is 48 × 40 in and mixed pallets don't overhang.",
+    )
+  })
+
   it('tooHeavySentence matches the §8.1 example verbatim, metric', () => {
     expect(tooHeavySentence('K', 1600, 1475, 'metric')).toBe('One case of SKU K weighs 1,600 kg; the pallet allows 1,475 kg of load.')
   })

@@ -141,6 +141,27 @@ describe('App — opening a share link dispatches to the right mode for every sc
     expect(screen.getByText('Shared view — Duplicate to edit')).toBeInTheDocument()
   })
 
+  /** R19/W6-F1: a shared v4 view's order grid must be genuinely read-only, not just the
+   * TopBar banner — every cell disabled and no Add/Paste/Import/Duplicate-row/Delete-row
+   * actions, since "Duplicate" (the TopBar project action) is the only way to edit it. */
+  it('a v4 share opens the order grid read-only: inputs disabled, no Add/Paste/Import row actions', () => {
+    render(<App />)
+    const inputs = newMixedPalletInputs('metric')
+    const payload: SharePayloadV4 = {
+      schema_version: 4,
+      unit_system: 'metric',
+      inputs,
+      view: { selected_build: 'B1', visible_layers: 2 },
+    }
+    openHash(payload)
+
+    expect(screen.getByRole('textbox', { name: 'Row 1 SKU' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Add row' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Duplicate row 1' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Delete row 1' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Import CSV' })).not.toBeInTheDocument()
+  })
+
   it('an unknown schema_version shows the malformed-link banner and falls back to Pallet mode (never into the pallet branch silently)', () => {
     useAppStore.getState().setMode('mixed')
     render(<App />)

@@ -163,6 +163,12 @@ export function OrderGrid() {
   const updateRow = useMixedStore((s) => s.updateRow)
   const setFieldError = useMixedStore((s) => s.setFieldError)
   const fieldErrors = useMixedStore((s) => s.fieldErrors)
+  // R19 (W6-F1): a shared mixed view is read-only like `InputPanel`/`CaseInputPanel` — every
+  // cell disabled and no Add/Paste/Import/per-row Duplicate/Delete action; "Duplicate" (the
+  // TopBar project action, already wired) is the only way to edit it. Read straight from the
+  // store, same convention as `PalletPicker.tsx`'s own `readOnly` read (no prop needed; this
+  // component already reads every other field directly from `useMixedStore`).
+  const readOnly = useMixedStore((s) => s.readOnly)
   const unitSystem = useAppStore((s) => s.unitSystem)
 
   const [customOpenIds, setCustomOpenIds] = useState<Set<string>>(new Set())
@@ -325,6 +331,7 @@ export function OrderGrid() {
                       aria-invalid={fieldErrors[fieldErrorKey(row.id, 'sku_id')] ? true : undefined}
                       aria-describedby={fieldErrors[fieldErrorKey(row.id, 'sku_id')] ? `mixed-row-${row.id}-sku_id-error` : undefined}
                       value={row.sku_id}
+                      disabled={readOnly}
                       onChange={(e: ChangeEvent<HTMLInputElement>) => updateRow(row.id, { sku_id: e.target.value })}
                       onBlur={(e) => handleSkuBlur(row.id, e.target.value, index)}
                     />
@@ -341,6 +348,7 @@ export function OrderGrid() {
                       aria-label={`Row ${n} Name`}
                       aria-describedby={fieldErrors[fieldErrorKey(row.id, 'name')] ? `mixed-row-${row.id}-name-error` : undefined}
                       value={row.name}
+                      disabled={readOnly}
                       onChange={(e: ChangeEvent<HTMLInputElement>) => updateRow(row.id, { name: e.target.value })}
                       onBlur={(e) => handleNameBlur(row.id, e.target.value, index)}
                     />
@@ -364,6 +372,7 @@ export function OrderGrid() {
                           aria-invalid={fieldErrors[errKey] ? true : undefined}
                           aria-describedby={fieldErrors[errKey] ? `mixed-row-${row.id}-${field}-error` : undefined}
                           value={cell.raw}
+                          disabled={readOnly}
                           onChange={(e: ChangeEvent<HTMLInputElement>) => handleNumericChange(row, field, e.target.value)}
                           onBlur={(e) => handleNumericBlur(row.id, field, e.target.value, index)}
                         />
@@ -384,6 +393,7 @@ export function OrderGrid() {
                       aria-invalid={fieldErrors[fieldErrorKey(row.id, 'qty')] ? true : undefined}
                       aria-describedby={fieldErrors[fieldErrorKey(row.id, 'qty')] ? `mixed-row-${row.id}-qty-error` : undefined}
                       value={row.qty.raw}
+                      disabled={readOnly}
                       onChange={(e: ChangeEvent<HTMLInputElement>) => handleQtyChange(row, e.target.value)}
                       onBlur={(e) => handleQtyBlur(row.id, e.target.value, index)}
                     />
@@ -397,6 +407,7 @@ export function OrderGrid() {
                     <select
                       aria-label={`Row ${n} Orientation`}
                       value={selectValue}
+                      disabled={readOnly}
                       onChange={(e: ChangeEvent<HTMLSelectElement>) => handleOrientationSelect(row, e.target.value)}
                     >
                       <option value="this">This side up</option>
@@ -412,6 +423,7 @@ export function OrderGrid() {
                               type="checkbox"
                               aria-label={`Row ${n} ${o.label}`}
                               checked={row.allowed_upright.includes(o.value)}
+                              disabled={readOnly}
                               onChange={() => toggleUpright(row, o.value)}
                             />
                             {o.label}
@@ -429,6 +441,7 @@ export function OrderGrid() {
                       aria-invalid={fieldErrors[fieldErrorKey(row.id, 'max_load_on_top')] ? true : undefined}
                       aria-describedby={fieldErrors[fieldErrorKey(row.id, 'max_load_on_top')] ? `mixed-row-${row.id}-max_load_on_top-error` : undefined}
                       value={row.max_load_on_top.raw}
+                      disabled={readOnly}
                       onChange={(e: ChangeEvent<HTMLInputElement>) => handleNumericChange(row, 'max_load_on_top', e.target.value)}
                       onBlur={(e) => handleNumericBlur(row.id, 'max_load_on_top', e.target.value, index)}
                     />
@@ -443,16 +456,21 @@ export function OrderGrid() {
                       type="checkbox"
                       aria-label={`Row ${n} Top only`}
                       checked={row.top_only}
+                      disabled={readOnly}
                       onChange={() => updateRow(row.id, { top_only: !row.top_only })}
                     />
                   </td>
                   <td>
-                    <button type="button" aria-label={`Duplicate row ${n}`} onClick={() => duplicateRow(row.id)} disabled={atCap}>
-                      Duplicate
-                    </button>
-                    <button type="button" aria-label={`Delete row ${n}`} onClick={() => removeRow(row.id)}>
-                      Delete
-                    </button>
+                    {!readOnly && (
+                      <>
+                        <button type="button" aria-label={`Duplicate row ${n}`} onClick={() => duplicateRow(row.id)} disabled={atCap}>
+                          Duplicate
+                        </button>
+                        <button type="button" aria-label={`Delete row ${n}`} onClick={() => removeRow(row.id)}>
+                          Delete
+                        </button>
+                      </>
+                    )}
                   </td>
                 </tr>
               )
@@ -462,19 +480,29 @@ export function OrderGrid() {
       </div>
 
       <div className="order-grid-toolbar">
-        <button type="button" onClick={addRow} disabled={atCap} aria-describedby={rowCountId}>
-          Add row
-        </button>
+        {!readOnly && (
+          <button type="button" onClick={addRow} disabled={atCap} aria-describedby={rowCountId}>
+            Add row
+          </button>
+        )}
         <p id={rowCountId}>
           {rows.length} of {MAX_ROWS} SKUs
         </p>
         <OrderTotals rows={rows} unitSystem={unitSystem} />
-        <button type="button" ref={pasteButtonRef} onClick={() => openImportFrom(pasteButtonRef.current)}>
-          Paste rows
-        </button>
-        <button type="button" ref={importButtonRef} onClick={() => openImportFrom(importButtonRef.current)}>
-          Import CSV
-        </button>
+        {/* R19 (W6-F1): hidden entirely when readOnly (no Paste action on a shared view), and
+            hidden while the order is empty even when editable — `MixedSummary`'s own
+            empty-state message already offers a "Paste rows" button there, and showing two
+            buttons with the same label at once was the duplicate this ruling calls out. */}
+        {!readOnly && rows.length > 0 && (
+          <button type="button" ref={pasteButtonRef} onClick={() => openImportFrom(pasteButtonRef.current)}>
+            Paste rows
+          </button>
+        )}
+        {!readOnly && (
+          <button type="button" ref={importButtonRef} onClick={() => openImportFrom(importButtonRef.current)}>
+            Import CSV
+          </button>
+        )}
         <button type="button" onClick={handleDownloadTemplate}>
           Download template
         </button>
