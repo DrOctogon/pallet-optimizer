@@ -15,6 +15,23 @@ from mixed.oracle import check_result
 INSTANCE_COUNT = 200
 
 
+def test_generator_includes_heavy_skus_at_least_10pct_of_the_time():
+    """Spec brief / R15 coverage: the 200-instance generator must include
+    at least one heavy SKU (a full layer heavier than payload) in at
+    least 10% of instances, so the property test actually exercises the
+    R15 capped-layer path end to end, not just small/ordinary weights."""
+    from mixed.instances import _PAYLOAD_KG
+    from mixed.instances import seeded_instances as _seeded
+
+    instances = _seeded(INSTANCE_COUNT)
+    heavy_instances = sum(
+        1 for inputs in instances if any(sku.weight_kg >= 0.5 * _PAYLOAD_KG for sku in inputs.skus)
+    )
+    assert heavy_instances >= INSTANCE_COUNT * 0.10, (
+        f"only {heavy_instances}/{INSTANCE_COUNT} instances include a heavy SKU"
+    )
+
+
 def test_property_200_seeded_instances_oracle_clean_and_never_worse_than_separate():
     instances = seeded_instances(INSTANCE_COUNT)
     assert len(instances) == INSTANCE_COUNT

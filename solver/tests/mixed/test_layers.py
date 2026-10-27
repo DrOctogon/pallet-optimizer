@@ -3,6 +3,7 @@ bands, mixed-layer packing (C6 centring). Spec: §5.1 steps 3-5, §5.3,
 §5.4, C6; criteria 1-2.
 """
 
+import pytest
 from palletopt_solver.mixed import skulayer
 from palletopt_solver.mixed.geom import Budget, Item, LayerPlan, Placed, Rect, SkuLayer
 from palletopt_solver.mixed.layers import centre, full_layer, height_bands, pack_bands, partial_layer
@@ -275,3 +276,20 @@ def test_centre_already_centred_layer_is_a_noop():
 def test_centre_empty_layer_is_a_noop():
     layer = LayerPlan(kind="mixed", height=0, placements=())
     assert centre(layer, deck_l=1_000_000, deck_w=500_000) is layer
+
+
+# --------------------------------------------------------------------------
+# R17 (S4-M1): pack_bands fails loudly, never silently drops items
+# --------------------------------------------------------------------------
+
+
+def test_r17_pack_bands_raises_when_a_weight_capped_subset_cannot_be_placed():
+    """R17: if the weight-capped leading subset the placer is offered
+    can't be placed at all (simulated here with a footprint far bigger
+    than the deck, which no placer can ever place), `pack_bands` must
+    raise `AssertionError` -- never silently `break` and drop the rest
+    of the band."""
+    oversized_item = _item(0, dz=100_000, weight=1, dx=2_000_000, dy=2_000_000)
+    budget = _budget()  # deck is DECK_L x DECK_W = 1,219,200 x 1,016,000 um
+    with pytest.raises(AssertionError):
+        pack_bands([[oversized_item]], "extreme_point", budget, kind="mixed")

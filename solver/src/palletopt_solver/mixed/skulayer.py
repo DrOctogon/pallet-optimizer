@@ -41,7 +41,7 @@ from palletopt_solver.mixed.geom import Rect, SkuLayer, Unplaceable
 from palletopt_solver.mixed.limits import POOL_MIN_SKUS
 from palletopt_solver.mixed.models import MixedPalletInputs
 from palletopt_solver.pipeline import solve
-from palletopt_solver.units import q_floor
+from palletopt_solver.units import q_floor, qw_floor
 
 # §5.1 step 2: the padded request has no real weight limit (payload is
 # checked separately, up front and independent of upright) and exactly
@@ -158,7 +158,9 @@ def _harvest(
     """
     case_mg = qw(weight_kg)
     pallet_mg = qw(pallet.weight_kg)
-    max_gross_mg = qw(max_gross_weight_kg)
+    # R18: max_gross_weight_kg is an upper limit, so it floors (never
+    # rounds) -- matching build.py's _budget and the T1 oracle.
+    max_gross_mg = qw_floor(max_gross_weight_kg)
     payload_mg = max_gross_mg - pallet_mg
 
     # Classification order (spec §5.1 step 2): TOO_HEAVY first,

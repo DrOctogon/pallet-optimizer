@@ -281,6 +281,25 @@ def test_all_skus_unplaceable_zero_pallets_no_crash():
 
 
 # --------------------------------------------------------------------------
+# R18: payload floors max_gross_weight_kg, never rounds it
+# --------------------------------------------------------------------------
+
+
+def test_r18_budget_payload_floors_max_gross_weight_not_rounds():
+    """R18: `payload = qw_floor(max_gross_weight_kg) - qw(pallet.weight_kg)`.
+    1500.0000006 kg rounds UP to 1,500,000,001 mg with `qw` but floors DOWN
+    to 1,500,000,000 mg with `qw_floor`; the budget's payload must reflect
+    the floor (1,475,000,000 mg with the GMA pallet's 25 kg), never the
+    1 mg-more-generous rounded value."""
+    from palletopt_solver.mixed.build import _budget
+
+    sku = _sku("A", 400.0, 300.0, 250.0, 12.0, 1, allowed_upright=["H"])
+    inputs = _inputs([sku], max_gross_weight_kg=1500.0000006)
+    budget = _budget(inputs)
+    assert budget.payload == 1_475_000_000
+
+
+# --------------------------------------------------------------------------
 # Sabotage check (contract step 4): drop the crush check in `can_add`.
 # --------------------------------------------------------------------------
 #

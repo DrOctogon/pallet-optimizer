@@ -134,7 +134,8 @@ def pack_bands(
     remaining items; whatever the placer leaves unplaced, plus whatever
     the weight cap held back, carries over to the next layer in the same
     order. Each layer's height is its tallest placed case; every layer is
-    centred (C6)."""
+    centred (C6). R17: raises `AssertionError` rather than silently
+    dropping items if a capped subset can't be placed at all."""
     placer_fn = PLACERS[placer]
     layers: list[LayerPlan] = []
     for band in bands:
@@ -150,10 +151,17 @@ def pack_bands(
             rest = items[len(subset) :]
             placed, unplaced = placer_fn(budget.deck_l, budget.deck_w, subset)
             if not placed:
-                # Nothing in the capped subset fits the deck at all (should
-                # not happen for harvested footprints, which already passed
-                # a single-case placement); stop rather than loop forever.
-                break
+                # R17: nothing in the capped (non-empty, by construction --
+                # the loop above always accepts at least the first item)
+                # subset fit the deck at all. Harvested footprints already
+                # passed a single-case placement, so this should not happen;
+                # a silent `break` would drop `subset` and `rest` with no
+                # signal, violating the "no case lost" invariant. Fail loud.
+                raise AssertionError(
+                    f"pack_bands: a weight-capped subset of {len(subset)} item(s) "
+                    f"(kind={kind!r}) could not be placed at all by the {placer!r} placer "
+                    "on an empty deck -- no case may be silently dropped"
+                )
             height = max(p.item.dz for p in placed)
             layer = LayerPlan(kind=kind, height=height, placements=tuple(placed))
             layers.append(centre(layer, budget.deck_l, budget.deck_w))

@@ -33,7 +33,7 @@ from fractions import Fraction
 
 from palletopt_solver.mixed.geom import Budget, Item, LayerPlan, SkuLayer
 from palletopt_solver.mixed.layers import full_layer, height_bands, pack_bands, partial_layer
-from palletopt_solver.mixed.limits import MAX_PALLETS
+from palletopt_solver.mixed.limits import MAX_PALLETS, MixedLimitError, all_plans_abandoned_message
 from palletopt_solver.mixed.stacking import can_add, density
 
 PLAN_ORDER = (
@@ -56,12 +56,46 @@ def _as_top_only(layer: LayerPlan) -> LayerPlan:
     return LayerPlan(kind="top", height=layer.height, placements=placements)
 
 
-def _k_for_sku(sku: SkuLayer, budget: Budget, *, is_top_only: bool) -> int:
-    """§5.4: `k = min(k_h, k_w, k_c)`, `k = 1` for top-only SKUs."""
+def _effective_full_count(sku: SkuLayer, budget: Budget) -> int:
+    """R15 (S4-C1): the case count of this SKU's *working* full layer.
+
+    `skulayer.py`'s `TOO_HEAVY` check only rules out a single case
+    heavier than `budget.payload`; it says nothing about a full layer's
+    total weight (`sku.n * sku.weight`), which can still exceed the
+    pallet's payload. When it does, the working layer is capped to
+    `m = floor(payload / weight)` cases (`>= 1`, since a single case
+    over payload was already ruled out upstream) and used in place of
+    the full layer everywhere a full layer would otherwise be built.
+    """
+    if sku.n * sku.weight <= budget.payload:
+        return sku.n
+    m = budget.payload // sku.weight
+    assert m >= 1, "a single case heavier than payload should be TOO_HEAVY upstream, not reach plans.py"
+    return m
+
+
+def _full_or_capped_layer(sku: SkuLayer, budget: Budget) -> LayerPlan:
+    """R15: `full_layer` when the SKU's real full layer fits the
+    payload, else a `partial_layer` of `_effective_full_count` cases
+    (`kind = \"partial\"`), the nearest-centre subset of the full layer's
+    own rects, used in its place."""
+    n_eff = _effective_full_count(sku, budget)
+    if n_eff == sku.n:
+        return full_layer(sku, budget.deck_l, budget.deck_w)
+    return partial_layer(sku, n_eff, budget.deck_l, budget.deck_w)
+
+
+def _k_for_sku(sku: SkuLayer, budget: Budget, *, is_top_only: bool, n_eff: int) -> int:
+    """§5.4: `k = min(k_h, k_w, k_c)`, `k = 1` for top-only SKUs. `k_w`
+    is computed against `n_eff` (R15: the *working* layer's case count,
+    capped below `sku.n` when the real full layer would be too heavy),
+    never `sku.n` directly -- a capped layer already consumes the whole
+    payload by construction, so this always yields `k_w == 1` for a
+    capped SKU, never a silent double-up."""
     if is_top_only:
         return 1
     k_h = budget.usable_h // sku.dz
-    k_w = budget.payload // (sku.n * sku.weight)
+    k_w = budget.payload // (n_eff * sku.weight)
     crush_limit = budget.crush_limit[sku.sku_index]
     k_c = (crush_limit // sku.weight) + 1 if crush_limit is not None else k_h + k_w + 1
     return max(1, min(k_h, k_w, k_c))
@@ -71,28 +105,28 @@ def separate_plan(
     skus: Sequence[SkuLayer], qty: Sequence[int], budget: Budget, *, top_only: Sequence[bool]
 ) -> list[list[LayerPlan]] | None:
     """§5.4: each placeable SKU gets its own dedicated pallets, in input
-    order. Identical full layers stack in columns of `k`; the remainder
-    becomes one partial layer, placed on the last such pallet if
-    `can_add` passes, else a new pallet. `None` if the total pallet count
-    would exceed `MAX_PALLETS` (abandoned)."""
+    order. Identical full (or R15-capped) layers stack in columns of
+    `k`; the remainder becomes one partial layer, placed on the last
+    such pallet if `can_add` passes, else a new pallet. `None` if the
+    total pallet count would exceed `MAX_PALLETS` (abandoned)."""
     pallets: list[list[LayerPlan]] = []
     for sku, q in zip(skus, qty, strict=True):
         is_top = top_only[sku.sku_index]
-        n = sku.n
+        n = _effective_full_count(sku, budget)
         full = q // n
         rem = q % n
-        k = _k_for_sku(sku, budget, is_top_only=is_top)
+        k = _k_for_sku(sku, budget, is_top_only=is_top, n_eff=n)
 
         whole_pallets, leftover_full = divmod(full, k)
         for _ in range(whole_pallets):
-            layer = full_layer(sku, budget.deck_l, budget.deck_w)
+            layer = _full_or_capped_layer(sku, budget)
             if is_top:
                 layer = _as_top_only(layer)
             pallets.append([layer for _ in range(k)])
 
         last: list[LayerPlan] = []
         for _ in range(leftover_full):
-            layer = full_layer(sku, budget.deck_l, budget.deck_w)
+            layer = _full_or_capped_layer(sku, budget)
             if is_top:
                 layer = _as_top_only(layer)
             last.append(layer)
@@ -143,21 +177,21 @@ def mixed_plan(
     tol_ppm: int,
     top_only: Sequence[bool],
 ) -> list[list[LayerPlan]] | None:
-    """§5.1 step 4: full layers as slabs; remainders pooled, split into
-    normal and top-only streams, each height-banded and packed; every
-    layer then ordered and first-fit assigned (§5.3)."""
+    """§5.1 step 4: full (or R15-capped) layers as slabs; remainders
+    pooled, split into normal and top-only streams, each height-banded
+    and packed; every layer then ordered and first-fit assigned (§5.3)."""
     all_layers: list[LayerPlan] = []
     normal_items: list[Item] = []
     top_items: list[Item] = []
 
     for sku, q in zip(skus, qty, strict=True):
         is_top = top_only[sku.sku_index]
-        n = sku.n
+        n = _effective_full_count(sku, budget)
         full = q // n
         rem = q % n
 
         for _ in range(full):
-            layer = full_layer(sku, budget.deck_l, budget.deck_w)
+            layer = _full_or_capped_layer(sku, budget)
             if is_top:
                 layer = _as_top_only(layer)
             all_layers.append(layer)
@@ -187,7 +221,14 @@ def assign_first_fit(layers: Sequence[LayerPlan], budget: Budget) -> list[list[L
     among themselves, onto the first open pallet whose top isn't already
     a top-only layer and that passes `can_add`; a pallet that receives a
     top-only layer is closed. `None` if the pallet count would exceed
-    `MAX_PALLETS` (abandoned)."""
+    `MAX_PALLETS` (abandoned).
+
+    R15: `can_add` is checked for every placement, including a layer
+    that would open a brand-new, still-empty pallet -- a layer that
+    cannot even start a fresh pallet on its own is a bug upstream (the
+    layer itself should already have been capped to the payload), never
+    a silently-emitted invalid pallet.
+    """
     normal = sorted((layer for layer in layers if layer.kind != "top"), key=_layer_sort_key)
     topped = sorted((layer for layer in layers if layer.kind == "top"), key=_layer_sort_key)
 
@@ -198,6 +239,12 @@ def assign_first_fit(layers: Sequence[LayerPlan], budget: Budget) -> list[list[L
             if can_add(pallet, layer, budget):
                 pallet.append(layer)
                 return True
+        if not can_add([], layer, budget):
+            sku_indices = sorted({p.item.sku_index for p in layer.placements})
+            raise AssertionError(
+                f"layer (kind={layer.kind!r}, sku_index(es)={sku_indices}) cannot be placed even "
+                "alone on a fresh, empty pallet -- it should have been capped to the payload upstream"
+            )
         pallets.append([layer])
         return len(pallets) <= MAX_PALLETS
 
@@ -258,6 +305,9 @@ def run_portfolio(
                 best_name, best_pallets, best_score = name, pallets, score
 
     if best_pallets is None or best_name is None:
-        raise RuntimeError("every candidate plan was abandoned (exceeded MAX_PALLETS)")
+        # R16: a typed, documented exception (not a bare RuntimeError) so
+        # the API layer (and S5's build.py, which lets this propagate) can
+        # map it to a 422 at ["body", "skus"] without guessing at intent.
+        raise MixedLimitError(all_plans_abandoned_message())
 
     return best_name, best_pallets, plans_tried

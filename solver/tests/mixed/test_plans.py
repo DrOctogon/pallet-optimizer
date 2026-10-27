@@ -5,9 +5,10 @@
 
 import random
 
+import pytest
 from palletopt_solver.mixed import plans, skulayer
 from palletopt_solver.mixed.geom import Budget, LayerPlan, SkuLayer
-from palletopt_solver.mixed.limits import MAX_TOTAL_CASES
+from palletopt_solver.mixed.limits import MAX_TOTAL_CASES, MixedLimitError, all_plans_abandoned_message
 from palletopt_solver.mixed.models import MixedConstraints, MixedPalletInputs, MixedSku
 from palletopt_solver.mixed.plans import (
     PLAN_ORDER,
@@ -381,3 +382,119 @@ def test_plan_order_is_the_documented_tuple():
 
 def test_assign_first_fit_empty_input():
     assert assign_first_fit([], _budget(n_skus=1)) == []
+
+
+# --------------------------------------------------------------------------
+# R15 (S4-C1): a full layer heavier than payload is capped, never emitted
+# --------------------------------------------------------------------------
+
+
+def test_r15_heavy_sku_k_formula_never_picks_k_w_zero():
+    """R15: SKU B's full layer (n=10 x 160kg = 1,600kg) is heavier than the
+    GMA payload (1,475kg) -- the old `k_w = payload // (sku.n * sku.weight)`
+    would floor to 0 and the `max(1, ...)` clamp would still silently
+    return k=1 for the UNCAPPED (too-heavy) full layer. `_k_for_sku` must
+    be fed the R15-capped `n_eff` (m=9 here) instead, which is weight-safe
+    by construction."""
+    skus_wire = [_sku("B", 400.0, 300.0, 250.0, 160.0, 30, allowed_upright=["H"])]
+    placeable, qty = _harvest_all(skus_wire)
+    sku = placeable[0]
+    assert sku.n == 10
+    budget = _budget(n_skus=1)
+
+    n_eff = plans._effective_full_count(sku, budget)
+    assert n_eff == 9  # floor(1_475_000_000 / 160_000_000) = 9
+
+    k = plans._k_for_sku(sku, budget, is_top_only=False, n_eff=n_eff)
+    assert k == 1
+    layer = plans._full_or_capped_layer(sku, budget)
+    assert layer.kind == "partial"
+    assert len(layer.placements) == 9
+    assert layer.weight() <= budget.payload
+
+
+def test_r15_two_sku_gma_order_every_pallet_under_gross_limit_oracle_clean():
+    """R15's named regression: SKU A (30 kg, qty 120, n=10 -> 300 kg/layer,
+    fine) and SKU B (160 kg, qty 30, n=10 -> 1,600 kg/layer > 1,475 kg
+    payload -> m=9) on the GMA pallet. Every pallet's gross must stay
+    <= 1500 kg, all 30 of SKU B's cases must be placed, and the independent
+    T1 oracle (through `build_mixed_pallets`) must see no violations."""
+    from palletopt_solver.mixed.build import build_mixed_pallets
+
+    from mixed.oracle import check_result
+
+    sku_a = _sku("A", 400.0, 300.0, 250.0, 30.0, 120, allowed_upright=["H"])
+    sku_b = _sku("B", 400.0, 300.0, 250.0, 160.0, 30, allowed_upright=["H"])
+    inputs = _inputs([sku_a, sku_b])
+    result = build_mixed_pallets(inputs)
+
+    assert result.unplaceable == []
+    a_total = next(t for t in result.sku_totals if t.sku_id == "A")
+    b_total = next(t for t in result.sku_totals if t.sku_id == "B")
+    assert a_total.placed == 120
+    assert b_total.placed == 30
+
+    for build in result.builds:
+        assert build.gross_weight_kg <= 1500.0 + 1e-9
+
+    violations = check_result(inputs, result)
+    assert violations == [], f"oracle violations: {violations}"
+
+
+def test_r15_separate_plan_directly_caps_the_heavy_sku_layer():
+    """Same scenario, `separate_plan` in isolation: SKU B's columns are
+    all k=1 (capped layers, weight-safe by construction) and every
+    pallet's own layer weight stays within payload."""
+    skus_wire = [_sku("B", 400.0, 300.0, 250.0, 160.0, 30, allowed_upright=["H"])]
+    placeable, qty = _harvest_all(skus_wire)
+    budget = _budget(n_skus=1)
+
+    pallets = separate_plan(placeable, qty, budget, top_only=_no_top_only(1))
+    assert pallets is not None
+    assert sum(_pallet_cases(p) for p in pallets) == 30
+    for pallet in pallets:
+        assert len(pallet) == 1  # k=1 forced, never doubled up
+        assert pallet[0].weight() <= budget.payload
+
+
+def test_r15_assign_first_fit_asserts_if_a_layer_cannot_open_a_fresh_pallet():
+    """R15: `assign_first_fit` must call `can_add` even for the very first
+    layer on a brand-new, empty pallet -- a layer too heavy to start a
+    fresh pallet at all is a bug upstream and must raise loudly, never be
+    silently appended as an invalid pallet."""
+    from palletopt_solver.mixed.geom import Rect
+    from palletopt_solver.mixed.layers import full_layer
+
+    oversized_sku = SkuLayer(
+        sku_index=0,
+        upright="H",
+        n=1,
+        rects=(Rect(x=0, y=0, dx=100_000, dy=100_000),),
+        dz=100_000,
+        weight=2_000_000_000,  # 2,000 kg: heavier than any budget below
+        family="test",
+        proven_optimal=True,
+    )
+    layer = full_layer(oversized_sku, deck_l=1_000_000, deck_w=1_000_000)
+    budget = _budget(n_skus=1, payload=1_000_000_000)  # 1,000 kg, less than the layer's 2,000 kg
+
+    with pytest.raises(AssertionError):
+        assign_first_fit([layer], budget)
+
+
+# --------------------------------------------------------------------------
+# R16 (S4-I1): every plan abandoned raises the typed MixedLimitError
+# --------------------------------------------------------------------------
+
+
+def test_r16_run_portfolio_raises_mixed_limit_error_with_exact_message(monkeypatch):
+    monkeypatch.setattr(plans, "MAX_PALLETS", 0)
+    skus_wire = [_sku("X", 400.0, 300.0, 250.0, 10.0, 4, allowed_upright=["H"])]
+    placeable, qty = _harvest_all(skus_wire)
+    budget = _budget(n_skus=1)
+
+    with pytest.raises(MixedLimitError) as exc_info:
+        run_portfolio(placeable, qty, budget, top_only=_no_top_only(1))
+
+    assert exc_info.value.message == all_plans_abandoned_message()
+    assert str(exc_info.value) == all_plans_abandoned_message()

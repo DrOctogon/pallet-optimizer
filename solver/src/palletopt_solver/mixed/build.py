@@ -16,18 +16,19 @@ from palletopt_solver.units import q, q_floor, qw, qw_floor
 
 
 def _budget(inputs: MixedPalletInputs) -> Budget:
-    """§5.1: the per-request `Budget`, integer µm/mg. `max_load_height_mm`
-    and each SKU's `max_load_on_top_kg` are upper limits, so they floor
-    (`q_floor`/`qw_floor`, matching `skulayer.py`'s and the oracle's own
-    convention for these same fields); `max_gross_weight_kg`, the pallet's
-    own dimensions and weight are regular quantities (`q`/`qw`, matching
-    `skulayer.py`'s `_harvest`). `crush_limit` is indexed by `sku_index`,
-    one entry per SKU in the original request order (`None` = unlimited).
+    """§5.1: the per-request `Budget`, integer µm/mg. `max_load_height_mm`,
+    `max_gross_weight_kg` (R18) and each SKU's `max_load_on_top_kg` are all
+    upper limits, so they floor (`q_floor`/`qw_floor`, matching
+    `skulayer.py`'s and the oracle's own convention for these same
+    fields); the pallet's own dimensions and weight are regular
+    quantities (`q`/`qw`, matching `skulayer.py`'s `_harvest`).
+    `crush_limit` is indexed by `sku_index`, one entry per SKU in the
+    original request order (`None` = unlimited).
     """
     pallet = inputs.pallet
     constraints = inputs.constraints
     usable_h = q_floor(constraints.max_load_height_mm) - q(pallet.height_mm)
-    payload = qw(constraints.max_gross_weight_kg) - qw(pallet.weight_kg)
+    payload = qw_floor(constraints.max_gross_weight_kg) - qw(pallet.weight_kg)
     crush_limit = tuple(
         qw_floor(sku.max_load_on_top_kg) if sku.max_load_on_top_kg is not None else None
         for sku in inputs.skus

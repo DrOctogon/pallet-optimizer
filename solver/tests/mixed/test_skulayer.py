@@ -151,6 +151,22 @@ def test_criterion_6_too_heavy():
     assert outcome.detail
 
 
+def test_r18_too_heavy_check_floors_max_gross_weight_not_rounds():
+    """R18: the TOO_HEAVY payload uses `qw_floor(max_gross_weight_kg)`,
+    never `qw`'s round-to-nearest. 1500.0000006 kg rounds UP to
+    1,500,000,001 mg with `qw` but floors DOWN to 1,500,000,000 mg with
+    `qw_floor`; with the GMA pallet's 25 kg, payload floors to
+    1,475,000,000 mg. A case weighing exactly 1,475,000,001 mg
+    (1475.000001 kg) -- 1 mg over the floored payload, but AT the
+    un-floored (rounded) payload -- must still be TOO_HEAVY."""
+    sku = _sku("H", 400.0, 300.0, 250.0, 1475.000001, 1, allowed_upright=["H"])
+    outcomes, degraded = skulayer.classify_and_harvest(_inputs([sku], max_gross_weight_kg=1500.0000006))
+    assert degraded is False
+    outcome = outcomes[0]
+    assert isinstance(outcome, Unplaceable)
+    assert outcome.reason == "TOO_HEAVY"
+
+
 def test_criterion_6_footprint_too_fine():
     sku = _sku("E", 10.0, 10.0, 10.0, 0.01, 5000, allowed_upright=["H"])
     outcome = _single(sku)
