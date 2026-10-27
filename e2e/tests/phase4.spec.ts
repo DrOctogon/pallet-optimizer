@@ -115,6 +115,16 @@ test('Mixed pallet end-to-end flow: paste, build list selects a layer, CSV impor
   await expect(page.getByTestId('mixed-legend-Y')).toBeVisible()
   await expect(page.getByTestId('mixed-legend-T')).toBeVisible()
 
+  // R31/E1-I1: the legend's own `.mixed-legend-swatch` elements carry the actual colour
+  // (`MixedLegend.tsx`'s `backgroundColor: MIXED_PALETTE[colorIndex]`) — assert the three
+  // computed colours are pairwise distinct, not just that the swatches render at all (a bug
+  // that rendered all three the same colour, or always grey/uninitialized, would otherwise
+  // still pass).
+  const swatchColor = (skuId: string) =>
+    page.locator(`[data-testid="mixed-legend-${skuId}"] .mixed-legend-swatch`).evaluate((el) => getComputedStyle(el).backgroundColor)
+  const [colorX, colorY, colorT] = await Promise.all([swatchColor('X'), swatchColor('Y'), swatchColor('T')])
+  expect(new Set([colorX, colorY, colorT]).size, `expected 3 distinct swatch colours, got X=${colorX} Y=${colorY} T=${colorT}`).toBe(3)
+
   // --- The build list names layer 1 and layer 2 (T on top) ----------------------------------
   const buildList = page.getByTestId('build-list-B1')
   await expect(buildList).toContainText('Layer 1 · Mixed · 4 × X, 4 × Y')
@@ -129,8 +139,26 @@ test('Mixed pallet end-to-end flow: paste, build list selects a layer, CSV impor
   // a quoted name containing a comma, _mm/_kg headers) -> results update ----------------------
   await importCsvFile(page, ORDER_8_CSV)
   await expect(page.locator('#order-grid-row-count')).toHaveText('8 of 150 SKUs')
-  await expect(page.getByTestId('mixed-summary-line')).toContainText('5 pallets (5 builds)')
+  // R25/R28 fixed the solver's order-8 regression (was 5 pallets/5 builds pre-stack-plan);
+  // confirmed live against the running API 2026-10-27: 2 pallets (2 builds), 54 cases.
+  await expect(page.getByTestId('mixed-summary-line')).toContainText('2 pallets (2 builds)')
   await expect(page.getByTestId('mixed-summary-line')).toContainText('54 cases')
+
+  // --- R31/E1-I2: the fixture's whole reason for existing (BOM, CRLF, a quoted name with an
+  // embedded comma, explicit-unit headers) is otherwise asserted only by proxy (aggregate row
+  // count / summary numbers), which wouldn't catch a parser that mis-split the quoted
+  // "Widget, Deluxe" field and shifted later columns by one but still summed to a plausible
+  // total. Assert row 1's cells directly, one cell at a time, and that the first SKU cell
+  // carries no leftover BOM character. -------------------------------------------------------
+  const skuCell = page.getByLabel('Row 1 SKU')
+  await expect(skuCell).toHaveValue('SKU-A')
+  expect((await skuCell.inputValue()).codePointAt(0)).not.toBe(0xfeff)
+  await expect(page.getByLabel('Row 1 Name')).toHaveValue('Widget, Deluxe')
+  await expect(page.getByLabel('Row 1 Length (mm)')).toHaveValue('300')
+  await expect(page.getByLabel('Row 1 Width (mm)')).toHaveValue('200')
+  await expect(page.getByLabel('Row 1 Height (mm)')).toHaveValue('150')
+  await expect(page.getByLabel('Row 1 Weight (kg)')).toHaveValue('5')
+  await expect(page.getByLabel('Row 1 Qty')).toHaveValue('10')
 
   // --- Import a 40-row file -> legend and build list render, and every SKU past the 12th is
   // identifiable by its text label (the repeat-colour note's whole point, R11-adjacent) -------
@@ -189,9 +217,11 @@ test('Mixed pallet end-to-end flow: paste, build list selects a layer, CSV impor
   expect(pdfPath).not.toBeNull()
   const pdfBytes = readFileSync(pdfPath!)
   expect(pdfBytes.subarray(0, 5).toString('latin1')).toBe('%PDF-')
-  // Spec §12/R22: page 1 (inputs/summary/unplaceable, continuing for the >30-row SKU table)
-  // plus one page per build (one build here) — at least 2 pages.
-  expect(countPdfPages(pdfBytes)).toBeGreaterThanOrEqual(2)
+  // Spec §12/R22/R31.3: exact, not a loose bound. This fixture (40 SKU rows chunked at
+  // MAX_SKU_ROWS_PER_PAGE=30 -> 2 intro pages, 1 build -> 1 build page) is 3 pages, confirmed
+  // live 2026-10-27 against POST /api/mixed-pallet/report.pdf with this exact order. A bug that
+  // silently dropped the build page (leaving only the two intro pages) would fail this.
+  expect(countPdfPages(pdfBytes)).toBe(3)
 
   // --- No console/page errors across the whole flow ------------------------------------------
   expect(pageErrors, `uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([])
