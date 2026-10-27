@@ -1,12 +1,13 @@
 """Tests for `POST /api/mixed-pallet/report.pdf` (design spec §9, §6
-report row, P-I6, A-I7; task A2).
+report row, P-I6, A-I7; task A2; fix round 1 R22).
 
 Follows `test_report_case.py`'s method: PDF *text* is asserted on the
-pure line-building functions in `report_mixed.py` (the same functions
-`build_mixed_report` draws from), never by parsing a compressed PDF
-content stream. Structural PDF checks (status, content-type,
-`/MediaBox`, page counts via `/Type /Page` occurrences) run against the
-real endpoint, the same way `test_report.py`/`test_report_vehicle.py` do.
+pure line/field-building functions in `report_mixed.py` (the same
+functions `build_mixed_report` draws from), never by parsing a
+compressed PDF content stream. Structural PDF checks (status,
+content-type, `/MediaBox`, page counts via `/Type /Page` occurrences)
+run against the real endpoint, the same way `test_report.py`/
+`test_report_vehicle.py` do.
 
 The 61-build case monkeypatches `routes_mixed.run_mixed` to return a
 synthetic `MixedPalletResult` directly, rather than building a real
@@ -21,14 +22,21 @@ import re
 import palletopt_api.main as api_main
 import palletopt_api.routes_mixed as routes_mixed
 from palletopt_api.report_mixed import (
+    BUILD_LIST_HEADERS,
     FOOTER_NOTE,
     MAX_BUILD_PAGES,
+    SKU_TABLE_HEADERS,
     build_header_lines,
+    build_list_row_fields,
+    layer_band_label,
     layer_detail_line,
     over_60_note,
     pallet_lines,
     select_builds,
-    sku_row_text,
+    side_elevation_caption,
+    sku_row_fields,
+    strategy_label,
+    summary_line_text,
     summary_lines,
     unplaceable_lines,
 )
@@ -180,34 +188,107 @@ def test_pallet_lines_metric_has_no_imperial_units():
     assert "kg" in text
 
 
-def test_sku_row_text_has_id_qty_and_orientation():
+# --- R22.2: SKU table is a real table (header row + aligned columns) --
+
+
+def test_sku_table_headers_has_eight_named_columns():
+    assert SKU_TABLE_HEADERS == [
+        "SKU",
+        "Name",
+        "L \u00d7 W \u00d7 H",
+        "Weight",
+        "Qty",
+        "Orientation",
+        "Max weight on top",
+        "Top only",
+    ]
+
+
+def test_sku_row_fields_matches_header_count():
     from palletopt_solver.mixed import MixedSku
 
     sku = MixedSku.model_validate(_sku("X", qty=4, max_load_on_top_kg=12.0, top_only=True))
-    row = sku_row_text(sku, "metric")
-    assert "X" in row
-    assert "qty 4" in row
-    assert "H" in row
-    assert "top only Yes" in row
-    assert "max on top" in row
+    fields = sku_row_fields(sku, "metric")
+    assert len(fields) == len(SKU_TABLE_HEADERS)
 
 
-def test_sku_row_text_no_limit_when_max_on_top_is_none():
+def test_sku_row_fields_has_id_qty_orientation_and_top_only():
     from palletopt_solver.mixed import MixedSku
 
-    sku = MixedSku.model_validate(_sku("Y", max_load_on_top_kg=None))
-    row = sku_row_text(sku, "metric")
-    assert "No limit" in row
-    assert "top only No" in row
+    sku = MixedSku.model_validate(
+        _sku("X", qty=4, max_load_on_top_kg=12.0, top_only=True, allowed_upright=["H"])
+    )
+    fields = sku_row_fields(sku, "metric")
+    assert fields[0] == "X"
+    assert fields[4] == "4"
+    assert fields[5] == "This side up"
+    assert fields[7] == "Yes"
+    assert "No limit" not in fields[6]
 
 
-def test_summary_lines_mentions_pallets_builds_and_cases():
+def test_sku_row_fields_no_limit_when_max_on_top_is_none():
+    from palletopt_solver.mixed import MixedSku
+
+    sku = MixedSku.model_validate(_sku("Y", max_load_on_top_kg=None, top_only=False))
+    fields = sku_row_fields(sku, "metric")
+    assert fields[6] == "No limit"
+    assert fields[7] == "No"
+
+
+def test_sku_row_fields_any_side_up_when_all_three_uprights_allowed():
+    from palletopt_solver.mixed import MixedSku
+
+    sku = MixedSku.model_validate(_sku("Z", allowed_upright=["H", "W", "L"]))
+    fields = sku_row_fields(sku, "metric")
+    assert fields[5] == "Any side up"
+
+
+def test_sku_row_fields_custom_orientation_shows_the_letters():
+    from palletopt_solver.mixed import MixedSku
+
+    sku = MixedSku.model_validate(_sku("Z", allowed_upright=["H", "W"]))
+    fields = sku_row_fields(sku, "metric")
+    assert fields[5] == "H/W"
+
+
+# --- R22.3: plurals matching mixedText.ts's summaryLine wording --------
+
+
+def test_summary_line_text_singular_pallet_build_and_case():
     result = _synthetic_result([_one_layer_build("B1")])
-    lines = summary_lines(result, "metric")
-    text = "\n".join(lines)
-    assert "1 pallets" in text
-    assert "1 builds" in text
-    assert "1 cases" in text
+    text = summary_line_text(result.summary)
+    assert "1 pallet (1 build)" in text
+    assert "1 case" in text
+    assert "1 pallets" not in text
+    assert "1 builds" not in text
+    assert "1 cases" not in text
+
+
+def test_summary_line_text_pluralizes_for_multiple():
+    result = _synthetic_result([_one_layer_build("B1", sku_id="A"), _one_layer_build("B2", sku_id="B")])
+    text = summary_line_text(result.summary)
+    assert "2 pallets (2 builds)" in text
+    assert "2 cases" in text
+
+
+def test_summary_line_text_omits_mixed_layers_clause_when_zero():
+    result = _synthetic_result([_one_layer_build("B1")])
+    assert result.summary.mixed_layers == 0
+    assert "mixed layer" not in summary_line_text(result.summary)
+
+
+def test_summary_line_text_shows_singular_mixed_layer():
+    result = _synthetic_result([_one_layer_build("B1")])
+    summary = result.summary.model_copy(update={"mixed_layers": 1})
+    text = summary_line_text(summary)
+    assert "1 mixed layer" in text
+    assert "1 mixed layers" not in text
+
+
+def test_summary_line_text_rounds_volume_percentage_whole():
+    result = _synthetic_result([_one_layer_build("B1")])
+    summary = result.summary.model_copy(update={"volume_used_frac": 0.7055})
+    assert "71% of usable volume" in summary_line_text(summary)
 
 
 def test_summary_lines_separate_strategy_says_mixing_didnt_help():
@@ -217,6 +298,28 @@ def test_summary_lines_separate_strategy_says_mixing_didnt_help():
     )
     lines = summary_lines(separate, "metric")
     assert any("didn't save a pallet" in line for line in lines)
+
+
+# --- R22.4: no internal plan id ever reaches the PDF --------------------
+
+
+def test_strategy_label_mixed():
+    assert strategy_label("mixed") == "Mixed SKUs on shared pallets"
+
+
+def test_strategy_label_separate():
+    assert strategy_label("separate") == "Each SKU on its own pallets"
+
+
+def test_summary_lines_never_shows_internal_plan_id():
+    result = _synthetic_result([_one_layer_build("B1")])
+    with_plan_id = result.model_copy(
+        update={"summary": result.summary.model_copy(update={"plan": "mixed/extreme_point/0.15"})}
+    )
+    text = "\n".join(summary_lines(with_plan_id, "metric"))
+    assert "extreme_point" not in text
+    assert "0.15" not in text
+    assert "Mixed SKUs on shared pallets" in text
 
 
 def test_unplaceable_lines_none_when_empty():
@@ -245,9 +348,16 @@ def test_build_header_lines_has_id_copies_height_gross():
     lines = build_header_lines(build, "metric")
     text = "\n".join(lines)
     assert "B3" in text
-    assert "1 pallets" in text
+    assert "1 pallet" in text
+    assert "1 pallets" not in text
     assert "400.0 mm" in text
     assert "35.0 kg" in text
+
+
+def test_build_header_lines_pluralizes_multiple_copies():
+    build = _one_layer_build("B4").model_copy(update={"copies": 3})
+    lines = build_header_lines(build, "metric")
+    assert "Build B4 \u00d7 3 pallets" in lines[0]
 
 
 def test_layer_detail_line_has_kind_and_sku_counts():
@@ -255,6 +365,42 @@ def test_layer_detail_line_has_kind_and_sku_counts():
     line = layer_detail_line(build.layers[0])
     assert "Full" in line
     assert "A" in line
+
+
+# --- R22.5: build-list table (Layer, Kind, Contents, Height, Weight) ---
+
+
+def test_build_list_headers_has_five_named_columns():
+    assert BUILD_LIST_HEADERS == ["Layer", "Kind", "Contents", "Height", "Weight"]
+
+
+def test_build_list_row_fields_matches_header_count():
+    build = _one_layer_build("B1", sku_id="A")
+    fields = build_list_row_fields(build.layers[0], "metric")
+    assert len(fields) == len(BUILD_LIST_HEADERS)
+
+
+def test_build_list_row_fields_has_layer_kind_contents_height_weight():
+    build = _one_layer_build("B1", sku_id="A")
+    fields = build_list_row_fields(build.layers[0], "metric")
+    assert fields[0] == "Layer 1"
+    assert fields[1] == "Full"
+    assert "A" in fields[2]
+    assert fields[3] == "250.0 mm"
+    assert fields[4] == "10.0 kg"
+
+
+# --- R22.6: side-elevation band labels and the relocated load-height note --
+
+
+def test_layer_band_label_names_layer_and_height():
+    build = _one_layer_build("B1")
+    assert layer_band_label(build.layers[0], "metric") == "Layer 1 \u00b7 250.0 mm"
+
+
+def test_side_elevation_caption_carries_the_load_height_sentence():
+    build = _one_layer_build("B1")
+    assert side_elevation_caption(build, "metric") == "Side elevation \u2014 Load height 400.0 mm"
 
 
 def test_over_60_note_matches_spec_verbatim_with_last_build_id():
@@ -325,12 +471,13 @@ def test_report_pdf_valid_metric_is_a4_pdf(client):
 
 
 def test_report_pdf_page_count_one_build(client, monkeypatch):
-    """1 SKU (fits on the single SKU-table page) + 1 synthetic build with
-    1 layer (fits on one build page, no continuation): summary section
-    is 2 pages (SKU table + results), plus 1 build page = 3 content
-    pages. `/Type /Page` also matches the document's one `/Type /Pages`
-    root, so the raw count is pages + 1 (same convention as
-    `test_report_vehicle.py`).
+    """R22.1: 1 SKU (fits on the single SKU-table page) + 1 synthetic
+    build with 1 layer (fits on one build page, no continuation): the
+    summary section (inputs + SKU table + results + unplaceable) is now
+    a single page -- not a near-empty 2-page split -- plus 1 build page
+    = 2 content pages. `/Type /Page` also matches the document's one
+    `/Type /Pages` root, so the raw count is pages + 1 (same convention
+    as `test_report_vehicle.py`).
     """
     result = _synthetic_result([_one_layer_build("B1")])
     _patch_run_mixed(monkeypatch, result)
@@ -338,14 +485,14 @@ def test_report_pdf_page_count_one_build(client, monkeypatch):
         "/api/mixed-pallet/report.pdf", json=_report_request(_mixed_inputs(skus=[_sku("A")]), "imperial")
     )
     assert resp.status_code == 200
-    assert resp.content.count(b"/Type /Page") == 3 + 1
+    assert resp.content.count(b"/Type /Page") == 2 + 1
 
 
 def test_report_pdf_page_count_61_builds_adds_summary_table(client, monkeypatch):
     """61 one-layer synthetic builds: 60 get a detail page (MAX_BUILD_PAGES),
     build 61 does not; instead one extra 'All builds' summary page is
-    appended. Summary section (2) + 60 build pages + 1 summary table = 63
-    content pages.
+    appended. Summary section (now 1 page, R22.1) + 60 build pages + 1
+    summary table = 62 content pages.
     """
     builds = [_one_layer_build(f"B{i}") for i in range(1, 62)]
     result = _synthetic_result(builds)
@@ -354,7 +501,7 @@ def test_report_pdf_page_count_61_builds_adds_summary_table(client, monkeypatch)
         "/api/mixed-pallet/report.pdf", json=_report_request(_mixed_inputs(skus=[_sku("A")]), "imperial")
     )
     assert resp.status_code == 200
-    assert resp.content.count(b"/Type /Page") == 63 + 1
+    assert resp.content.count(b"/Type /Page") == 62 + 1
 
 
 def test_report_pdf_61_builds_without_cap_when_build_ids_given(client, monkeypatch):
@@ -368,8 +515,8 @@ def test_report_pdf_61_builds_without_cap_when_build_ids_given(client, monkeypat
         json=_report_request(_mixed_inputs(skus=[_sku("A")]), "imperial", build_ids=["B61"]),
     )
     assert resp.status_code == 200
-    # summary section (2) + exactly 1 requested build page = 3 content pages.
-    assert resp.content.count(b"/Type /Page") == 3 + 1
+    # summary section (1, R22.1) + exactly 1 requested build page = 2 content pages.
+    assert resp.content.count(b"/Type /Page") == 2 + 1
 
 
 def test_report_pdf_build_ids_filters_to_requested_build(client, monkeypatch):
@@ -381,7 +528,7 @@ def test_report_pdf_build_ids_filters_to_requested_build(client, monkeypatch):
         json=_report_request(_mixed_inputs(skus=[_sku("A"), _sku("B")]), "imperial", build_ids=["B2"]),
     )
     assert resp.status_code == 200
-    assert resp.content.count(b"/Type /Page") == 3 + 1  # summary section (2) + 1 requested build page
+    assert resp.content.count(b"/Type /Page") == 2 + 1  # summary section (1, R22.1) + 1 requested build page
 
 
 def test_report_pdf_unknown_build_id_422(client):

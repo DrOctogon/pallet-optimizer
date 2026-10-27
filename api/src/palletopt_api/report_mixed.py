@@ -1,5 +1,5 @@
 """Mixed-pallet PDF report (design spec §9, §6 report row, P-I6, A-I7;
-task A2).
+task A2; fix round 1 R22).
 
 Reuses `report.py`'s formatting helpers (`fmt_length`, `fmt_weight`,
 `fmt_pct`, `_sanitize_text`) and its drawing conventions (dashed pallet
@@ -7,14 +7,25 @@ outline, hatched pallet block, dimensioned bands) so the mixed report
 never drifts from slice 1's. `run_mixed` (task A1, `routes_mixed.py`) is
 the one shared re-solve helper for both mixed-pallet routes (seams §2.1).
 
-Every text-producing helper below (`pallet_lines`, `sku_row_text`,
-`summary_lines`, `unplaceable_lines`, `build_header_lines`,
-`layer_detail_line`, `build_table_row_text`, `over_60_note`,
-`FOOTER_NOTE`) is a pure function; `build_mixed_report` draws from these
-same functions (never a second, divergent copy of the text), so tests
-can assert text content on the pure functions without parsing a
-compressed PDF content stream — the same method `report.py`/`report_lines`
-and `report_case.py`/`case_spec_lines` already use.
+Every text-producing helper below (`pallet_lines`, `sku_row_fields`,
+`summary_lines`, `summary_line_text`, `unplaceable_lines`,
+`build_header_lines`, `build_list_row_fields`, `layer_detail_line`,
+`layer_band_label`, `side_elevation_caption`, `build_table_row_text`,
+`over_60_note`, `FOOTER_NOTE`) is a pure function; `build_mixed_report`
+draws from these same functions (never a second, divergent copy of the
+text), so tests can assert text content on the pure functions without
+parsing a compressed PDF content stream — the same method
+`report.py`/`report_lines` and `report_case.py`/`case_spec_lines`
+already use.
+
+R22 fix round 1: page 1 now holds inputs, the SKU table, the results
+summary and the unplaceable list together (no near-empty page 2 for a
+small order, R22.1); the SKU table and the new build-list table are
+real tables with a header row and aligned columns (R22.2, R22.5);
+sentences use plural nouns matching `mixedText.ts`'s wording (R22.3); no
+internal plan id is ever drawn (R22.4); each side-elevation band is
+labelled and sized to its own layer extent, with the load-height label
+moved outside the drawing so it can't cross a band's lines (R22.6).
 """
 
 from collections import Counter
@@ -49,6 +60,21 @@ LAYER_KIND_LABELS: dict[str, str] = {
     "mixed": "Mixed",
     "top": "Top only",
 }
+
+SKU_TABLE_HEADERS = [
+    "SKU",
+    "Name",
+    "L \u00d7 W \u00d7 H",
+    "Weight",
+    "Qty",
+    "Orientation",
+    "Max weight on top",
+    "Top only",
+]
+_SKU_TABLE_COL_FRACS = (0.08, 0.16, 0.22, 0.09, 0.06, 0.15, 0.15, 0.09)
+
+BUILD_LIST_HEADERS = ["Layer", "Kind", "Contents", "Height", "Weight"]
+_BUILD_LIST_COL_FRACS = (0.12, 0.13, 0.45, 0.14, 0.16)
 
 _MARGIN = 40.0
 _GUTTER = 12.0
@@ -105,6 +131,42 @@ def select_builds(result: MixedPalletResult, build_ids: list[str] | None) -> lis
 # --- pure text (never a second copy; build_mixed_report draws these) ------
 
 
+def _plural(n: int, singular: str, pluralform: str | None = None) -> str:
+    """Mirrors `mixedText.ts`'s `plural()`: default plural is `singular + 's'`
+    (R22.3, so the PDF never says "1 pallets" or "1 mixed layers")."""
+    pf = pluralform if pluralform is not None else f"{singular}s"
+    return singular if n == 1 else pf
+
+
+def _commas(n: int) -> str:
+    return f"{n:,}"
+
+
+def strategy_label(strategy: str) -> str:
+    """R22.4: the PDF never shows an internal plan id (e.g.
+    "mixed/extreme_point/0.15") -- `meta.plans_tried` stays API-only."""
+    return "Mixed SKUs on shared pallets" if strategy == "mixed" else "Each SKU on its own pallets"
+
+
+def summary_line_text(summary) -> str:
+    """The exact sentence `mixedText.ts`'s `summaryLine` builds for the web
+    (R22.3), e.g. "7 pallets (3 builds) \u00b7 1,240 cases \u00b7 at least 5
+    pallets \u00b7 71% of usable volume \u00b7 2 mixed layers": plural nouns,
+    thousands separators, a rounded whole-number volume percentage, and the
+    mixed-layers clause omitted when there are none.
+    """
+    parts = [
+        f"{_commas(summary.pallets)} {_plural(summary.pallets, 'pallet')} "
+        f"({_commas(summary.builds)} {_plural(summary.builds, 'build')})",
+        f"{_commas(summary.cases)} {_plural(summary.cases, 'case')}",
+        f"at least {_commas(summary.lower_bound.value)} {_plural(summary.lower_bound.value, 'pallet')}",
+        f"{round(summary.volume_used_frac * 100)}% of usable volume",
+    ]
+    if summary.mixed_layers > 0:
+        parts.append(f"{_commas(summary.mixed_layers)} {_plural(summary.mixed_layers, 'mixed layer')}")
+    return " \u00b7 ".join(parts)
+
+
 def pallet_lines(inputs: MixedPalletInputs, unit_system: str) -> list[str]:
     pallet = inputs.pallet
     constraints = inputs.constraints
@@ -118,32 +180,46 @@ def pallet_lines(inputs: MixedPalletInputs, unit_system: str) -> list[str]:
     ]
 
 
-def sku_row_text(sku: MixedSku, unit_system: str) -> str:
+def _orientation_label(allowed_upright: Sequence[str]) -> str:
+    """R22.2: "This side up" (H only), "Any side up" (H, W, L), else the
+    allowed letters -- mirrors the web's §8 orientation wording."""
+    s = set(allowed_upright)
+    if s == {"H"}:
+        return "This side up"
+    if s == {"H", "W", "L"}:
+        return "Any side up"
+    return "/".join(allowed_upright)
+
+
+def sku_row_fields(sku: MixedSku, unit_system: str) -> list[str]:
+    """One SKU-table row's column values, in `SKU_TABLE_HEADERS` order
+    (R22.2) -- the single source `build_mixed_report` draws from."""
     dims = (
         f"{fmt_length(sku.length_mm, unit_system)} {TIMES} {fmt_length(sku.width_mm, unit_system)} "
         f"{TIMES} {fmt_length(sku.height_mm, unit_system)}"
     )
-    orientation = "/".join(sku.allowed_upright)
     max_top = (
         fmt_weight(sku.max_load_on_top_kg, unit_system) if sku.max_load_on_top_kg is not None else "No limit"
     )
-    top_only = "Yes" if sku.top_only else "No"
-    name = sku.name or ""
-    return (
-        f"{sku.sku_id}  {name}  {dims}  {fmt_weight(sku.weight_kg, unit_system)}  qty {sku.qty}  "
-        f"{orientation}  max on top {max_top}  top only {top_only}"
-    )
+    return [
+        sku.sku_id,
+        sku.name or "",
+        dims,
+        fmt_weight(sku.weight_kg, unit_system),
+        str(sku.qty),
+        _orientation_label(sku.allowed_upright),
+        max_top,
+        "Yes" if sku.top_only else "No",
+    ]
 
 
 def summary_lines(result: MixedPalletResult, unit_system: str) -> list[str]:
     del unit_system  # summary counts/fractions carry no unit (I1 n/a here)
     s = result.summary
     return [
-        f"{s.pallets} pallets ({s.builds} builds) \u00b7 {s.cases} cases \u00b7 "
-        f"at least {s.lower_bound.value} pallets \u00b7 "
-        f"{fmt_pct(s.volume_used_frac)} of usable volume \u00b7 "
-        f"{s.mixed_layers} mixed layers",
-        f"Full layers: {s.full_layers}; Top-only pallets: {s.top_only_pallets}; Plan: {s.plan}",
+        summary_line_text(s),
+        f"Full layers: {s.full_layers}; Top-only pallets: {s.top_only_pallets}; "
+        f"Plan: {strategy_label(s.strategy)}",
         "Each SKU on its own pallets \u2014 mixing didn't save a pallet."
         if s.strategy == "separate"
         else "Mixing SKUs onto shared pallets.",
@@ -166,7 +242,7 @@ def _sku_counts_text(build: PalletBuild) -> str:
 
 def build_header_lines(build: PalletBuild, unit_system: str) -> list[str]:
     return [
-        f"Build {build.build_id} {TIMES} {build.copies} pallets",
+        f"Build {build.build_id} {TIMES} {build.copies} {_plural(build.copies, 'pallet')}",
         f"Load height: {fmt_length(build.load_height_mm, unit_system)}; "
         f"Gross weight: {fmt_weight(build.gross_weight_kg, unit_system)}",
         f"SKU counts: {_sku_counts_text(build)}",
@@ -177,11 +253,36 @@ def layer_caption(layer: MixedLayer) -> str:
     return f"Layer {layer.index + 1} \u2014 top view"
 
 
-def layer_detail_line(layer: MixedLayer) -> str:
+def _layer_contents_text(layer: MixedLayer) -> str:
     counts = Counter(p.sku_id for p in layer.placements)
-    desc = ", ".join(f"{n}{TIMES}{sid}" for sid, n in counts.items())
+    return ", ".join(f"{n}{TIMES}{sid}" for sid, n in counts.items())
+
+
+def layer_detail_line(layer: MixedLayer) -> str:
     kind_label = LAYER_KIND_LABELS[layer.kind]
-    return f"Layer {layer.index + 1} \u00b7 {kind_label} \u2014 {desc}"
+    return f"Layer {layer.index + 1} \u00b7 {kind_label} \u2014 {_layer_contents_text(layer)}"
+
+
+def build_list_row_fields(layer: MixedLayer, unit_system: str) -> list[str]:
+    """One build-list-table row, in `BUILD_LIST_HEADERS` order (R22.5)."""
+    return [
+        f"Layer {layer.index + 1}",
+        LAYER_KIND_LABELS[layer.kind],
+        _layer_contents_text(layer),
+        fmt_length(layer.height_mm, unit_system),
+        fmt_weight(layer.weight_kg, unit_system),
+    ]
+
+
+def layer_band_label(layer: MixedLayer, unit_system: str) -> str:
+    """R22.6: a side-elevation band's own label, e.g. "Layer 2 \u00b7 250.0 mm"."""
+    return f"Layer {layer.index + 1} \u00b7 {fmt_length(layer.height_mm, unit_system)}"
+
+
+def side_elevation_caption(build: PalletBuild, unit_system: str) -> str:
+    """R22.6: the load-height sentence lives in this caption drawn below the
+    side-elevation drawing -- never inside it, where it used to cross a band."""
+    return f"Side elevation \u2014 Load height {fmt_length(build.load_height_mm, unit_system)}"
 
 
 def build_table_row_text(build: PalletBuild, unit_system: str) -> str:
@@ -204,6 +305,54 @@ def over_60_note(result: MixedPalletResult) -> str:
 
 def _bbox(xs: Sequence[float], ys: Sequence[float]) -> tuple[float, float, float, float]:
     return min(xs), max(xs), min(ys), max(ys)
+
+
+def _fit_text(c: canvas.Canvas, text: str, max_w: float, font_name: str, font_size: float) -> str:
+    """Ellipsise `text` so it never overflows `max_w` at `font_size` --
+    keeps a table's columns aligned (R22.2/R22.5) even with a long name."""
+    if max_w <= 0 or c.stringWidth(text, font_name, font_size) <= max_w:
+        return text
+    ell = "\u2026"
+    while text and c.stringWidth(text + ell, font_name, font_size) > max_w:
+        text = text[:-1]
+    return (text + ell) if text else ell
+
+
+def _draw_table(
+    c: canvas.Canvas,
+    headers: Sequence[str],
+    rows: Sequence[Sequence[str]],
+    col_widths: Sequence[float],
+    x: float,
+    y: float,
+    *,
+    header_font_size: float = 7.5,
+    row_font_size: float = 7.0,
+    row_h: float = 9.0,
+) -> float:
+    """A real table (R22.2/R22.5): a bold header row, a rule, then body
+    rows aligned to the same per-column x positions, text ellipsised to
+    its own column so columns never run into each other. Returns the y
+    position just below the last row.
+    """
+    xs: list[float] = []
+    cx = x
+    for w in col_widths:
+        xs.append(cx)
+        cx += w
+    c.setFont("Helvetica-Bold", header_font_size)
+    for hx, htext, w in zip(xs, headers, col_widths, strict=True):
+        c.drawString(hx, y, _fit_text(c, htext, w - 4, "Helvetica-Bold", header_font_size))
+    y -= header_font_size + 2.0
+    c.setLineWidth(0.5)
+    c.line(x, y + 2.5, cx, y + 2.5)
+    y -= 3.0
+    c.setFont("Helvetica", row_font_size)
+    for row in rows:
+        for hx, cell, w in zip(xs, row, col_widths, strict=True):
+            c.drawString(hx, y, _fit_text(c, _sanitize_text(cell), w - 4, "Helvetica", row_font_size))
+        y -= row_h
+    return y
 
 
 def layer_top_view_drawing(
@@ -277,20 +426,25 @@ def build_side_elevation_drawing(
     box_w: float,
     box_h: float,
 ) -> Drawing:
-    """A side elevation of the build's stack (spec §9): a hatched/filled
-    pallet band, one outlined band per layer boundary, and a load-height
-    label through `fmt_length` (unit-display rule, I1).
+    """A side elevation of the build's stack (spec §9, R22.6): a shaded
+    deck band, one outlined band per layer drawn at that layer's own
+    x-extent (its placements' bounding box, not the full pallet width),
+    each labelled ("Layer N \u00b7 250 mm") just outside its own band so
+    no label ever crosses a line. The load-height sentence used to be
+    drawn inside this box and could cross a band; it now lives in
+    `side_elevation_caption`, drawn by the caller below the drawing.
     """
     span_x = max(pallet_length_mm, 1.0)
     total_h = max(build.load_height_mm, 1.0)
-    dim_left_w = 46.0
-    dim_bottom_h = 14.0
+    dim_left_w = 4.0
+    dim_right_w = 95.0
     top_pad = 10.0
-    available_w = max(box_w - dim_left_w, 10.0)
-    available_h = max(box_h - dim_bottom_h - top_pad, 10.0)
+    bottom_pad = 4.0
+    available_w = max(box_w - dim_left_w - dim_right_w, 10.0)
+    available_h = max(box_h - bottom_pad - top_pad, 10.0)
     scale = min(available_w / span_x, available_h / total_h)
 
-    x0, y0 = dim_left_w, dim_bottom_h
+    x0, y0 = dim_left_w, bottom_pad
 
     def tx(mm: float) -> float:
         return x0 + mm * scale
@@ -310,26 +464,34 @@ def build_side_elevation_drawing(
         )
     )
     for layer in build.layers:
+        placements = layer.placements
+        if placements:
+            x_min = min(p.x_mm for p in placements)
+            x_max = max(p.x_mm + p.dx_mm for p in placements)
+        else:
+            x_min, x_max = 0.0, pallet_length_mm
+        band_y = ty(pallet_height_mm + layer.z_mm)
+        band_h = layer.height_mm * scale
         drawing.add(
             Rect(
-                tx(0.0),
-                ty(pallet_height_mm + layer.z_mm),
-                pallet_length_mm * scale,
-                layer.height_mm * scale,
+                tx(x_min),
+                band_y,
+                max((x_max - x_min) * scale, 1.0),
+                band_h,
                 fillColor=None,
                 strokeColor=colors.black,
             )
         )
-    drawing.add(
-        String(
-            2,
-            y0 + max((ty(total_h) - y0) / 2.0, 0.0),
-            f"Load height {fmt_length(build.load_height_mm, unit_system)}",
-            fontName="Helvetica",
-            fontSize=7.0,
-            fillColor=colors.black,
+        drawing.add(
+            String(
+                tx(x_max) + 4,
+                band_y + max(band_h / 2.0 - 2.5, 0.0),
+                layer_band_label(layer, unit_system),
+                fontName="Helvetica",
+                fontSize=6.0,
+                fillColor=colors.black,
+            )
         )
-    )
     return drawing
 
 
@@ -349,15 +511,24 @@ def _draw_summary_section(
     page_h: float,
     margin: float,
 ) -> None:
-    """Page 1 (+ SKU-table continuation pages above 30 rows, spec §9),
-    then one more page for the results summary and unplaceable list.
+    """Page 1 (+ SKU-table continuation pages above 30 rows, spec §9):
+    inputs, the SKU table, the results summary and the unplaceable list
+    together, in that order (R22.1 -- no near-empty page 2 for a small
+    order). Only the SKU-table continuation pages (between chunks) get
+    their own `showPage()`; the results/unplaceable sections are drawn
+    straight after the SKU table's own last page, since 30 rows of
+    table plus these two short sections always clears the page's bottom
+    margin at this font size (measured on the shorter of A4/letter).
     """
     unit_system = req.unit_system
     skus = req.inputs.skus
     chunks = [skus[i : i + MAX_SKU_ROWS_PER_PAGE] for i in range(0, len(skus), MAX_SKU_ROWS_PER_PAGE)]
     if not chunks:
         chunks = [[]]
+    table_w = page_w - 2 * margin
+    sku_col_widths = [f * table_w for f in _SKU_TABLE_COL_FRACS]
 
+    y = page_h - margin
     for i, chunk in enumerate(chunks):
         y = page_h - margin
         c.setFont("Helvetica-Bold", 16)
@@ -381,13 +552,13 @@ def _draw_summary_section(
         c.setFont("Helvetica-Bold", 12)
         c.drawString(margin, y, "SKU table" if i == 0 else "SKU table (continued)")
         y -= 14
-        c.setFont("Helvetica", 7)
-        for sku in chunk:
-            c.drawString(margin, y, _sanitize_text(sku_row_text(sku, unit_system))[:170])
-            y -= 9
-        c.showPage()
+        rows = [sku_row_fields(sku, unit_system) for sku in chunk]
+        y = _draw_table(c, SKU_TABLE_HEADERS, rows, sku_col_widths, margin, y)
 
-    y = page_h - margin
+        if i < len(chunks) - 1:
+            c.showPage()
+
+    y -= 10
     c.setFont("Helvetica-Bold", 12)
     c.drawString(margin, y, "Results")
     y -= 18
@@ -425,16 +596,25 @@ def _draw_build_header(
 def _draw_build_pages(
     c: canvas.Canvas, req: MixedReportRequest, build: PalletBuild, page_w: float, page_h: float, margin: float
 ) -> None:
-    """One page per build (spec §9): header, per-layer top views in a
-    grid, then the side elevation, with the approximation footer on
-    every page the build spans.
+    """One page per build (spec §9): header, the build-list table
+    (R22.5), then per-layer top views in a grid, then the side
+    elevation, with the approximation footer on every page the build
+    spans.
     """
     pallet = req.inputs.pallet
     unit_system = req.unit_system
     box_w = (page_w - 2 * margin - (_LAYERS_PER_ROW - 1) * _GUTTER) / _LAYERS_PER_ROW
     side_box_h = page_h * 0.2
+    table_w = page_w - 2 * margin
+    build_list_col_widths = [f * table_w for f in _BUILD_LIST_COL_FRACS]
 
     y = _draw_build_header(c, build, unit_system, page_h, margin, continued=False)
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(margin, y, "Build list")
+    y -= 13
+    build_list_rows = [build_list_row_fields(layer, unit_system) for layer in build.layers]
+    y = _draw_table(c, BUILD_LIST_HEADERS, build_list_rows, build_list_col_widths, margin, y, row_h=10.0)
+    y -= 10
     row_top = y
     col = 0
 
@@ -468,7 +648,8 @@ def _draw_build_pages(
     )
     renderPDF.draw(side, c, margin, row_top - side_box_h)
     c.setFont("Helvetica", 8)
-    c.drawString(margin, row_top - side_box_h - 10, "Side elevation")
+    caption = _sanitize_text(side_elevation_caption(build, unit_system))[:120]
+    c.drawString(margin, row_top - side_box_h - 10, caption)
 
     _draw_footer(c, margin)
     c.showPage()
