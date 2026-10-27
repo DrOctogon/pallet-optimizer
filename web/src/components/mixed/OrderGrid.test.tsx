@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { OrderGrid } from './OrderGrid.tsx'
 import { useMixedStore } from '../../state/mixedStore.ts'
@@ -359,5 +359,61 @@ describe('OrderGrid — duplicate "Paste rows" button in the empty state (R19, W
   it('renders its own Paste rows button once the order has at least one row', () => {
     render(<OrderGrid />)
     expect(screen.getByRole('button', { name: 'Paste rows' })).toBeInTheDocument()
+  })
+})
+
+// --- Appended by task W9 (controller ruling R27.1: order-grid units bug) --------------------
+//
+// `freshMixedState('imperial')` is the store's module-creation default (`mixedStore.ts`), so
+// whenever the app's own `unitSystem` is already Metric by the time Mixed mode is opened for
+// the first time (toggled in Pallet/Case mode first — the exact D1 repro), the grid must
+// self-correct on mount, not just on a later in-place toggle while already mounted.
+describe('OrderGrid — units (R27.1: the grid always matches the app\'s current unit)', () => {
+  it('shows metric mm/kg values on first mount when the app is already Metric, even though the store was never explicitly reformatted', () => {
+    useAppStore.setState({ unitSystem: 'metric' })
+    render(<OrderGrid />)
+    expect(screen.getByRole('textbox', { name: 'Row 1 Length (mm)' })).toHaveValue('400')
+    expect(screen.getByRole('textbox', { name: 'Row 1 Width (mm)' })).toHaveValue('300')
+    expect(useMixedStore.getState().displayUnit).toBe('metric')
+  })
+
+  it('reformats every row\'s displayed strings when the unit toggles live, without changing canonical values', () => {
+    render(<OrderGrid />)
+    expect(screen.getByRole('textbox', { name: 'Row 1 Length (in)' })).toHaveValue('15.75') // 400mm starter X
+    const canonicalBefore = useMixedStore.getState().rows.map((r) => r.length.value)
+
+    act(() => useAppStore.setState({ unitSystem: 'metric' }))
+    expect(screen.getByRole('textbox', { name: 'Row 1 Length (mm)' })).toHaveValue('400')
+    expect(useMixedStore.getState().rows.map((r) => r.length.value)).toEqual(canonicalBefore)
+
+    act(() => useAppStore.setState({ unitSystem: 'imperial' }))
+    expect(screen.getByRole('textbox', { name: 'Row 1 Length (in)' })).toHaveValue('15.75')
+    expect(useMixedStore.getState().rows.map((r) => r.length.value)).toEqual(canonicalBefore)
+  })
+
+  it('leaves an unparsed/invalid raw string alone across a unit toggle', () => {
+    const rowId = useMixedStore.getState().rows[0]!.id
+    useMixedStore.getState().updateRow(rowId, { length: { raw: 'abc', value: null } })
+    render(<OrderGrid />)
+    act(() => useAppStore.setState({ unitSystem: 'metric' }))
+    expect(screen.getByRole('textbox', { name: 'Row 1 Length (mm)' })).toHaveValue('abc')
+  })
+
+  it('an edit typed under metric sends the right canonical mm, and under imperial after toggling back', async () => {
+    const user = userEvent.setup()
+    useAppStore.setState({ unitSystem: 'metric' })
+    render(<OrderGrid />)
+    const metricInput = screen.getByRole('textbox', { name: 'Row 1 Length (mm)' })
+    await user.clear(metricInput)
+    await user.type(metricInput, '500')
+    await user.tab()
+    expect(useMixedStore.getState().rows[0]!.length.value).toBe(500)
+
+    act(() => useAppStore.setState({ unitSystem: 'imperial' }))
+    const imperialInput = screen.getByRole('textbox', { name: 'Row 1 Length (in)' })
+    await user.clear(imperialInput)
+    await user.type(imperialInput, '20')
+    await user.tab()
+    expect(useMixedStore.getState().rows[0]!.length.value).toBeCloseTo(20 * 25.4, 1)
   })
 })

@@ -9,6 +9,7 @@ import { triggerDownload } from '../../lib/download.ts'
 import { formatInputLength, formatInputWeight, parseLength, parseWeight } from '../../lib/units.ts'
 import { FALLBACK_PALLETS } from '../../lib/defaults.ts'
 import type { UnitSystem } from '../../lib/schema.ts'
+import { STALE_RESULTS_MESSAGE } from '../../lib/mixedText.ts'
 import { OrderGrid } from './OrderGrid.tsx'
 import { OrderImportDialog } from './OrderImportDialog.tsx'
 import { MixedSummary } from './MixedSummary.tsx'
@@ -319,6 +320,15 @@ export function MixedTool() {
   const candidate = toInputs()
   const skus = 'errors' in candidate ? [] : candidate.skus
 
+  // R27.2 (controller finding): the displayed result is "stale" only in the specific sense
+  // this ruling names — a *large* order (R23's own Build-pallets gate) that already has a
+  // previous result on screen but whose request no longer matches the current inputs (not
+  // yet built since an edit, or edited again since the last build). A below-threshold
+  // order's brief, auto-recovering `isCurrent=false` during its own debounce window is
+  // deliberately excluded (see this file's test suite's own scope note) — only the R23
+  // large-order path ever shows a stale notice or dims anything.
+  const isStale = isLargeOrder && data !== undefined && !isCurrent
+
   function handleDownloadTemplate() {
     const blob = new Blob([templateCsv(unitSystem)], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
@@ -350,37 +360,48 @@ export function MixedTool() {
       <main className="app-centre mixed-centre">
         <OrderGrid />
         <MixedNotices error={error} />
-        <MixedSummary
-          summary={data?.summary}
-          skuCount={rows.length}
-          topOnlySkuIds={topOnlySkuIds}
-          unitSystem={unitSystem}
-          readOnly={readOnly}
-          totalCases={totalCases}
-          onBuildPallets={armBuild}
-          onPasteRows={readOnly ? undefined : () => setImportOpen(true)}
-          onDownloadTemplate={handleDownloadTemplate}
-        />
+        {isStale && (
+          <p role="status" data-testid="mixed-stale-notice">
+            {STALE_RESULTS_MESSAGE}
+          </p>
+        )}
+        <div className={isStale ? 'mixed-summary-wrap is-stale' : 'mixed-summary-wrap'} aria-busy={isStale ? false : undefined}>
+          <MixedSummary
+            summary={data?.summary}
+            skuCount={rows.length}
+            topOnlySkuIds={topOnlySkuIds}
+            unitSystem={unitSystem}
+            readOnly={readOnly}
+            totalCases={totalCases}
+            onBuildPallets={armBuild}
+            onPasteRows={readOnly ? undefined : () => setImportOpen(true)}
+            onDownloadTemplate={handleDownloadTemplate}
+          />
+        </div>
         <LongSearchNotice show={isLongRunning} />
         {exportError && <p role="alert">{exportError}</p>}
         {data && <UnplaceableBanner unplaceable={data.unplaceable} skus={skus} pallet={pallet} constraints={constraints} unitSystem={unitSystem} />}
-        <MixedViewer3D
-          build={build}
-          skus={skus}
-          pallet={pallet}
-          visibleLayers={visibleLayers}
-          onVisibleLayersChange={(n) => {
-            setVisibleLayers(n)
-            setTopView(false)
-          }}
-          topView={topView}
-          highlightedSku={highlightedSku}
-        />
-        <MixedLegend build={build} skus={skus} highlightedSku={highlightedSku} onHighlightChange={setHighlightedSku} />
+        <div className={isStale ? 'mixed-viewer-wrap is-stale' : 'mixed-viewer-wrap'} aria-busy={isStale ? false : undefined}>
+          <MixedViewer3D
+            build={build}
+            skus={skus}
+            pallet={pallet}
+            visibleLayers={visibleLayers}
+            onVisibleLayersChange={(n) => {
+              setVisibleLayers(n)
+              setTopView(false)
+            }}
+            topView={topView}
+            highlightedSku={highlightedSku}
+          />
+          <MixedLegend build={build} skus={skus} highlightedSku={highlightedSku} onHighlightChange={setHighlightedSku} />
+        </div>
       </main>
       <footer className="app-bottom mixed-bottom">
-        {data && <BuildTable builds={data.builds} selectedBuildId={selectedBuildId} onSelectBuild={setSelectedBuildId} onPdfBuild={handlePdfBuild} unitSystem={unitSystem} />}
-        <BuildList build={build} skus={skus} unitSystem={unitSystem} />
+        <div className={isStale ? 'mixed-buildresults-wrap is-stale' : 'mixed-buildresults-wrap'} aria-busy={isStale ? false : undefined}>
+          {data && <BuildTable builds={data.builds} selectedBuildId={selectedBuildId} onSelectBuild={setSelectedBuildId} onPdfBuild={handlePdfBuild} unitSystem={unitSystem} />}
+          <BuildList build={build} skus={skus} unitSystem={unitSystem} />
+        </div>
       </footer>
       {importOpen && <OrderImportDialog onClose={() => setImportOpen(false)} />}
     </>

@@ -378,3 +378,86 @@ describe('buildArmed / armBuild / disarmBuild (R23)', () => {
     expect(useMixedStore.getState().buildArmed).toBe(false)
   })
 })
+
+// --- Appended by task W9 (controller ruling R27.1: order-grid units bug) --------------------
+//
+// `mixedStore` tracks which unit system its rows' `raw` display strings were last formatted
+// for (`displayUnit`), independent of the app's live `unitSystem` (`useAppStore`). The grid
+// itself (`OrderGrid.tsx`) is what reconciles the two on mount/toggle (component test file);
+// these tests cover only the store-level bookkeeping this task owns: `displayUnit` defaults/
+// propagates correctly through every state-replacing action, and `reformatForUnit` itself
+// reformats valid cells' raw strings from their canonical mm/kg values without ever touching
+// an invalid/unparsed cell's raw text or any canonical value.
+describe('displayUnit / reformatForUnit (R27.1)', () => {
+  it('fresh state sets displayUnit to the unit it was created for', () => {
+    expect(useMixedStore.getState().displayUnit).toBe('imperial') // this suite's beforeEach uses the default initial state
+    useMixedStore.getState().reset('metric')
+    expect(useMixedStore.getState().displayUnit).toBe('metric')
+    useMixedStore.getState().reset('imperial')
+    expect(useMixedStore.getState().displayUnit).toBe('imperial')
+  })
+
+  it('loadInputs/loadProject/loadFromShare set displayUnit to the unit they format rows for', () => {
+    const candidate = useMixedStore.getState().toInputs()
+    if ('errors' in candidate) throw new Error('expected valid starter inputs')
+
+    useMixedStore.getState().loadInputs(candidate, 'metric')
+    expect(useMixedStore.getState().displayUnit).toBe('metric')
+
+    useMixedStore.getState().loadProject({ id: 'p1', name: 'P', version: 1, inputs: candidate, selected_solution_key: null }, 'imperial')
+    expect(useMixedStore.getState().displayUnit).toBe('imperial')
+
+    useMixedStore.getState().loadFromShare({ schema_version: 4, unit_system: 'metric', inputs: candidate, view: { selected_build: null, visible_layers: 1 } })
+    expect(useMixedStore.getState().displayUnit).toBe('metric')
+  })
+
+  it("reformatForUnit reformats every valid numeric cell's raw text from its canonical value, and updates displayUnit", () => {
+    const [first] = useMixedStore.getState().rows
+    expect(first!.length).toEqual({ raw: '15.75', value: 400 }) // starter X, imperial: 400mm -> 15.75in
+
+    useMixedStore.getState().reformatForUnit('metric')
+
+    const s = useMixedStore.getState()
+    expect(s.displayUnit).toBe('metric')
+    expect(s.rows[0]!.length).toEqual({ raw: '400', value: 400 })
+    expect(s.rows[0]!.width).toEqual({ raw: '300', value: 300 })
+    expect(s.rows[0]!.weight).toEqual({ raw: '10', value: 10 })
+  })
+
+  it('round-trips back to the original raw text (imperial -> metric -> imperial)', () => {
+    const before = useMixedStore.getState().rows[0]!.length.raw
+    useMixedStore.getState().reformatForUnit('metric')
+    useMixedStore.getState().reformatForUnit('imperial')
+    expect(useMixedStore.getState().rows[0]!.length.raw).toBe(before)
+  })
+
+  it('never changes a canonical value, only the raw display text', () => {
+    const before = useMixedStore.getState().rows.map((r) => ({ length: r.length.value, width: r.width.value, weight: r.weight.value }))
+    useMixedStore.getState().reformatForUnit('metric')
+    const after = useMixedStore.getState().rows.map((r) => ({ length: r.length.value, width: r.width.value, weight: r.weight.value }))
+    expect(after).toEqual(before)
+  })
+
+  it('leaves an invalid/unparsed raw cell untouched (value: null keeps its raw text)', () => {
+    const [first] = useMixedStore.getState().rows
+    useMixedStore.getState().updateRow(first!.id, { length: { raw: 'abc', value: null } })
+
+    useMixedStore.getState().reformatForUnit('metric')
+
+    expect(useMixedStore.getState().rows[0]!.length).toEqual({ raw: 'abc', value: null })
+  })
+
+  it('leaves a blank optional cell (max_load_on_top, no limit) untouched', () => {
+    const [first] = useMixedStore.getState().rows
+    expect(first!.max_load_on_top).toEqual({ raw: '', value: null })
+    useMixedStore.getState().reformatForUnit('metric')
+    expect(useMixedStore.getState().rows[0]!.max_load_on_top).toEqual({ raw: '', value: null })
+  })
+
+  it('reformats a set max_load_on_top value like any other weight cell', () => {
+    const [first] = useMixedStore.getState().rows
+    useMixedStore.getState().updateRow(first!.id, { max_load_on_top: { raw: '5', value: 5 } })
+    useMixedStore.getState().reformatForUnit('metric')
+    expect(useMixedStore.getState().rows[0]!.max_load_on_top).toEqual({ raw: '5', value: 5 })
+  })
+})

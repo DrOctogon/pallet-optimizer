@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import { useMixedStore } from '../../state/mixedStore.ts'
 import type { OrderRow as StoreOrderRow } from '../../state/mixedStore.ts'
@@ -170,6 +170,15 @@ export function OrderGrid() {
   // component already reads every other field directly from `useMixedStore`).
   const readOnly = useMixedStore((s) => s.readOnly)
   const unitSystem = useAppStore((s) => s.unitSystem)
+  // R27.1 (units bug): `displayUnit` is the unit every row's `raw` text was last formatted
+  // for, which can start (or stay) out of sync with the app's live `unitSystem` — e.g. the
+  // user toggles Metric in Pallet mode, then switches to Mixed mode for the first time; the
+  // store's rows were formatted at creation time for whatever unit was current *then*, not
+  // "now". `useLayoutEffect` (not `useEffect`) so the correction lands before paint, with no
+  // visible flash of the wrong unit's values; re-fires on every live toggle too, since both
+  // read from the same two values.
+  const displayUnit = useMixedStore((s) => s.displayUnit)
+  const reformatForUnit = useMixedStore((s) => s.reformatForUnit)
 
   const [customOpenIds, setCustomOpenIds] = useState<Set<string>>(new Set())
   const [importOpen, setImportOpen] = useState(false)
@@ -179,6 +188,10 @@ export function OrderGrid() {
 
   const atCap = rows.length >= MAX_ROWS
   const rowCountId = 'order-grid-row-count'
+
+  useLayoutEffect(() => {
+    if (displayUnit !== unitSystem) reformatForUnit(unitSystem)
+  }, [displayUnit, unitSystem, reformatForUnit])
 
   function closeImport() {
     setImportOpen(false)

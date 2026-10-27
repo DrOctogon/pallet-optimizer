@@ -295,5 +295,10 @@ describe('R23 — stale state: an edit after a large-order build does not auto-r
     })
     await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(2))
     await vi.waitFor(() => expect(result.current.isCurrent).toBe(true))
+
+    // W8-M2 (review finding, fixed under W9/R27.5): the second armed build must actually
+    // carry the edited inputs (the `pallet.weight_kg: 30` change above), not a stale/cached
+    // payload — a positive check on the second call's body, not just the call count.
+    expect(vi.mocked(mixedApi.postMixedPallet).mock.calls[1]![0].pallet.weight_kg).toBe(30)
   })
 })

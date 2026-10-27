@@ -105,10 +105,20 @@ type MixedState = {
   shared: MixedSharedInfo | null
   // Appended by task W8 (controller ruling R23: criterion 8 Build-pallets button fallback):
   // true for exactly one armed auto-build — an explicit "Build pallets" press for a large
-  // order, or a shared/loaded-project open above the threshold (R23 "build once on open") —
+  // order, or a shared/loaded-project open above the threshold ("build once on open") —
   // `useMixedPallet` reads this to gate the query on top of its own debounce/validity checks
   // and disarms it itself once that one build settles, so the next edit needs another press.
   buildArmed: boolean
+  // Appended by task W9 (controller ruling R27.1: order-grid units bug): the unit system
+  // every row's `raw` display string was last formatted for — independent of the app's live
+  // `unitSystem` (`useAppStore`), which can already have changed (e.g. toggled in Pallet/Case
+  // mode) before Mixed mode is ever opened or before this store is next told to reformat.
+  // `OrderGrid.tsx` compares this against the live `unitSystem` on every render and calls
+  // `reformatForUnit` the moment they disagree, so a grid never shows e.g. inch values while
+  // the app reads Metric. `freshMixedState`/`loadInputs` (and therefore `loadProject`/
+  // `loadFromShare`) set this to the unit they actually formatted rows for; `reformatForUnit`
+  // is the only action that changes it without also replacing the whole row set.
+  displayUnit: UnitSystem
 }
 
 type MixedActions = {
@@ -158,6 +168,15 @@ type MixedActions = {
   /** Disarms it; `useMixedPallet` calls this itself once the armed build's fetch has started,
    * so a large order's auto-run stays a single press-triggered build, not a standing one. */
   disarmBuild: () => void
+  // --- Appended by task W9 (controller ruling R27.1) --------------------------------------
+  /** Reformats every row's valid numeric cells' `raw` display text from their canonical mm/kg
+   * values for `unit` (never touches a cell whose `value` is currently `null` — blank, or an
+   * unparsed/invalid raw string — since there is no canonical value to reformat from; that
+   * cell's raw text is left exactly as the user typed it) and records `displayUnit = unit`.
+   * `OrderGrid.tsx` calls this whenever the live app `unitSystem` disagrees with
+   * `displayUnit`, covering both an in-place unit toggle and "Mixed mode mounted while the
+   * store's rows were still formatted for a unit set before the user ever opened it". */
+  reformatForUnit: (unit: UnitSystem) => void
 }
 
 export type MixedStoreState = MixedState & MixedActions
@@ -180,6 +199,7 @@ function freshMixedState(unit: UnitSystem): MixedState {
     readOnly: false,
     shared: null,
     buildArmed: false,
+    displayUnit: unit,
   }
 }
 
@@ -276,6 +296,7 @@ export const useMixedStore = create<MixedStoreState>()((set, get) => ({
       rows: inputs.skus.map((sku) => skuToRow(sku, unit)),
       pallet: { ...inputs.pallet },
       constraints: { ...inputs.constraints },
+      displayUnit: unit,
     }),
 
   // `selected_solution_key` carries the saved `selectedBuildId` (R2); clears view/edit state
@@ -316,4 +337,21 @@ export const useMixedStore = create<MixedStoreState>()((set, get) => ({
   armBuild: () => set({ buildArmed: true }),
 
   disarmBuild: () => set({ buildArmed: false }),
+
+  // --- Appended by task W9 (controller ruling R27.1: order-grid units bug) -----------------
+
+  reformatForUnit: (unit) => {
+    const reformat = (cell: NumericCell, format: (v: number, u: UnitSystem) => string): NumericCell =>
+      cell.value === null ? cell : { raw: format(cell.value, unit), value: cell.value }
+
+    const rows = get().rows.map((row) => ({
+      ...row,
+      length: reformat(row.length, formatInputLength),
+      width: reformat(row.width, formatInputLength),
+      height: reformat(row.height, formatInputLength),
+      weight: reformat(row.weight, formatInputWeight),
+      max_load_on_top: reformat(row.max_load_on_top, formatInputWeight),
+    }))
+    set({ rows, displayUnit: unit })
+  },
 }))

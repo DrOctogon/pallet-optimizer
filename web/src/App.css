@@ -1830,11 +1830,54 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   min-height: 0;
 }
 
+/* R27.3 (controller finding, 1024px/40-SKU shot): `.mixed-viewer3d-wrap`'s own
+   `min-height: 0` (needed so it can shrink inside `.app-centre`'s flex column without
+   overflowing — see the shared rule's own comment above) has no *floor*, so once
+   `MixedLegend`'s fixed-height scroll area (its own inline `maxHeight: 18rem` past 12 SKUs)
+   plus the order grid/toolbar/summary chrome above it exceed what the centre row has to
+   give, flexbox shrinks `.mixed-viewer3d-wrap` all the way to 0 before touching the
+   legend's fixed height at all — the viewer (slider, hover line, canvas) vanished entirely
+   at 1024×768 with a 40-SKU order (DOM-measured: 0px). A 320px floor on the canvas itself
+   (mirrors `.vehicle-viewer3d .viewer3d-canvas-wrap`'s own 220px floor immediately below)
+   guarantees the viewer always keeps a usable size; `.app-centre`'s own `overflow-y: auto`
+   then absorbs whatever doesn't fit, exactly as it already does for every other overflow in
+   this column, instead of the viewer being the thing that silently loses the shrink race. */
+.mixed-viewer3d-wrap .viewer3d-canvas-wrap {
+  min-height: 320px;
+}
+
 .mixed-viewer3d-hover {
   margin: 0;
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
   min-height: 1.4em;
+}
+
+/* R27.2 (controller finding — stale-result treatment): wrapping divs around the summary,
+   3D viewer + legend, and build table + build list, so each can carry `is-stale` without
+   touching any of those components' own markup. `.mixed-viewer-wrap` mirrors
+   `.mixed-viewer3d-wrap`/`.app-centre`'s own flex column so `MixedViewer3D`'s internal
+   `flex: 1 1 auto; min-height: 0` chain still has a flex parent to size against (it used to
+   be a direct child of `.app-centre`); the other two wrappers carry no layout rules of their
+   own (plain block boxes, same as their un-wrapped children rendered before this). */
+.mixed-viewer-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* `is-stale`: the displayed result no longer belongs to the current (large) order (R27.2) —
+   dimmed to opacity 0.55 and, for the 3D view specifically, hover/orbit interaction disabled
+   (a user must not be left hovering a stale pallet's cases thinking they're live); every
+   other control (Build pallets button itself, the order grid, TopBar) stays fully usable. */
+.is-stale {
+  opacity: 0.55;
+}
+
+.is-stale .viewer3d-canvas-wrap {
+  pointer-events: none;
 }
 
 .mixed-summary {

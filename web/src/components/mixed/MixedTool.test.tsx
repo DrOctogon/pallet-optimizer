@@ -208,6 +208,92 @@ describe('MixedTool — large order (R23)', () => {
     await settle()
     await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
   })
+
+  // W8-M1 (review finding, fixed under W9/R27.5): the "build once on open" effect keys off
+  // `project ?? shared` symmetrically (`MixedTool.tsx`'s load-identity effect), and
+  // `mixedStore.loadProject` sets a fresh `project` object every call exactly like
+  // `loadFromShare` does for `shared` — but no existing test called `loadProject` with a
+  // large order to prove that branch actually fires, only the shared-view one.
+  it('a large loaded project builds once on open, with no button press (W8-M1)', async () => {
+    renderMixedTool()
+    const candidate = useMixedStore.getState().toInputs()
+    if ('errors' in candidate) throw new Error('expected valid starter inputs')
+    const bigSkus = [{ ...candidate.skus[0]!, qty: 4001 }]
+
+    act(() => {
+      useMixedStore.getState().loadProject(
+        { id: 'p1', name: 'Big project', version: 1, inputs: { ...candidate, skus: bigSkus }, selected_solution_key: null },
+        'metric',
+      )
+    })
+    await settle()
+    await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
+  })
+})
+
+// --- Appended by task W9 (controller ruling R27.2: stale-result treatment) -----------------
+//
+// Scope note (matches R27.2's own two named cases — "large order not yet built" and "edited
+// since the last build" — both only reachable through the R23 Build-pallets gate): the
+// `is-stale` dimming/`aria-busy`/stale-notice treatment only ever applies to a *large* order
+// that already has a previous result on screen; a below-threshold order's brief, auto-
+// recovering `isCurrent=false` during its own debounce window is untouched (same as W8 left
+// it — no new dimming noise on every ordinary keystroke).
+describe('MixedTool — stale-result treatment for not-current large-order results (R27.2)', () => {
+  it('shows only the Build banner, no stale notice, when no result exists yet for a large order', () => {
+    setSingleRowWithQty(4001)
+    renderMixedTool()
+    expect(screen.getByTestId('mixed-summary-large-order')).toBeInTheDocument()
+    expect(screen.queryByTestId('mixed-stale-notice')).not.toBeInTheDocument()
+  })
+
+  it('shows the stale notice and dims the summary/viewer/legend/build areas once a large order is edited after a build', async () => {
+    setSingleRowWithQty(4001)
+    renderMixedTool()
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Build pallets' }))
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
+    expect(screen.queryByTestId('mixed-stale-notice')).not.toBeInTheDocument()
+
+    const qtyInput = screen.getByRole('textbox', { name: 'Row 1 Qty' })
+    fireEvent.change(qtyInput, { target: { value: '4002' } })
+
+    expect(screen.getByTestId('mixed-stale-notice')).toHaveTextContent('These results are for the previous order. Press Build pallets to update.')
+    const summaryWrap = screen.getByTestId('mixed-summary-line').closest('.is-stale')
+    expect(summaryWrap).not.toBeNull()
+    expect(summaryWrap).toHaveAttribute('aria-busy', 'false')
+
+    const buildTableWrap = screen.getByTestId('build-table').closest('.is-stale')
+    expect(buildTableWrap).not.toBeNull()
+  })
+
+  it('removes the stale notice and dimming once "Build pallets" is pressed again', async () => {
+    setSingleRowWithQty(4001)
+    renderMixedTool()
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Build pallets' }))
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Row 1 Qty' }), { target: { value: '4002' } })
+    expect(screen.getByTestId('mixed-stale-notice')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Build pallets' }))
+    await settle()
+    await vi.waitFor(() => expect(screen.queryByTestId('mixed-stale-notice')).not.toBeInTheDocument())
+    expect(screen.getByTestId('mixed-summary-line').closest('.is-stale')).toBeNull()
+  })
+
+  it('does not apply the stale treatment to a below-threshold order mid-debounce (R23 behaviour unchanged)', async () => {
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Row 1 Qty' }), { target: { value: '5' } })
+    expect(screen.queryByTestId('mixed-stale-notice')).not.toBeInTheDocument()
+    expect(screen.getByTestId('mixed-summary-line').closest('.is-stale')).toBeNull()
+  })
 })
 
 describe('MixedTool against the real v4 contract example result (task W7, criterion 10)', () => {

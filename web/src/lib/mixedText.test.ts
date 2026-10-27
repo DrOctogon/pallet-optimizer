@@ -3,11 +3,13 @@ import {
   EMPTY_ORDER_MESSAGE,
   MAX_CASES_PER_LAYER,
   SEPARATE_STRATEGY_SENTENCE,
+  STALE_RESULTS_MESSAGE,
   buildCopiesNote,
   casesNotPlacedSuffix,
   footprintTooFineSentence,
   footprintTooLargeSentence,
   layerLine,
+  orderTotalsLine,
   summaryLine,
   tooHeavySentence,
   tooTallSentence,
@@ -19,6 +21,12 @@ describe('EMPTY_ORDER_MESSAGE / SEPARATE_STRATEGY_SENTENCE', () => {
   it('are the §8/§8.1 sentences verbatim', () => {
     expect(EMPTY_ORDER_MESSAGE).toBe('Add SKUs or paste rows from a spreadsheet to build pallets')
     expect(SEPARATE_STRATEGY_SENTENCE).toBe("Each SKU on its own pallets — mixing didn't save a pallet.")
+  })
+})
+
+describe('STALE_RESULTS_MESSAGE (R27.2)', () => {
+  it('is the controller-specified sentence verbatim', () => {
+    expect(STALE_RESULTS_MESSAGE).toBe('These results are for the previous order. Press Build pallets to update.')
   })
 })
 
@@ -40,6 +48,28 @@ describe('summaryLine', () => {
   it('singularizes pallet/build/case/mixed-layer at 1', () => {
     const one = { pallets: 1, builds: 1, cases: 1, lower_bound: { value: 1 }, volume_used_frac: 0.5, mixed_layers: 1 }
     expect(summaryLine(one, 'metric')).toBe('1 pallet (1 build) · 1 case · at least 1 pallet · 50% of usable volume · 1 mixed layer')
+  })
+})
+
+describe('orderTotalsLine (R27.4: singular SKU + thousands separators)', () => {
+  it('matches the §8 example verbatim, metric, plural', () => {
+    expect(orderTotalsLine(3, 10, 74, 'metric')).toBe('3 SKUs · 10 cases · 74.0 kg total weight')
+  })
+
+  it('singularizes "SKU" at exactly 1', () => {
+    expect(orderTotalsLine(1, 4, 40, 'imperial')).toBe('1 SKU · 4 cases · 88.2 lb total weight')
+  })
+
+  it('adds thousands separators to cases and weight, matching the R23 large-order banner', () => {
+    expect(orderTotalsLine(1, 4001, 20005, 'metric')).toBe('1 SKU · 4,001 cases · 20,005.0 kg total weight')
+  })
+
+  it('adds a thousands separator to the SKU count too', () => {
+    expect(orderTotalsLine(1000, 1000, 1000, 'metric')).toBe('1,000 SKUs · 1,000 cases · 1,000.0 kg total weight')
+  })
+
+  it('renders zeroes for an empty order', () => {
+    expect(orderTotalsLine(0, 0, 0, 'metric')).toBe('0 SKUs · 0 cases · 0.0 kg total weight')
   })
 })
 

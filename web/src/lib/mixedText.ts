@@ -42,6 +42,11 @@ export const EMPTY_ORDER_MESSAGE = 'Add SKUs or paste rows from a spreadsheet to
 /** §8: shown "when strategy = separate and more than one SKU", verbatim. */
 export const SEPARATE_STRATEGY_SENTENCE = "Each SKU on its own pallets — mixing didn't save a pallet."
 
+/** R27.2 (controller finding): shown above the summary whenever the displayed result's
+ * request no longer matches the current (large) order — not yet built since the last edit,
+ * or edited again since the last build — alongside the `is-stale` dimming treatment. */
+export const STALE_RESULTS_MESSAGE = 'These results are for the previous order. Press Build pallets to update.'
+
 // --- Summary line (§8) -------------------------------------------------------------------------
 
 // `mixedSchema.ts` doesn't export a standalone `MixedSummary` type (only the inferred
@@ -71,6 +76,30 @@ export function summaryLine(summary: SummaryLineFields, _unit: UnitSystem): stri
     parts.push(`${intWithCommas(summary.mixed_layers)} ${plural(summary.mixed_layers, 'mixed layer')}`)
   }
   return parts.join(' · ')
+}
+
+// --- Order grid totals line (task W3, §8; wording/number-formatting fixed under R27.4) -------
+
+/** A weight for the order totals line: the same 1-dp decimal precision as `units.ts`'s
+ * `formatWeight`, but with a thousands separator on the integer part (R27.4: "4,001 cases ·
+ * 20,005.0 kg", consistent with the large-order banner's own comma convention) — duplicated
+ * conversion logic rather than reformatting `formatWeight`'s string (same precedent as this
+ * file's header note: a small local helper beats importing and re-parsing another module's
+ * formatted output). */
+function commaWeight(kg: number, u: UnitSystem): string {
+  const converted = u === 'imperial' ? kg / KG_PER_LB : kg
+  const [intPart, decPart] = converted.toFixed(1).split('.')
+  return `${Number(intPart).toLocaleString('en-US')}.${decPart} ${u === 'imperial' ? 'lb' : 'kg'}`
+}
+
+/**
+ * §8's order-grid totals line, e.g. "3 SKUs · 10 cases · 74.0 kg total weight" or, past 1,000,
+ * "1 SKU · 4,001 cases · 20,005.0 kg total weight" (R27.4: singular "SKU" at exactly one,
+ * thousands separators on every count/weight, matching the R23 large-order banner's own
+ * comma convention rather than `units.ts`'s uncomma'd `formatWeight`).
+ */
+export function orderTotalsLine(skuCount: number, cases: number, totalWeightKg: number, unit: UnitSystem): string {
+  return `${intWithCommas(skuCount)} ${plural(skuCount, 'SKU')} · ${intWithCommas(cases)} ${plural(cases, 'case')} · ${commaWeight(totalWeightKg, unit)} total weight`
 }
 
 // --- Build list (§8 "Build list") ---------------------------------------------------------------
