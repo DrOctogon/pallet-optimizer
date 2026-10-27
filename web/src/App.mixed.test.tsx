@@ -11,7 +11,7 @@ import type { SharePayload, SharePayloadV4 } from './lib/share.ts'
 import { newMixedPalletInputs } from './lib/mixedDefaults.ts'
 import { newCaseDesignInputs } from './lib/caseDefaults.ts'
 import { MIXED_FIXTURE_RESULT } from './test/mixedFixtures.ts'
-import type { MixedSku } from './lib/mixedSchema.ts'
+import type { MixedPalletResult, MixedSku } from './lib/mixedSchema.ts'
 import * as api from './lib/api.ts'
 import * as caseApi from './lib/caseApi.ts'
 import * as casesApi from './lib/casesApi.ts'
@@ -367,6 +367,36 @@ describe('App — Mixed mode Save/Share/PDF/PNG stay disabled for a large order 
     })
 
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Share link' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PNG' })).toBeDisabled()
+  })
+})
+
+/**
+ * R35/W-I2 end to end: a structurally valid result with zero builds (every SKU unplaceable)
+ * must gate Share/PDF/PNG the same way the Pallet tool's `hasSelection` gate does — through
+ * the real `App -> useMixedPallet -> TopBar -> MixedActions` composition, not a prop read in
+ * isolation, since the bug the controller found was specifically about what reaches the top
+ * bar. Save stays enabled: an order with only unplaceable SKUs is still a valid project.
+ */
+describe('App — Mixed mode Share/PDF/PNG are disabled for a zero-build result (task W11, R35/W-I2)', () => {
+  it('disables Share link, PDF and PNG (but not Save) once the built result has no builds', async () => {
+    const zeroBuildResult: MixedPalletResult = {
+      ...MIXED_FIXTURE_RESULT,
+      summary: { ...MIXED_FIXTURE_RESULT.summary, pallets: 0, builds: 0 },
+      builds: [],
+      unplaceable: [{ sku_id: 'X', qty: 4, reason: 'TOO_HEAVY', detail: 'exceeds the max gross weight' }],
+    }
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue(zeroBuildResult)
+    useAppStore.getState().setMode('mixed')
+    render(<App />)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled())
+
     expect(screen.getByRole('button', { name: 'Share link' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'PDF' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'PNG' })).toBeDisabled()

@@ -48,6 +48,19 @@ describe('BuildTable — W1 fixture (1 build, 3 SKUs)', () => {
     await user.click(screen.getByRole('button', { name: /pdf of this build/i }))
     expect(onPdfBuild).toHaveBeenCalledWith('B1')
   })
+
+  // R35/W-I1: the per-build PDF button must disable the same way the top-bar PDF/Share/PNG
+  // buttons already do while the results on screen aren't current (large-order stale state) —
+  // previously it stayed clickable and silently did nothing.
+  it('disables the "PDF of this build" button while isCurrent is false', () => {
+    render(<BuildTable builds={[build]} selectedBuildId={null} onSelectBuild={() => {}} onPdfBuild={vi.fn()} unitSystem="metric" isCurrent={false} />)
+    expect(screen.getByRole('button', { name: /pdf of this build/i })).toBeDisabled()
+  })
+
+  it('keeps the "PDF of this build" button enabled when isCurrent is true (explicit or defaulted)', () => {
+    render(<BuildTable builds={[build]} selectedBuildId={null} onSelectBuild={() => {}} onPdfBuild={vi.fn()} unitSystem="metric" isCurrent={true} />)
+    expect(screen.getByRole('button', { name: /pdf of this build/i })).not.toBeDisabled()
+  })
 })
 
 describe('BuildTable — SKUs cell, top 3 + "+N" (hand variant)', () => {

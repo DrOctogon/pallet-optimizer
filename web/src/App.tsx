@@ -192,13 +192,17 @@ function PalletAppBody({
  * (grid + pallet/limits + results + viewer + legend + build list).
  */
 function MixedAppBody() {
-  const { isCurrent } = useMixedPallet(true)
+  const { data, isCurrent } = useMixedPallet(true)
+  // R35/W-I2: "there is at least one build in the current result" — the same gate shape as
+  // the Pallet branch's `hasSelection`, computed here (not inside `TopBar`/`MixedActions`)
+  // because `data` only exists at this call site's `useMixedPallet()` hook.
+  const hasBuild = (data?.builds.length ?? 0) > 0
   return (
     <div className="app-layout">
       <header className="app-topbar">
         <h1 className="app-title">Pallet Optimizer</h1>
         <ModeSwitch />
-        <TopBar result={undefined} isCurrent={isCurrent} />
+        <TopBar result={undefined} isCurrent={isCurrent} hasBuild={hasBuild} />
       </header>
       <MixedTool />
     </div>

@@ -439,7 +439,7 @@ export function MixedTool() {
       </main>
       <footer className="app-bottom mixed-bottom">
         <div className={isStale ? 'mixed-buildresults-wrap is-stale' : 'mixed-buildresults-wrap'} aria-busy={isStale ? false : undefined}>
-          {data && <BuildTable builds={data.builds} selectedBuildId={selectedBuildId} onSelectBuild={setSelectedBuildId} onPdfBuild={handlePdfBuild} unitSystem={unitSystem} />}
+          {data && <BuildTable builds={data.builds} selectedBuildId={selectedBuildId} onSelectBuild={setSelectedBuildId} onPdfBuild={handlePdfBuild} unitSystem={unitSystem} isCurrent={isCurrent} />}
           <BuildList build={build} skus={skus} unitSystem={unitSystem} />
         </div>
       </footer>

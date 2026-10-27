@@ -270,6 +270,10 @@ describe('MixedTool — stale-result treatment for not-current large-order resul
 
     const buildTableWrap = screen.getByTestId('build-table').closest('.is-stale')
     expect(buildTableWrap).not.toBeNull()
+
+    // R35/W-I1: the per-build PDF button is disabled while the build table itself is stale,
+    // not just visually dimmed — previously it stayed clickable and silently did nothing.
+    expect(screen.getByRole('button', { name: 'PDF of this build (B1)' })).toBeDisabled()
   })
 
   it('removes the stale notice and dimming once "Build pallets" is pressed again', async () => {

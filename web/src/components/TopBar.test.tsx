@@ -753,6 +753,27 @@ describe('TopBar dispatches to MixedActions in mixed mode (task W6)', () => {
     clickSpy.mockRestore()
   })
 
+  // R35/W-I2: Share/PDF/PNG also need "there is at least one build", the same way the
+  // Pallet tool's equivalent buttons require `hasSelection` — a structurally valid result
+  // with zero builds (every SKU unplaceable) must not leave these looking clickable while
+  // doing nothing (PNG finds no canvas; Share/PDF would "work" but are gated for consistency,
+  // per the finding). Save is NOT gated by this: an order with only unplaceable SKUs is still
+  // a valid project worth saving.
+  it('disables Share link/PDF/PNG (but not Save) when the order has zero builds, even while isCurrent is true', () => {
+    render(<TopBar result={undefined} isCurrent={true} hasBuild={false} />)
+    expect(screen.getByRole('button', { name: 'Share link' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PNG' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled()
+  })
+
+  it('keeps Share link/PDF/PNG enabled when the order has at least one build and isCurrent is true', () => {
+    render(<TopBar result={undefined} isCurrent={true} hasBuild={true} />)
+    expect(screen.getByRole('button', { name: 'Share link' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PDF' })).not.toBeDisabled()
+    expect(screen.getByRole('button', { name: 'PNG' })).not.toBeDisabled()
+  })
+
   it('New resets to a fresh mixed order and clears the hash', () => {
     window.history.replaceState(null, '', '/#s=something')
     useMixedStore.getState().setProjectName('Changed')

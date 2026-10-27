@@ -33,6 +33,10 @@ type ShareDecodeError = { message: string; seq: number }
 type TopBarProps = {
   result: SolveResult | undefined
   isCurrent?: boolean
+  /** R35/W-I2: "there is at least one build in the current result" (mixed mode only), the
+   * same gate shape as the Pallet branch's own `hasSelection`. Unused by the pallet/case
+   * branches — `MixedAppBody` is the only caller that passes it. */
+  hasBuild?: boolean
   shareDecodeError?: ShareDecodeError | null
   onDismissShareError?: () => void
 }
@@ -53,7 +57,7 @@ export function TopBar(props: TopBarProps) {
   if (mode === 'case') return <CaseActions isCurrent={props.isCurrent} />
   // Task W6, §8: the mixed-pallet tool's own top-bar actions, same `isCurrent`-forwarding
   // rule as the Case Designer branch above (never default to `true` for the real app).
-  if (mode === 'mixed') return <MixedActions isCurrent={props.isCurrent} />
+  if (mode === 'mixed') return <MixedActions isCurrent={props.isCurrent} hasBuild={props.hasBuild} />
   return <PalletTopBar {...props} />
 }
 
@@ -369,7 +373,7 @@ function PalletTopBar({
  * canvas at the same `#viewer3d` id slice 1 uses, and only one tool's viewer is ever mounted
  * at a time (seams §3.4, A-I6).
  */
-function MixedActions({ isCurrent = true }: { isCurrent?: boolean } = {}) {
+function MixedActions({ isCurrent = true, hasBuild = true }: { isCurrent?: boolean; hasBuild?: boolean } = {}) {
   const unitSystem = useAppStore((s) => s.unitSystem)
   const toInputs = useMixedStore((s) => s.toInputs)
   const selectedBuildId = useMixedStore((s) => s.selectedBuildId)
@@ -555,13 +559,13 @@ function MixedActions({ isCurrent = true }: { isCurrent?: boolean } = {}) {
         <button type="button" onClick={handleSave} disabled={readOnly || !isCurrent}>
           Save
         </button>
-        <button type="button" onClick={handleShare} disabled={!isCurrent}>
+        <button type="button" onClick={handleShare} disabled={!hasBuild || !isCurrent}>
           Share link
         </button>
-        <button type="button" onClick={handlePdf} disabled={!isCurrent}>
+        <button type="button" onClick={handlePdf} disabled={!hasBuild || !isCurrent}>
           PDF
         </button>
-        <button type="button" onClick={handlePng} disabled={!isCurrent}>
+        <button type="button" onClick={handlePng} disabled={!hasBuild || !isCurrent}>
           PNG
         </button>
         <UnitToggle />

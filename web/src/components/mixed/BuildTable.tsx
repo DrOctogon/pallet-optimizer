@@ -22,6 +22,12 @@ export type BuildTableProps = {
    * still renders, just inert, mirroring `MixedSummary`'s optional-callback buttons. */
   onPdfBuild?: (buildId: string) => void
   unitSystem: UnitSystem
+  /** R35/W-I1: disables the per-build PDF button while the results on screen aren't current
+   * for the order (the large-order stale state) — the same rule `MixedActions`'s top-bar
+   * PDF/Share/PNG already apply. Defaults to `true` (never defaults to `false` for a real
+   * caller: `MixedTool` always forwards its own `isCurrent`) so existing call sites without
+   * this prop keep the button enabled. */
+  isCurrent?: boolean
 }
 
 /**
@@ -29,7 +35,7 @@ export type BuildTableProps = {
  * (top 3 + "+N") per build, plus a "PDF of this build" row action. Selecting a build's row
  * drives the 3D and the build list (via `onSelectBuild`, wired by the caller).
  */
-export function BuildTable({ builds, selectedBuildId, onSelectBuild, onPdfBuild, unitSystem }: BuildTableProps) {
+export function BuildTable({ builds, selectedBuildId, onSelectBuild, onPdfBuild, unitSystem, isCurrent = true }: BuildTableProps) {
   return (
     <table className="build-table" data-testid="build-table">
       <thead>
@@ -59,7 +65,7 @@ export function BuildTable({ builds, selectedBuildId, onSelectBuild, onPdfBuild,
               <td>{formatWeight(build.gross_weight_kg, unitSystem)}</td>
               <td>{skusCellText(build)}</td>
               <td>
-                <button type="button" aria-label={`PDF of this build (${build.build_id})`} onClick={() => onPdfBuild?.(build.build_id)}>
+                <button type="button" aria-label={`PDF of this build (${build.build_id})`} disabled={!isCurrent} onClick={() => onPdfBuild?.(build.build_id)}>
                   PDF of this build
                 </button>
               </td>
