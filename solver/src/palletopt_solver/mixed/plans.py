@@ -34,7 +34,7 @@ from fractions import Fraction
 from palletopt_solver.mixed.geom import Budget, Item, LayerPlan, SkuLayer
 from palletopt_solver.mixed.layers import full_layer, height_bands, pack_bands, partial_layer
 from palletopt_solver.mixed.limits import MAX_PALLETS, MixedLimitError, all_plans_abandoned_message
-from palletopt_solver.mixed.stacking import can_add, density
+from palletopt_solver.mixed.stacking import can_add, clear_overlap_cache, density
 
 PLAN_ORDER = (
     "separate",
@@ -108,7 +108,14 @@ def separate_plan(
     order. Identical full (or R15-capped) layers stack in columns of
     `k`; the remainder becomes one partial layer, placed on the last
     such pallet if `can_add` passes, else a new pallet. `None` if the
-    total pallet count would exceed `MAX_PALLETS` (abandoned)."""
+    total pallet count would exceed `MAX_PALLETS` (abandoned).
+
+    R21 perf: clears `stacking.py`'s flush-overlap pair cache first --
+    this plan's `LayerPlan` objects are all freshly built here, so any
+    cache entries from an earlier plan attempt must not survive into
+    this one (see `clear_overlap_cache`'s docstring).
+    """
+    clear_overlap_cache()
     pallets: list[list[LayerPlan]] = []
     for sku, q in zip(skus, qty, strict=True):
         is_top = top_only[sku.sku_index]
@@ -179,7 +186,12 @@ def mixed_plan(
 ) -> list[list[LayerPlan]] | None:
     """§5.1 step 4: full (or R15-capped) layers as slabs; remainders
     pooled, split into normal and top-only streams, each height-banded
-    and packed; every layer then ordered and first-fit assigned (§5.3)."""
+    and packed; every layer then ordered and first-fit assigned (§5.3).
+
+    R21 perf: clears `stacking.py`'s flush-overlap pair cache first --
+    see `separate_plan`'s docstring for why.
+    """
+    clear_overlap_cache()
     all_layers: list[LayerPlan] = []
     normal_items: list[Item] = []
     top_items: list[Item] = []
