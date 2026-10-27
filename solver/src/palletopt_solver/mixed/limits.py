@@ -11,7 +11,17 @@ pipeline over placeable cases only, after classification.
 
 `POOL_MIN_SKUS` is the SKU-count crossover above which `skulayer.py`
 dispatches per-SKU harvesting through the shared pool instead of running
-serially (seams §1.2); M-bench measures the real crossover.
+serially (seams §1.2). Measured (task M-bench, `test_bench_mixed.py`'s
+`test_bench_pool_min_skus_crossover`, warm 4-worker pool vs serial,
+best-of-5, `harvest_job` called directly, bypassing the gate to find the
+true crossover): at `n_skus=1` serial and pooled are within noise of
+each other (sub-millisecond `executor.map` round-trip against one
+already-picklable job, no parallelism to gain); from `n_skus=2` on, the
+pool is consistently 35-60% faster and the margin only grows with `n`
+(each harvest runs slice 1's own `solve()`, including an exact CP-SAT
+phase -- real, non-trivial per-SKU CPU work that four workers overlap).
+Lowered from the initial research-4 guess of 8 to the measured
+crossover of 2.
 """
 
 from typing import TYPE_CHECKING
@@ -24,7 +34,7 @@ if TYPE_CHECKING:
 MAX_SKUS = 150
 MAX_TOTAL_CASES = 20_000
 MAX_PALLETS = 2_000
-POOL_MIN_SKUS = 8
+POOL_MIN_SKUS = 2
 
 
 class MixedLimitError(ValueError):
