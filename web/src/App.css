@@ -49,6 +49,18 @@
   grid-template-rows: auto minmax(min(760px, calc(100vh - 140px)), 1fr) minmax(0, 40%);
 }
 
+/* D1 (visual pass): same reasoning and same formula as the vehicle-view rule above, for the
+   same reason — Mixed stacks more chrome above its 3D view than the 460px floor was tuned
+   for (`OrderGrid`'s own table, now capped at 260px by `.order-grid-scroll` above, plus the
+   toolbar and up to a handful of `MixedSummary` lines), so the unmodified 460px floor left
+   the viewer and `MixedLegend` under it squeezed to a few px tall (DOM-measured: a 3-row
+   order's canvas was 36px tall) even with the grid's own height now bounded. `:has()` keys
+   off `.mixed-viewer3d-wrap` (always mounted once `MixedTool` renders, whether or not a
+   build is selected) the same way the vehicle rule keys off `.vehicle-viewer3d`. */
+.app-layout:has(.mixed-viewer3d-wrap) {
+  grid-template-rows: auto minmax(min(760px, calc(100vh - 140px)), 1fr) minmax(0, 40%);
+}
+
 .app-topbar {
   grid-area: topbar;
   background: var(--color-surface);
@@ -1693,5 +1705,441 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   .vehicle-turned-label {
     padding-bottom: 0;
   }
+}
+
+/* ============================== Mixed pallet tool (task D1 visual pass) ============================== */
+
+/* W3/W4/W5/W6 deliberately left the mixed-pallet components unstyled (each owns no CSS file
+   of its own — see e.g. `MixedLegend.tsx`'s "inline, since this task owns no CSS file"
+   comment), so every mixed-tool element fell back to raw browser defaults. Three findings
+   were severe enough to be functional breakage, not just polish:
+
+   D1-1 `.order-grid-scroll` had no `overflow-x`, so the 11-column order grid (SKU … Actions)
+   rendered at its full intrinsic width with nothing to contain it. `.app-centre` only sets
+   `overflow-y`, so the table painted straight past the centre column's right edge to the
+   physical viewport edge at both 1440 and 1024 (DOM/screenshot-confirmed) with no scrollbar
+   anywhere to reach Orientation/Max weight on top/Top only/Actions — those columns were
+   simply unreachable. Mirrors `.solution-table`/`.candidate-table`'s own `overflow-x: auto`. */
+.order-grid-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+}
+
+.order-grid-live-region {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+/* D1-1b: unlike every other tool's `.app-centre` (a form in the left panel, nothing but the
+   3D view in the centre column), Mixed is the one tool with a big editable table stacked
+   *above* the viewer in that same column. Without a height cap here, the grid grows with the
+   order's row count (up to 150) and, combined with `.app-centre`'s own `overflow-y: auto`,
+   starves `.mixed-viewer3d-wrap` of the centre row's 460px floor long before the viewer gets
+   near its own ≥320px floor (DOM-measured: a 3-row order alone left the canvas 36px tall,
+   rendering nothing) — see the `.app-layout:has(.mixed-viewer3d-wrap)` floor increase below,
+   which only closes the rest of that gap once the grid itself stops being unbounded. */
+.order-grid-scroll {
+  overflow-x: auto;
+  overflow-y: auto;
+  max-height: 260px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.order-grid-table {
+  width: 100%;
+  min-width: 1180px;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.order-grid-table th,
+.order-grid-table td {
+  padding: var(--space-2) var(--space-2);
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.order-grid-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface-sunken);
+  border-bottom: 1px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  z-index: 1;
+}
+
+.order-grid-table td p[role='alert'] {
+  margin: 4px 0 0;
+  color: var(--color-danger);
+  font-size: var(--text-xs);
+  white-space: normal;
+}
+
+.order-grid-upright-checkboxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+/* D1-2 (controls wrapping awkwardly at 1024): every toolbar child (`Add row`, the row-count
+   paragraph, `OrderTotals`, Paste/Import/Download/Export) is a block-level `<button>`/`<p>`
+   sibling with no flex container, so each fell onto its own full-width line instead of
+   reading as one toolbar — not an overflow, but a readability regression next to every other
+   toolbar in the app (`.top-bar-row`, `.pattern-filter`), which are all `display: flex`. */
+.order-grid-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.order-grid-toolbar p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+/* D1-3: `MixedViewer3D.tsx` names its wrap `.mixed-viewer3d-wrap` (not `.viewer3d-wrap`), so
+   it never matched `.viewer3d-wrap`'s `flex: 1 1 auto; min-height: 0` — the exact rule this
+   file's own slice-1 D1 fix (see `.viewer3d-canvas-wrap`'s comment above) says every ancestor
+   between the grid row and the canvas needs. Without it `.mixed-viewer3d-wrap` is a plain
+   block with no sizing of its own in `.app-centre`'s flex column: the r3f `Canvas` (whose own
+   `.viewer3d-canvas-wrap` *does* carry `flex: 1 1 auto; min-height: 0`, since that class is
+   shared) had no flex parent to size against, so the whole viewer — slider, hover line,
+   canvas — and `MixedLegend` below it rendered at ~0 height and were invisible in every
+   screenshot (DOM/screenshot-confirmed: present in the DOM, zero painted height). Listed
+   alongside `.viewer3d-wrap` rather than renamed in the TSX, so no component/test changes. */
+.viewer3d-wrap,
+.mixed-viewer3d-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.mixed-viewer3d-hover {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  min-height: 1.4em;
+}
+
+.mixed-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.mixed-summary p {
+  margin: 0;
+}
+
+.mixed-summary-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+/* The "Large order … press Build pallets after editing" block (R23/criterion 8 fallback) is
+   the one place in this tool that asks for an action before anything else will happen —
+   styled as a banner (mirrors `.notices p[role='status']`) instead of a bare paragraph next
+   to a bare button, so it reads as the call-to-action it is rather than blending into the
+   plain-text summary lines below it. */
+.mixed-summary-large-order {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  background: var(--color-info-soft);
+  border: 1px solid var(--color-info-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+}
+
+.mixed-summary-large-order p {
+  flex: 1 1 auto;
+  min-width: 200px;
+  font-size: var(--text-sm);
+}
+
+.mixed-notices p[role='alert'] {
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  margin: 0;
+}
+
+.unplaceable-banner {
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+}
+
+.unplaceable-banner ul {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* `MixedLegend.tsx`'s own comment: "Scrolls above 12 rows (inline, since this task owns no
+   CSS file)" — the inline `maxHeight`/`overflowY` for that case already works, but the
+   swatch+text rows and the build's own card framing had nothing at all. */
+.mixed-legend {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}
+
+.mixed-legend > p {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.mixed-legend-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.mixed-legend-row button[type='button'] {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: auto;
+  padding: 2px var(--space-2);
+  border: none;
+  background: none;
+  box-shadow: none;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+.mixed-legend-row--dimmed button[type='button'] {
+  color: var(--color-text-tertiary);
+}
+
+.mixed-legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-sm);
+  flex: 0 0 auto;
+}
+
+/* The results footer's two unstyled components (`BuildTable`'s bare `<table>`, `BuildList`'s
+   bare `<ul>`): `.app-bottom` only sets `overflow-y`, so the build table's seven columns
+   (Build … Actions) had the same unreachable-overflow risk as D1-1's order grid once a real
+   order's SKUs cell/longer build ids widen it past the panel — `.solution-table`'s own
+   `overflow-x: auto` is the established fix for exactly this in every other results table. */
+.build-table {
+  width: 100%;
+  overflow-x: auto;
+  display: block;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
+  margin-bottom: var(--space-3);
+}
+
+.build-table thead,
+.build-table tbody {
+  display: table;
+  width: 100%;
+  table-layout: auto;
+}
+
+.build-table th,
+.build-table td {
+  padding: var(--space-2) 5px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.build-table thead th {
+  background: var(--color-surface-sunken);
+  border-bottom: 1px solid var(--color-border-strong);
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.build-list ul {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.build-list button[type='button'] {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  padding: var(--space-1) var(--space-2);
+}
+
+/* D1-4: `OrderImportDialog`'s own `role="dialog"` div (`.order-import-dialog`) had no CSS at
+   all — only its shared `.dialog-backdrop` parent is styled (full-viewport overlay), so the
+   dialog's header/textarea/radios/buttons painted directly on top of the backdrop with no
+   card framing, at whatever width their own content (the `.order-grid-scroll` table behind
+   them, through the backdrop) happened to leave. At 1024px this put the "Paste and import
+   rows" heading and close button directly over the TopBar's Save/Share/PDF buttons
+   (DOM/screenshot-confirmed overlap). Mirrors `.my-cases-dialog`/`.projects-dialog` (same
+   `.dialog-backdrop` family) — a centred card, just wide enough for the 8-row textarea. */
+.order-import-dialog {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  width: 600px;
+  max-width: 90vw;
+  max-height: 85vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-lg);
+}
+
+.order-import-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.order-import-dialog-header h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.order-import-dialog-header button[aria-label='Close'] {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+
+.order-import-dialog-header button[aria-label='Close']:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+
+.order-import-dialog textarea {
+  width: 100%;
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.order-import-dialog [role='radiogroup'] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0;
+  font-size: var(--text-sm);
+}
+
+.order-import-dialog [role='radiogroup'] label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.order-import-note {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.order-import-banner {
+  margin: var(--space-2) 0 0;
+  background: var(--color-info-soft);
+  border: 1px solid var(--color-info-border);
+  color: var(--color-text);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+
+.order-import-dialog p[role='alert'],
+.order-import-dialog ul[aria-label] {
+  margin: var(--space-2) 0 0;
+  background: var(--color-danger-soft);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+
+.order-import-dialog ul[aria-label] {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: var(--space-5);
+}
+
+.order-import-dialog-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.order-import-confirm {
+  margin-top: var(--space-3);
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+}
+
+.order-import-confirm p {
+  margin: 0 0 var(--space-2);
+  color: var(--color-text);
+}
+
+.order-import-confirm button[type='button'] {
+  margin-right: var(--space-2);
 }
 

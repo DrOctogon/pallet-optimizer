@@ -161,9 +161,14 @@ function MixedCameraRig({ target, spans, topView }: { target: [number, number, n
   const orthoRef = useRef<THREE.OrthographicCamera | null>(null)
   const fittedPosition = useFittedCameraPosition(camRef, target, OBLIQUE_DIRECTION, spans, CAMERA_FOV_DEG, CAMERA_FILL_FRACTION)
 
+  // D1 visual-pass finding: a fresh `<OrthographicCamera>` mounts (a new `orthoRef.current`)
+  // every time `topView` flips true — this effect must re-run then too, not just when
+  // `target` itself changes, or the newly-mounted camera keeps three.js's default
+  // orientation (looking down -Z) instead of pointing at the build, rendering nothing
+  // (DOM/pixel-confirmed: every sampled pixel fully transparent in top view before this fix).
   useLayoutEffect(() => {
     orthoRef.current?.lookAt(target[0], target[1], target[2])
-  }, [target])
+  }, [target, topView])
 
   if (topView) {
     const span = Math.max(spans[0], spans[2]) || 1
