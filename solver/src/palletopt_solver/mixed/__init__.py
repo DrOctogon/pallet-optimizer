@@ -4,6 +4,7 @@ or vehicle).
 """
 
 from palletopt_solver.mixed import limits
+from palletopt_solver.mixed.build import build_mixed_pallets
 from palletopt_solver.mixed.geom import (
     Budget,
     Item,
@@ -31,8 +32,6 @@ from palletopt_solver.mixed.models import (
     UnplaceableSku,
 )
 
-# build_mixed_pallets added by S5
-
 __all__ = [
     "Budget",
     "Item",
@@ -56,5 +55,6 @@ __all__ = [
     "SkuTotal",
     "Unplaceable",
     "UnplaceableSku",
+    "build_mixed_pallets",
     "limits",
 ]
