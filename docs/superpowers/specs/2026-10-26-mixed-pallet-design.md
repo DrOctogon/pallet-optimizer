@@ -190,7 +190,8 @@ Depends on slice 1 only (not casedesign, innerdesign or vehicle). No pools are c
 4. **Plans** (each pure, deterministic):
    - **separate** (§5.4).
    - **mixed/{extreme_point, max_rects}/{0, 0.15}**: full layers as slabs; remainders pooled, split into *normal* and *top-only* streams; each stream height-banded (sort by height ↓ then SKU order; a case joins the open band while `height ≥ anchor × (1 − tol)`); each band packed into successive layers by the placer (items sorted area ↓, weight ↓, SKU order, both in-plane rotations if allowed; a layer is weight-capped so it alone fits the pallet budget); layer height = tallest case in it; layer centred (C6). Then order and assign (§5.3).
-5. **Select** (C2): fewest pallets → fewest mixed layers → highest `volume_used_frac` → plan order `separate, ep/0.15, mr/0.15, ep/0, mr/0`. Record every plan's pallet count in `meta.plans_tried`.
+   - **stack/{extreme_point, max_rects}** (R25, R28): full layers assigned as in the mixed plans; then each pallet is continued bottom-up, packing remainder cases into the largest rectangle fully covered by the current top layer's flush cases (deck for an empty pallet). At most 6 case heights are tried per layer, chosen by the largest total remaining footprint. Each layer passes `can_add` and keeps density non-increasing. Top-only remainders go last as one closing `top` layer per pallet.
+5. **Select** (C2): fewest pallets → fewest mixed layers → highest `volume_used_frac` → plan order `separate, ep/0.15, mr/0.15, ep/0, mr/0, stack/ep, stack/mr` (the two stack plans only when the remainder pool ≤ `STACK_MAX_REMAINDER_CASES`, C2). Record every plan's pallet count in `meta.plans_tried`.
 6. **Assemble** (`builds.py`): group pallets into builds, compute `build_order`, metrics, `sku_totals`.
 
 ### 5.2 Placers (`placers.py`)
