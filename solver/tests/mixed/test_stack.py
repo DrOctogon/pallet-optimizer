@@ -8,6 +8,7 @@ selection including C5 density ordering and R15 weight capping, and the
 `stack_plan` pipeline end to end).
 """
 
+import pytest
 from palletopt_solver.mixed import plans
 from palletopt_solver.mixed.geom import Budget, Item, LayerPlan, Placed, Rect, SkuLayer
 from palletopt_solver.mixed.models import MixedConstraints, MixedPalletInputs, MixedSku
@@ -17,6 +18,7 @@ from palletopt_solver.mixed.stack import (
     STACK_MAX_HEIGHTS,
     _best_layer_for_region,
     _pallet_exhausted,
+    _place_top_items,
     _pool_min_footprint,
     _pool_min_height,
     _pool_min_weight,
@@ -357,6 +359,26 @@ def test_stack_plan_is_in_the_portfolio_and_never_abandons_small_orders():
     assert sum(len(p) for p in pallets) >= 1
 
 
+def test_stack_plan_abandons_when_the_remainder_needs_more_pallets_than_max_pallets(monkeypatch):
+    """S7-I1: `stack_plan` has its own two "open a brand-new pallet"
+    abandonment sites (the remainder-continuation while-loop and
+    `_place_top_items`), distinct from `assign_first_fit`'s (already
+    covered by `test_plans.py`'s `test_abandonment_*` tests). qty=1 for
+    a SKU whose full-layer case count n > 1 makes `full_count=0, rem=1`:
+    the whole qty becomes remainder, `assign_first_fit([], ...)` trivially
+    returns `[]`, so the remainder-continuation while-loop is what
+    actually has to open (and then abandon) a pallet."""
+    skus = [_sku("A", 300.0, 200.0, 150.0, 5.0, 1)]
+    placeable, qty = _harvest_all(skus)
+    assert placeable[0].n > 1  # confirms full_count=0, rem=1 below
+    budget = _budget(n_skus=1, crush_limit=(None,))
+    monkeypatch.setattr(plans, "MAX_PALLETS", 0)
+
+    pallets = stack_plan(placeable, qty, budget, placer="extreme_point", top_only=[False])
+
+    assert pallets is None
+
+
 def test_plan_order_includes_stack_plans_at_the_end():
     assert PLAN_ORDER[-2:] == ("stack/extreme_point", "stack/max_rects")
 
@@ -428,3 +450,77 @@ def test_non_stack_plans_precede_stack_plans_in_plan_order():
     non_stack_order = tuple(name for name in PLAN_ORDER if not name.startswith("stack/"))
     assert plans.PLAN_ORDER[: len(non_stack_order)] == non_stack_order
     assert plans.PLAN_ORDER[len(non_stack_order) :] == ("stack/extreme_point", "stack/max_rects")
+
+
+# --------------------------------------------------------------------------
+# S7-I1: `_place_top_items` direct tests (closed-pallet skip, new-pallet
+# opening, abandonment, the AssertionError path) -- previously reachable
+# only through order-8's single end-to-end fixture above.
+# --------------------------------------------------------------------------
+
+
+def test_place_top_items_skips_an_already_closed_pallet_and_closes_an_open_one():
+    from palletopt_solver.mixed.placers import extreme_point
+
+    budget = _budget()
+    closed_layer = _flush_layer(
+        [Placed(item=_item(0, 100_000, 100_000, 50, 10), rect=Rect(0, 0, 100_000, 100_000))], 50
+    )
+    closed_layer = LayerPlan(kind="top", height=closed_layer.height, placements=closed_layer.placements)
+    closed_pallet = [closed_layer]
+    open_pallet: list[LayerPlan] = []
+    item = _item(0, DECK_L, DECK_W, 50, 10)
+
+    result = _place_top_items([closed_pallet, open_pallet], [item], extreme_point, budget)
+
+    assert result is not None
+    assert len(result) == 2
+    assert result[0] == [closed_layer]  # already closed: skipped untouched
+    assert result[1][-1].kind == "top"  # the open pallet got closed instead
+    assert sum(len(layer.placements) for layer in result[1]) == 1
+
+
+def test_place_top_items_overflows_to_new_pallets_once_open_pallets_are_full():
+    from palletopt_solver.mixed.placers import extreme_point
+
+    budget = _budget()
+    # Two full-deck-footprint items: the second cannot share the first's
+    # layer (no room left in the region), so it must overflow onto a
+    # brand-new pallet once the one pre-existing open pallet is full.
+    first = _item(0, DECK_L, DECK_W, 50, 10, key=0)
+    second = _item(0, DECK_L, DECK_W, 50, 10, key=1)
+
+    result = _place_top_items([[]], [first, second], extreme_point, budget)
+
+    assert result is not None
+    assert len(result) == 2  # the pre-existing pallet, plus a new one for the overflow
+    assert result[0][-1].kind == "top"
+    assert result[1][-1].kind == "top"
+    total_placed = sum(len(layer.placements) for pallet in result for layer in pallet)
+    assert total_placed == 2
+
+
+def test_place_top_items_abandons_when_the_overflow_needs_more_pallets_than_max_pallets(monkeypatch):
+    from palletopt_solver.mixed.placers import extreme_point
+
+    budget = _budget()
+    items = [_item(0, DECK_L, DECK_W, 50, 10, key=i) for i in range(2)]
+    monkeypatch.setattr(plans, "MAX_PALLETS", 1)
+
+    result = _place_top_items([], items, extreme_point, budget)
+
+    assert result is None
+
+
+def test_place_top_items_raises_when_an_item_cannot_fit_even_a_fresh_empty_pallet():
+    """R17/R15-style loud failure: a top-only case too big for the deck
+    in either orientation cannot be placed even alone on a brand-new,
+    empty pallet -- it should have been ruled unplaceable upstream, so
+    this is an `AssertionError`, never a silently dropped case."""
+    from palletopt_solver.mixed.placers import extreme_point
+
+    budget = _budget()
+    oversized = _item(0, DECK_L + 1, DECK_W + 1, 50, 10)
+
+    with pytest.raises(AssertionError, match="top-only remainder"):
+        _place_top_items([], [oversized], extreme_point, budget)

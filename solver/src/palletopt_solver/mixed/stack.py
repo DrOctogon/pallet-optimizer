@@ -81,15 +81,19 @@ _REGION_EXACT_CAP = 300
 # "almost everything" to the placer, once per distinct height, once per
 # continuation step, is what makes a 150-SKU instance pathological
 # (measured: single call >> 60s). The candidate list offered to one
-# placer call is capped at this many items -- always keeping that
-# height's own items first, then as many filler items (already ordered
-# "biggest/heaviest/tallest first") as fit -- since a region's area
-# bounds how many cases can ever land in it regardless of how many more
-# candidates are offered beyond that, this sacrifices a little
-# optimality on extreme filler-choice ties for a bounded worst case,
-# never correctness: `stack_plan` is one of several portfolio plans, so
-# a less-than-maximal fill here can never make the *portfolio's* chosen
-# result worse than before this task.
+# placer call is the height-group's own items, plus up to this many
+# filler items appended after them (already ordered "biggest/heaviest/
+# tallest first") -- not the whole list capped at this many: a group
+# with, say, 70 of its own items plus this cap's 80 fillers offers the
+# placer ~150 candidates, not <= 80 (S7-M2). When a group's own items
+# already exceed this cap, no filler is appended at all (see the
+# overflow branch below, which keeps only the group's own items) --
+# since a region's area bounds how many cases can ever land in it
+# regardless of how many more candidates are offered beyond that, this
+# sacrifices a little optimality on extreme filler-choice ties for a
+# bounded worst case, never correctness: `stack_plan` is one of several
+# portfolio plans, so a less-than-maximal fill here can never make the
+# *portfolio's* chosen result worse than before this task.
 _MAX_LAYER_CANDIDATE_ITEMS = 80
 
 # R28 step 1 (task S7-F1, controller ruling on S7's criterion-8
