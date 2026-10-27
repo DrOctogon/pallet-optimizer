@@ -36,7 +36,7 @@ Research (internal): `docs/research/mixed-sku/1-algorithms.md`, `2-competitors.m
 
 ### 0.3 Out of scope (Phase 5+)
 
-Manual editing; mixed pallets on vehicles (C8 builds make this a clean follow-up via `UnitLoad`); several pallet types per order; delivery-stop or aisle sequencing; interlocked mixed layers; label-out orientation; overhang; column/super-item pairing for fragmented leftovers (spike risk 2); robot-specific build constraints.
+Manual editing; custom-pallet create/delete inside the Mixed pallet tool (presets plus in-place pallet dimension edits only, ruling R19); mixed pallets on vehicles (C8 builds make this a clean follow-up via `UnitLoad`); several pallet types per order; delivery-stop or aisle sequencing; interlocked mixed layers; label-out orientation; overhang; column/super-item pairing for fragmented leftovers (spike risk 2); robot-specific build constraints.
 
 ---
 
