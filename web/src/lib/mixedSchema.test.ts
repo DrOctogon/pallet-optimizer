@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mixedPalletInputsSchema, mixedPalletResultSchema, mixedSkuSchema } from './mixedSchema.ts'
-import { MIXED_FIXTURE_REQUEST, MIXED_FIXTURE_RESULT } from '../test/mixedFixtures.ts'
+import MIXED_FIXTURE_REQUEST from '../../../docs/contract/mixed-pallet-request.v4.example.json'
+import MIXED_FIXTURE_RESULT from '../../../docs/contract/mixed-pallet-result.v4.example.json'
 
 const VALID_SKU = {
   sku_id: 'X',
@@ -70,7 +71,7 @@ describe('mixedSkuSchema', () => {
 })
 
 describe('mixedPalletInputsSchema', () => {
-  it('parses the criterion 11 hand fixture request', () => {
+  it('parses the committed v4 contract example request (criterion 11)', () => {
     const result = mixedPalletInputsSchema.safeParse(MIXED_FIXTURE_REQUEST)
     expect(result.success).toBe(true)
   })
@@ -124,14 +125,13 @@ describe('mixedPalletInputsSchema', () => {
 })
 
 describe('mixedPalletResultSchema', () => {
-  it('parses the criterion 11 hand fixture result', () => {
+  it('parses the committed v4 contract example result (criterion 11)', () => {
     const result = mixedPalletResultSchema.safeParse(MIXED_FIXTURE_RESULT)
     expect(result.success).toBe(true)
   })
 
   it('rejects an unknown layer kind', () => {
     const bad = structuredClone(MIXED_FIXTURE_RESULT)
-    // @ts-expect-error -- intentionally invalid for the test
     bad.builds[0]!.layers[0]!.kind = 'bogus'
     expect(mixedPalletResultSchema.safeParse(bad).success).toBe(false)
   })
