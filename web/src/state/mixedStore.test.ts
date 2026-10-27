@@ -185,3 +185,36 @@ describe('reset', () => {
     expect(s.rows).toHaveLength(3)
   })
 })
+
+// Appended by task W5 (results panel, spec §8 "Build list"): the build-list layer line's click
+// action, plus the fresh-state default and `reset`'s restoration of it.
+describe('topView / setTopView / selectLayerTopView (W5 append)', () => {
+  it('defaults to false on the fresh starter state', () => {
+    expect(useMixedStore.getState().topView).toBe(false)
+  })
+
+  it('setTopView sets the flag directly', () => {
+    useMixedStore.getState().setTopView(true)
+    expect(useMixedStore.getState().topView).toBe(true)
+    useMixedStore.getState().setTopView(false)
+    expect(useMixedStore.getState().topView).toBe(false)
+  })
+
+  it('selectLayerTopView sets visibleLayers to layerIndex + 1 and topView to true', () => {
+    useMixedStore.getState().selectLayerTopView(5)
+    const s = useMixedStore.getState()
+    expect(s.visibleLayers).toBe(6)
+    expect(s.topView).toBe(true)
+  })
+
+  it('selectLayerTopView on layer 0 shows exactly one layer', () => {
+    useMixedStore.getState().selectLayerTopView(0)
+    expect(useMixedStore.getState().visibleLayers).toBe(1)
+  })
+
+  it('reset clears topView back to false', () => {
+    useMixedStore.getState().selectLayerTopView(3)
+    useMixedStore.getState().reset('metric')
+    expect(useMixedStore.getState().topView).toBe(false)
+  })
+})

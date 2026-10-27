@@ -82,6 +82,11 @@ type MixedState = {
   selectedBuildId: string | null
   visibleLayers: number
   fieldErrors: Record<string, string>
+  // Appended by task W5 (results panel): the build list's "select layer + top view" action
+  // (spec §8 "Build list": "it sets the layer slider to that layer and shows it from above
+  // with the layers above it hidden") needs a top-down camera flag alongside `visibleLayers`;
+  // `MixedViewer3D`'s own `topView` prop (W4) is fed from this field by W6's integration.
+  topView: boolean
 }
 
 type MixedActions = {
@@ -95,6 +100,10 @@ type MixedActions = {
   setSelectedBuildId: (id: string | null) => void
   setVisibleLayers: (n: number) => void
   setFieldError: (path: string, msg: string | null) => void
+  setTopView: (v: boolean) => void
+  /** Appended by task W5: a build-list layer line's click (spec §8) — sets the layer slider to
+   * show exactly `layerIndex + 1` layers from the deck up and switches to the top-down camera. */
+  selectLayerTopView: (layerIndex: number) => void
   reset: (unit: UnitSystem) => void
   /** Assembles the current rows/pallet/constraints into a `MixedPalletInputs`, or a list of
    * human-readable blockers: per-row required-field gaps first (so an incomplete grid never
@@ -117,6 +126,7 @@ function freshMixedState(unit: UnitSystem): MixedState {
     selectedBuildId: null,
     visibleLayers: 1,
     fieldErrors: {},
+    topView: false,
   }
 }
 
@@ -164,6 +174,10 @@ export const useMixedStore = create<MixedStoreState>()((set, get) => ({
   setSelectedBuildId: (id) => set({ selectedBuildId: id }),
 
   setVisibleLayers: (n) => set({ visibleLayers: n }),
+
+  setTopView: (v) => set({ topView: v }),
+
+  selectLayerTopView: (layerIndex) => set({ visibleLayers: layerIndex + 1, topView: true }),
 
   setFieldError: (path, msg) => {
     const next = { ...get().fieldErrors }
