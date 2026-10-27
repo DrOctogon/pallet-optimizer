@@ -108,6 +108,40 @@ def test_criterion_6_too_tall():
     assert outcome.detail
 
 
+def test_r6_padded_budget_clamp_too_tall_h_only():
+    """Controller ruling R6: the padded budget is `min(pallet.height_mm +
+    1.5 * max_side, 20000)` because `Constraints.max_load_height_mm` is
+    `le=20000`. A 300 x 200 x 15,000 mm H-only SKU would overflow that
+    bound unclamped (150 + 1.5 * 15,000 = 22,650 > 20,000): it must
+    still classify cleanly, with no exception, as TOO_TALL (its real
+    usable height is far below 15,000 mm regardless of the padding)."""
+    sku = _sku("R6a", 300.0, 200.0, 15_000.0, 10.0, 5, allowed_upright=["H"])
+    outcome = _single(sku)
+    assert isinstance(outcome, Unplaceable)
+    assert outcome.reason == "TOO_TALL"
+    assert outcome.qty == 5
+    assert outcome.detail
+
+
+def test_r6_near_cap_sku_classified_without_exception():
+    """Controller ruling R6, second case: a near-cap SKU (one side at
+    19,000 mm) with uprights H and L, in a request whose own
+    `max_load_height_mm` is already at the 20,000 mm cap. Unclamped,
+    the padding (150 + 1.5 * 19,000 = 28,650 mm) would overflow the
+    `Constraints` field bound and raise before classification even
+    runs. The clamp must let this classify without exception; upright L
+    turns the SKU's 19,000 mm side into its vertical extent (<= the
+    request's own usable height of 19,850 mm), so it is placeable,
+    while upright H's footprint (19,000 x 300 mm) can never fit the
+    pallet deck."""
+    sku = _sku("R6b", 19_000.0, 300.0, 200.0, 5.0, 3, allowed_upright=["H", "L"])
+    outcomes, pool_degraded = skulayer.classify_and_harvest(_inputs([sku], max_load_height_mm=20_000.0))
+    assert pool_degraded is False
+    outcome = outcomes[0]
+    assert isinstance(outcome, SkuLayer)
+    assert outcome.upright == "L"
+
+
 def test_criterion_6_too_heavy():
     sku = _sku("D", 400.0, 300.0, 250.0, 1600.0, 3)
     outcome = _single(sku)

@@ -65,6 +65,13 @@ def _padded_inputs(
     `height_mm`: `1.5 * max(l, w, h) >= h` for every upright's own
     vertical extent `h`, so no allowed upright is excluded by the
     padding itself (unlike the ambiguous `height_mm * 1.5` reading).
+
+    R6: the sum is clamped to 20,000 mm because slice 1's own
+    `Constraints.max_load_height_mm` is `le=20000` -- safe, since the
+    request's own usable height is always <= 20000 - pallet height, so
+    an upright cut by the clamp is `TOO_TALL` anyway (`_harvest`'s real-
+    height filter uses the request's own `max_load_height_mm`, not this
+    padded one).
     """
     max_side_mm = max(length_mm, width_mm, height_mm)
     case = Case(
@@ -74,8 +81,10 @@ def _padded_inputs(
         weight_kg=weight_kg,
         allowed_upright=list(allowed_upright),
     )
+    # R6: clamp to the `Constraints.max_load_height_mm` field's `le=20000` cap.
+    padded_max_load_height_mm = min(pallet.height_mm + 1.5 * max_side_mm, 20_000.0)
     constraints = Constraints(
-        max_load_height_mm=pallet.height_mm + 1.5 * max_side_mm,
+        max_load_height_mm=padded_max_load_height_mm,
         max_gross_weight_kg=_PADDED_MAX_GROSS_KG,
         max_layers=1,
     )
