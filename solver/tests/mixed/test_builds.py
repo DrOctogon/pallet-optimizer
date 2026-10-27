@@ -3,6 +3,8 @@ and the `build_mixed_pallets` public entry point (task S5). Spec: §4.2
 (all), §5.1 steps 1 and 6, §5.5, C8, C10; criteria 1, 2, 3, 6, 9.
 """
 
+from concurrent.futures import Executor
+
 import pytest
 from palletopt_solver import Case, Constraints, Inputs, q, solve
 from palletopt_solver.mixed.build import build_mixed_pallets
@@ -261,6 +263,33 @@ def test_determinism_pool_vs_serial_json_equal_excluding_timings():
         return data
 
     assert _without_timings(serial) == _without_timings(pooled)
+
+
+class _PlansStageBrokenExecutor(Executor):
+    """Serves the harvest stage inline but raises `BrokenProcessPool` for
+    the plan-portfolio jobs, simulating a worker crash mid-portfolio."""
+
+    def map(self, fn, *iterables, timeout=None, chunksize=1):
+        from concurrent.futures.process import BrokenProcessPool
+
+        from palletopt_solver.mixed import plans
+
+        if fn is plans._run_plan_job:
+            raise BrokenProcessPool("simulated pool crash during plans")
+        return map(fn, *iterables)
+
+
+def test_s6_perf_i1_broken_pool_during_plans_degrades_to_serial():
+    skus = [_sku(f"D{i}", 300.0, 200.0, 150.0, 2.0, 5, allowed_upright=["H"]) for i in range(8)]
+    inputs = _inputs(skus)
+
+    serial = build_mixed_pallets(inputs)
+    degraded = build_mixed_pallets(inputs, executor=_PlansStageBrokenExecutor())
+
+    assert degraded.meta.pool_degraded is True
+    serial_data = serial.model_dump(mode="json", exclude={"meta"})
+    degraded_data = degraded.model_dump(mode="json", exclude={"meta"})
+    assert serial_data == degraded_data
 
 
 # --------------------------------------------------------------------------

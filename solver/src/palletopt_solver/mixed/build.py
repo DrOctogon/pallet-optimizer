@@ -6,6 +6,7 @@ portfolio -> group into builds and assemble the wire result. Spec: §4.2
 
 import time
 from concurrent.futures import Executor
+from concurrent.futures.process import BrokenProcessPool
 
 from palletopt_solver.mixed import builds
 from palletopt_solver.mixed.geom import Budget, SkuLayer
@@ -65,9 +66,16 @@ def build_mixed_pallets(inputs: MixedPalletInputs, *, executor: Executor | None 
     top_only = [sku.top_only for sku in inputs.skus]
 
     t1 = time.perf_counter()
-    plan_name, pallets, plans_tried = run_portfolio(
-        placeable, qty, budget, top_only=top_only, executor=executor
-    )
+    try:
+        plan_name, pallets, plans_tried = run_portfolio(
+            placeable, qty, budget, top_only=top_only, executor=executor
+        )
+    except BrokenProcessPool:
+        # S6-perf-I1: same fallback as the harvest seam -- a worker crash
+        # during the plan portfolio reruns it serially (plans are pure, so
+        # the result is identical) and is reported as pool_degraded.
+        pool_degraded = True
+        plan_name, pallets, plans_tried = run_portfolio(placeable, qty, budget, top_only=top_only)
     plans_ms = (time.perf_counter() - t1) * 1000
 
     t2 = time.perf_counter()
