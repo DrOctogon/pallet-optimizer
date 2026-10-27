@@ -56,9 +56,45 @@
    the viewer and `MixedLegend` under it squeezed to a few px tall (DOM-measured: a 3-row
    order's canvas was 36px tall) even with the grid's own height now bounded. `:has()` keys
    off `.mixed-viewer3d-wrap` (always mounted once `MixedTool` renders, whether or not a
-   build is selected) the same way the vehicle rule keys off `.vehicle-viewer3d`. */
+   build is selected) the same way the vehicle rule keys off `.vehicle-viewer3d`.
+
+   R37 (controller ego-lite check, task W12): that same `minmax(…, 1fr)` floor on row 2 is
+   what then starved row 3 — `.app-bottom` (the build table + build list, the product's
+   checklist) measured just 28px tall at 1024×768/1200×916/1440×900 (187px at 1920×1080).
+   Why: CSS Grid's "maximize tracks" step grows every track with a *finite* growth limit
+   (row 3's `minmax(0, 40%)`) up to that limit BEFORE handing any remaining space to a
+   flexible (`1fr`) track — but row 2's `min(760px, calc(100vh - 140px))` floor alone
+   already consumes nearly everything `.app-layout`'s fixed `100vh` has left after the top
+   bar at every height from 768px to 900px (768/900 − 760 ≈ 8–28px), so row 3 never gets
+   close to its 40% ceiling until the viewport is noticeably taller (1920×1080 has 188px
+   of headroom left over, which is where the measured 187px comes from). Mixed doesn't
+   actually need that floor at all: unlike the vehicle/case picker chrome it was tuned for,
+   every piece of Mixed's centre column already carries its OWN floor (`.mixed-viewer3d-wrap`
+   380px below, the order grid's 260px cap, the legend's 12-row scroll) — reserving a whole
+   extra viewport-height budget on top of those just takes space away from the footer.
+   Fix: give row 2 only a modest floor (enough for the viewer's own 380px plus a little
+   chrome; well under what the order grid + viewer need on their own, so nothing is forced
+   taller than its content) and size BOTH rows to their natural (`auto`) content height
+   instead of competing for a fixed `100vh` budget — then let the whole grid grow past the
+   viewport and the browser scroll the page as one unit (`height: auto; min-height: 100vh;
+   overflow-y: auto` on `.app-layout` itself, only in this mode) instead of clipping anything
+   with the shell's usual `overflow: hidden`. `.app-centre`/`.app-bottom` drop their own
+   `overflow-y: auto` here too, so there is exactly one scrollbar, not a 28px nested one
+   fighting a page that never scrolls. The viewer's existing 320/380px floors (below) are
+   untouched, so it never collapses either way. This selector only matches when
+   `.mixed-viewer3d-wrap` is mounted, so the Pallet/Case/Vehicle layouts (and the vehicle
+   rule just above) are unaffected. */
 .app-layout:has(.mixed-viewer3d-wrap) {
-  grid-template-rows: auto minmax(min(760px, calc(100vh - 140px)), 1fr) minmax(0, 40%);
+  grid-template-rows: auto minmax(min(460px, calc(100vh - 140px)), auto) auto;
+  height: auto;
+  min-height: 100vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.app-layout:has(.mixed-viewer3d-wrap) .app-centre,
+.app-layout:has(.mixed-viewer3d-wrap) .app-bottom {
+  overflow: visible;
 }
 
 .app-topbar {
@@ -1750,6 +1786,12 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   margin: 0;
   font-size: var(--text-xs);
   color: var(--color-text-secondary);
+  /* R37a: now conditionally empty (no more "0 rows have errors" on a clean order) — a fixed
+     min-height keeps this line's own box the same size whether or not it has text, mirroring
+     `.mixed-viewer3d-hover`/`[data-testid='mixed-stale-notice']`'s identical fix for the same
+     "placeholder text toggles empty/non-empty" shape (W9 report: an unguarded height change
+     here resized the 3D viewer below it and lost its WebGL context under software rendering). */
+  min-height: 1.4em;
 }
 
 /* D1-1b: unlike every other tool's `.app-centre` (a form in the left panel, nothing but the

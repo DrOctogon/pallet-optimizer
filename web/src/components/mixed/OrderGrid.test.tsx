@@ -161,7 +161,9 @@ describe('OrderGrid — blur-only validation', () => {
     render(<OrderGrid />)
     const liveRegion = screen.getByRole('status')
     expect(liveRegion).toHaveAttribute('aria-live', 'polite')
-    expect(liveRegion).toHaveTextContent('0 rows have errors')
+    // R37a: no errors yet — the live region stays mounted (assistive tech always has a
+    // status landmark to poll) but shows no "0 rows have errors" noise.
+    expect(liveRegion).toBeEmptyDOMElement()
 
     const qtyInput = screen.getByRole('textbox', { name: 'Row 1 Qty' })
     await user.clear(qtyInput)

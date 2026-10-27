@@ -305,11 +305,20 @@ export function OrderGrid() {
   return (
     <div className="order-grid-panel" data-testid="order-grid-panel">
       <p role="status" aria-live="polite" className="order-grid-live-region">
-        {errorCount} row{errorCount === 1 ? '' : 's'} {errorCount === 1 ? 'has' : 'have'} errors
+        {/* R37a (controller finding): "0 rows have errors" was permanent noise on every
+            clean order — only announce a count once there IS one, singular at exactly 1.
+            The <p> itself stays mounted unconditionally (same "live region present,
+            conditionally empty" convention as `mixed-stale-notice`/`mixed-viewer3d-hover`:
+            assistive tech always has a status landmark to poll, and a conditionally
+            mounted/unmounted line would change this row's height on every error<->clean
+            transition). */}
         {errorCount > 0 && (
-          <button type="button" onClick={goToFirstError}>
-            Go to first
-          </button>
+          <>
+            {errorCount} row{errorCount === 1 ? '' : 's'} {errorCount === 1 ? 'has' : 'have'} errors
+            <button type="button" onClick={goToFirstError}>
+              Go to first
+            </button>
+          </>
         )}
       </p>
 

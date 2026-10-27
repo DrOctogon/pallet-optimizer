@@ -44,8 +44,20 @@ const DIMMED_COLOR = new THREE.Color('#9a948c')
  * deck's own top. Returned as a translation for a wrapping `<group>` plus camera-framing bounds
  * in that same world frame — kept local to this component (not `mixedScene.ts`) since it needs
  * `pallet`, which the pure scene builder deliberately doesn't take (brief: pure, no WebGL).
+ *
+ * R37b (controller ego-lite finding): the real build filled only ~35% of the canvas height
+ * instead of the ~70% `CAMERA_FILL_FRACTION`/`fitCameraPosition` deliver for the Pallet tool
+ * (`Viewer3D.tsx`'s `CameraRig`) with the exact same fit function. Root cause: `bounds.height`
+ * (from `mixedScene.ts`'s `boundsForBuild`) is already `build.load_height_mm` — ground-to-top,
+ * deck included, mirroring `instances.ts`'s `viewBounds().height = solution.load_height_mm`
+ * (see R13: "build `load_height_mm` = pallet height + Σ layer heights"). Adding `deckHeight`
+ * again here double-counted the deck: the vertical span/target handed to
+ * `useFittedCameraPosition` was inflated by a full extra `deckHeight` and shifted upward by
+ * half of it, so the fitted camera backed off further than the real geometry needed and
+ * looked slightly above its true centre — both shrink the build's apparent fill. Exported for
+ * a direct unit test (jsdom has no WebGL, so this pure function is the only testable seam).
  */
-function worldFrame(bounds: MixedScene['bounds'], pallet: MixedPalletDims) {
+export function worldFrame(bounds: MixedScene['bounds'], pallet: MixedPalletDims) {
   const halfL = pallet.length_mm / 2000
   const halfW = pallet.width_mm / 2000
   const deckHeight = pallet.height_mm / 1000
@@ -54,7 +66,7 @@ function worldFrame(bounds: MixedScene['bounds'], pallet: MixedPalletDims) {
   const maxX = Math.max(pallet.length_mm / 1000, bounds.maxX) - halfL
   const minZ = Math.min(0, bounds.minZ) - halfW
   const maxZ = Math.max(pallet.width_mm / 1000, bounds.maxZ) - halfW
-  const height = deckHeight + bounds.height
+  const height = bounds.height
   return { groupPosition, minX, maxX, minZ, maxZ, height }
 }
 
