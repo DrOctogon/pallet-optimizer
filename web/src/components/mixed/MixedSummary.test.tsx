@@ -26,6 +26,24 @@ describe('MixedSummary — empty order (§8.1)', () => {
   })
 })
 
+describe('MixedSummary — read-only empty state (R20)', () => {
+  it('does not render the Paste rows / Download template buttons at all when readOnly', () => {
+    const onPasteRows = vi.fn()
+    const onDownloadTemplate = vi.fn()
+    render(<MixedSummary summary={undefined} skuCount={0} topOnlySkuIds={[]} unitSystem="metric" readOnly onPasteRows={onPasteRows} onDownloadTemplate={onDownloadTemplate} />)
+
+    expect(screen.getByText('Add SKUs or paste rows from a spreadsheet to build pallets')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Paste rows' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Download template' })).not.toBeInTheDocument()
+  })
+
+  it('still renders both buttons when readOnly is false (default)', () => {
+    render(<MixedSummary summary={undefined} skuCount={0} topOnlySkuIds={[]} unitSystem="metric" onPasteRows={vi.fn()} onDownloadTemplate={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Paste rows' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Download template' })).toBeInTheDocument()
+  })
+})
+
 describe('MixedSummary — no result yet', () => {
   it('renders nothing when summary is undefined and the order is non-empty', () => {
     const { container } = render(<MixedSummary summary={undefined} skuCount={3} topOnlySkuIds={[]} unitSystem="metric" />)

@@ -247,10 +247,12 @@ function MixedPalletLimitsPanel() {
  *
  * R19 fix round 1 (W6-F1): `OrderGrid` now reads `mixedStore.readOnly` itself (same
  * direct-store-read convention as `PalletPicker.tsx`) and disables every cell plus the
- * Add/Paste/Import/per-row Duplicate/Delete actions. This component additionally withholds
- * `MixedSummary`'s empty-state `onPasteRows` callback when read-only, so that button (which
- * `OrderGrid` can't reach — it owns its own, now-conditionally-hidden dialog instance) stays
- * inert rather than opening an edit dialog on a shared view.
+ * Add/Paste/Import/per-row Duplicate/Delete actions.
+ *
+ * R20 fix (W7): a withheld `onPasteRows` callback alone left the empty-state Paste/Template
+ * buttons inert but still visible in a read-only shared view. `MixedSummary` now takes its
+ * own `readOnly` prop and omits both buttons entirely when set, so this component passes
+ * `mixedStore.readOnly` straight through rather than only gating the callback.
  */
 export function MixedTool() {
   const unitSystem = useAppStore((s) => s.unitSystem)
@@ -326,6 +328,7 @@ export function MixedTool() {
           skuCount={rows.length}
           topOnlySkuIds={topOnlySkuIds}
           unitSystem={unitSystem}
+          readOnly={readOnly}
           onPasteRows={readOnly ? undefined : () => setImportOpen(true)}
           onDownloadTemplate={handleDownloadTemplate}
         />

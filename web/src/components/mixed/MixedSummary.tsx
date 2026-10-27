@@ -22,6 +22,10 @@ export type MixedSummaryProps = {
   /** SKU ids with `top_only: true` in the current order, input order (§8.1's "SKUs …" list). */
   topOnlySkuIds: string[]
   unitSystem: UnitSystem
+  /** R20 (W6-F1 concern, fixed in W7): in a read-only shared view every edit affordance must
+   * be removed, not just inert — so the empty-state Paste/Template buttons aren't rendered
+   * at all when `readOnly`, rather than rendered with a withheld/no-op callback. */
+  readOnly?: boolean
   /** Empty-state actions (§8.1): wired by the caller to the order grid's own Paste/Import
    * dialog and template download (mirrors `CaseNotices`' optional-callback buttons — this
    * component owns no grid state of its own). Omitted renders disabled-looking inert buttons. */
@@ -34,17 +38,21 @@ export type MixedSummaryProps = {
  * when the grid has no rows yet; otherwise the summary line, the separate-strategy sentence
  * (strategy `separate` with more than one SKU), and the top-only-pallets note.
  */
-export function MixedSummary({ summary, skuCount, topOnlySkuIds, unitSystem, onPasteRows, onDownloadTemplate }: MixedSummaryProps) {
+export function MixedSummary({ summary, skuCount, topOnlySkuIds, unitSystem, readOnly, onPasteRows, onDownloadTemplate }: MixedSummaryProps) {
   if (skuCount === 0) {
     return (
       <div className="mixed-summary mixed-summary-empty" data-testid="mixed-summary-empty">
         <p>{EMPTY_ORDER_MESSAGE}</p>
-        <button type="button" onClick={onPasteRows}>
-          Paste rows
-        </button>
-        <button type="button" onClick={onDownloadTemplate}>
-          Download template
-        </button>
+        {!readOnly && (
+          <>
+            <button type="button" onClick={onPasteRows}>
+              Paste rows
+            </button>
+            <button type="button" onClick={onDownloadTemplate}>
+              Download template
+            </button>
+          </>
+        )}
       </div>
     )
   }

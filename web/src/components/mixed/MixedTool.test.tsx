@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MixedTool } from './MixedTool.tsx'
 import { useMixedStore } from '../../state/mixedStore.ts'
@@ -7,6 +7,8 @@ import { useAppStore } from '../../state/store.ts'
 import { MIXED_FIXTURE_RESULT } from '../../test/mixedFixtures.ts'
 import { ApiError } from '../../lib/api.ts'
 import * as mixedApi from '../../lib/mixedApi.ts'
+import REAL_CONTRACT_RESULT from '../../../../docs/contract/mixed-pallet-result.v4.example.json'
+import type { MixedPalletResult } from '../../lib/mixedSchema.ts'
 
 vi.mock('../../lib/mixedApi.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/mixedApi.ts')>()
@@ -64,12 +66,13 @@ describe('MixedTool composition (task W6)', () => {
     expect(screen.getByRole('dialog', { name: 'Paste and import rows' })).toBeInTheDocument()
   })
 
-  it('a read-only shared view\'s empty-state Paste rows button is inert, not wired to the import dialog (R19)', () => {
+  it('a read-only shared view\'s empty-state buttons are not rendered at all, not just inert (R19/R20)', () => {
     useMixedStore.setState({ readOnly: true })
     useMixedStore.getState().setRows([])
     renderMixedTool()
-    fireEvent.click(screen.getByRole('button', { name: 'Paste rows' }))
-    expect(screen.queryByRole('dialog', { name: 'Paste and import rows' })).not.toBeInTheDocument()
+    const emptyState = within(screen.getByTestId('mixed-summary-empty'))
+    expect(emptyState.queryByRole('button', { name: 'Paste rows' })).not.toBeInTheDocument()
+    expect(emptyState.queryByRole('button', { name: 'Download template' })).not.toBeInTheDocument()
   })
 
   it('a read-only shared view disables the order grid (no Add row, inputs disabled) via mixedStore.readOnly', () => {
@@ -156,5 +159,34 @@ describe('MixedTool composition (task W6)', () => {
     const input = screen.getByLabelText('Max load height') as HTMLInputElement
     fireEvent.change(input, { target: { value: '70' } })
     expect(useMixedStore.getState().constraints.max_load_height_mm).toBeCloseTo(70 * 25.4, 1)
+  })
+})
+
+describe('MixedTool against the real v4 contract example result (task W7, criterion 10)', () => {
+  // Renders with the solver-generated `docs/contract/mixed-pallet-result.v4.example.json`
+  // (same scenario as the W1 hand fixture) instead of `MIXED_FIXTURE_RESULT`, to catch field
+  // mismatches between the hand-written fixture and the real solver's output shape/values.
+  it('renders the summary line, build table row B1, build list lines and legend entries from the real result', async () => {
+    useAppStore.setState({ unitSystem: 'metric' })
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue(REAL_CONTRACT_RESULT as MixedPalletResult)
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
+
+    expect(screen.getByTestId('mixed-summary-line')).toHaveTextContent('1 pallet (1 build) · 10 cases · at least 1 pallet · 15% of usable volume · 1 mixed layer')
+
+    expect(screen.getByTestId('build-row-B1')).toBeInTheDocument()
+    const row = screen.getByTestId('build-row-B1')
+    expect(row).toHaveTextContent('550.0 mm')
+    expect(row).toHaveTextContent('99.0 kg')
+    expect(row).toHaveTextContent('X, Y, T')
+
+    const buildList = screen.getByTestId('build-list-B1')
+    expect(buildList).toHaveTextContent('Layer 1 · Mixed · 4 × X, 4 × Y')
+    expect(buildList).toHaveTextContent('Layer 2 · Top only · 2 × T')
+
+    expect(screen.getByTestId('mixed-legend-X')).toBeInTheDocument()
+    expect(screen.getByTestId('mixed-legend-Y')).toBeInTheDocument()
+    expect(screen.getByTestId('mixed-legend-T')).toBeInTheDocument()
   })
 })
