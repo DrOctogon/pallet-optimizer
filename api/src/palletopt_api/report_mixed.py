@@ -41,12 +41,14 @@ from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import Drawing, Rect, String
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, letter
+from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen import canvas
 
 from .report import TIMES, _sanitize_text, fmt_length, fmt_pct, fmt_weight
 
 MAX_SKU_ROWS_PER_PAGE = 30
 MAX_BUILD_PAGES = 60
+MIN_HEADER_ROW_GAP = 3.0
 
 FOOTER_NOTE = (
     "Support and crush limits are checked with an approximate load model "
@@ -218,11 +220,10 @@ def summary_lines(result: MixedPalletResult, unit_system: str) -> list[str]:
     s = result.summary
     return [
         summary_line_text(s),
-        f"Full layers: {s.full_layers}; Top-only pallets: {s.top_only_pallets}; "
-        f"Plan: {strategy_label(s.strategy)}",
+        f"Full layers: {s.full_layers}; Top-only pallets: {s.top_only_pallets}",
         "Each SKU on its own pallets \u2014 mixing didn't save a pallet."
         if s.strategy == "separate"
-        else "Mixing SKUs onto shared pallets.",
+        else f"{strategy_label(s.strategy)}.",
     ]
 
 
@@ -247,6 +248,14 @@ def build_header_lines(build: PalletBuild, unit_system: str) -> list[str]:
         f"Gross weight: {fmt_weight(build.gross_weight_kg, unit_system)}",
         f"SKU counts: {_sku_counts_text(build)}",
     ]
+
+
+def build_continued_header_text(build_id: str) -> str:
+    """R24.3: the page title on every page after a build's first (its
+    top-view grid continuing, its build-list table continuing) -- the
+    single source `_draw_build_header` draws from.
+    """
+    return f"Build {build_id} (continued)"
 
 
 def layer_caption(layer: MixedLayer) -> str:
@@ -318,6 +327,21 @@ def _fit_text(c: canvas.Canvas, text: str, max_w: float, font_name: str, font_si
     return (text + ell) if text else ell
 
 
+def table_header_rule_y(header_y: float, header_font_size: float) -> float:
+    """y of a table's header rule, a fixed gap below the header text's own
+    baseline `header_y` (unchanged since R22.2)."""
+    return header_y - header_font_size - 2.0
+
+
+def table_first_row_y(rule_y: float, row_font_name: str, row_font_size: float) -> float:
+    """R24.1: a table's first body row's baseline, placed so the row's own
+    glyph ascent still leaves >= `MIN_HEADER_ROW_GAP` pt of clear space
+    below the header rule (previously ~0.5 pt regardless of font, so rows
+    visually sat on the rule)."""
+    ascent, _descent = pdfmetrics.getAscentDescent(row_font_name, row_font_size)
+    return rule_y - ascent - MIN_HEADER_ROW_GAP
+
+
 def _draw_table(
     c: canvas.Canvas,
     headers: Sequence[str],
@@ -332,8 +356,12 @@ def _draw_table(
 ) -> float:
     """A real table (R22.2/R22.5): a bold header row, a rule, then body
     rows aligned to the same per-column x positions, text ellipsised to
-    its own column so columns never run into each other. Returns the y
-    position just below the last row.
+    its own column so columns never run into each other. R24.1: the
+    first body row is placed `table_first_row_y` below the rule, which
+    leaves >= `MIN_HEADER_ROW_GAP` pt of clear space below the rule even
+    after the row's own glyph ascent (previously ~0.5 pt, so rows looked
+    like they sat on the rule). Returns the y position just below the
+    last row.
     """
     xs: list[float] = []
     cx = x
@@ -343,10 +371,10 @@ def _draw_table(
     c.setFont("Helvetica-Bold", header_font_size)
     for hx, htext, w in zip(xs, headers, col_widths, strict=True):
         c.drawString(hx, y, _fit_text(c, htext, w - 4, "Helvetica-Bold", header_font_size))
-    y -= header_font_size + 2.0
+    rule_y = table_header_rule_y(y, header_font_size)
     c.setLineWidth(0.5)
-    c.line(x, y + 2.5, cx, y + 2.5)
-    y -= 3.0
+    c.line(x, rule_y, cx, rule_y)
+    y = table_first_row_y(rule_y, "Helvetica", row_font_size)
     c.setFont("Helvetica", row_font_size)
     for row in rows:
         for hx, cell, w in zip(xs, row, col_widths, strict=True):
@@ -582,7 +610,8 @@ def _draw_build_header(
 ) -> float:
     y = page_h - margin
     c.setFont("Helvetica-Bold", 14)
-    c.drawString(margin, y, f"Build {build.build_id}" + (" (continued)" if continued else ""))
+    title = build_continued_header_text(build.build_id) if continued else f"Build {build.build_id}"
+    c.drawString(margin, y, title)
     y -= 20
     if not continued:
         c.setFont("Helvetica", 9)
@@ -593,13 +622,41 @@ def _draw_build_header(
     return y
 
 
+def _draw_build_list_table(
+    c: canvas.Canvas,
+    build: PalletBuild,
+    unit_system: str,
+    col_widths: Sequence[float],
+    margin: float,
+    y: float,
+) -> float:
+    """R22.5/R24.3: the build-list table (Layer, Kind, Contents, Height,
+    Weight) with its own \"Build list\" heading -- drawn on the build's
+    first page and, with the header row repeated (R24.3, same as any
+    other continuing table), again on every page its top-view grid
+    continues onto, so a reader never loses the layer -> contents
+    mapping when flipping to a later page.
+    """
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(margin, y, "Build list")
+    y -= 13
+    rows = [build_list_row_fields(layer, unit_system) for layer in build.layers]
+    return _draw_table(c, BUILD_LIST_HEADERS, rows, col_widths, margin, y, row_h=10.0)
+
+
 def _draw_build_pages(
     c: canvas.Canvas, req: MixedReportRequest, build: PalletBuild, page_w: float, page_h: float, margin: float
 ) -> None:
-    """One page per build (spec §9): header, the build-list table
-    (R22.5), then per-layer top views in a grid, then the side
-    elevation, with the approximation footer on every page the build
-    spans.
+    """One or more pages per build (spec §9, R24.3): header, the
+    build-list table (R22.5), then per-layer top views in a grid (3 per
+    row), then the side elevation, with the approximation footer on
+    every page the build spans. A many-layer build continues onto
+    following pages headed \"Build B1 (continued)\" (R24.3): the
+    build-list table is redrawn there too (header row repeated, same
+    table every time, so it can never drift from the first page's), and
+    the side elevation is placed only once, right after the last top
+    view -- never reserved mid-grid, so top-view rows pack as tightly as
+    they actually fit.
     """
     pallet = req.inputs.pallet
     unit_system = req.unit_system
@@ -608,26 +665,24 @@ def _draw_build_pages(
     table_w = page_w - 2 * margin
     build_list_col_widths = [f * table_w for f in _BUILD_LIST_COL_FRACS]
 
-    y = _draw_build_header(c, build, unit_system, page_h, margin, continued=False)
-    c.setFont("Helvetica-Bold", 10)
-    c.drawString(margin, y, "Build list")
-    y -= 13
-    build_list_rows = [build_list_row_fields(layer, unit_system) for layer in build.layers]
-    y = _draw_table(c, BUILD_LIST_HEADERS, build_list_rows, build_list_col_widths, margin, y, row_h=10.0)
-    y -= 10
-    row_top = y
+    def draw_page_start(*, continued: bool) -> float:
+        y = _draw_build_header(c, build, unit_system, page_h, margin, continued=continued)
+        y = _draw_build_list_table(c, build, unit_system, build_list_col_widths, margin, y)
+        return y - 10
+
+    row_top = draw_page_start(continued=False)
     col = 0
 
     def new_page() -> float:
         _draw_footer(c, margin)
         c.showPage()
-        return _draw_build_header(c, build, unit_system, page_h, margin, continued=True)
+        return draw_page_start(continued=True)
 
     for layer in build.layers:
         if col == _LAYERS_PER_ROW:
             col = 0
             row_top -= _LAYER_BOX_H + _CAPTION_GAP
-        if row_top - _LAYER_BOX_H < margin + _FOOTER_RESERVE + side_box_h + _CAPTION_GAP:
+        if row_top - _LAYER_BOX_H < margin + _FOOTER_RESERVE + _CAPTION_GAP:
             row_top = new_page()
             col = 0
         x = margin + col * (box_w + _GUTTER)

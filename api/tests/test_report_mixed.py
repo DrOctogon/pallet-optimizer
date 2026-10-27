@@ -25,7 +25,9 @@ from palletopt_api.report_mixed import (
     BUILD_LIST_HEADERS,
     FOOTER_NOTE,
     MAX_BUILD_PAGES,
+    MIN_HEADER_ROW_GAP,
     SKU_TABLE_HEADERS,
+    build_continued_header_text,
     build_header_lines,
     build_list_row_fields,
     layer_band_label,
@@ -38,6 +40,8 @@ from palletopt_api.report_mixed import (
     strategy_label,
     summary_line_text,
     summary_lines,
+    table_first_row_y,
+    table_header_rule_y,
     unplaceable_lines,
 )
 from palletopt_solver.mixed import (
@@ -48,6 +52,7 @@ from palletopt_solver.mixed import (
 )
 from palletopt_solver.mixed.limits import MixedLimitError
 from palletopt_solver.mixed.models import MixedLayer, MixedPlacement, PalletBuild, SkuCount
+from reportlab.pdfbase import pdfmetrics
 
 MEDIABOX_RE = re.compile(rb"/MediaBox \[\s*0 0 ([\d.]+) ([\d.]+)\s*\]")
 
@@ -300,6 +305,59 @@ def test_summary_lines_separate_strategy_says_mixing_didnt_help():
     assert any("didn't save a pallet" in line for line in lines)
 
 
+# --- R24.1: >= 3 pt of clear space between a table's header rule and ----
+# --- the top of its first body row (previously ~0.5 pt, rows touched) ---
+
+
+def test_table_first_row_leaves_at_least_3pt_below_rule():
+    header_y = 500.0
+    rule_y = table_header_rule_y(header_y, 7.5)
+    first_row_y = table_first_row_y(rule_y, "Helvetica", 7.0)
+    ascent, _descent = pdfmetrics.getAscentDescent("Helvetica", 7.0)
+    gap = rule_y - (first_row_y + ascent)
+    assert gap >= MIN_HEADER_ROW_GAP - 1e-9
+
+
+def test_table_first_row_is_below_the_rule():
+    header_y = 500.0
+    rule_y = table_header_rule_y(header_y, 7.5)
+    first_row_y = table_first_row_y(rule_y, "Helvetica", 7.0)
+    assert first_row_y < rule_y
+
+
+def test_min_header_row_gap_is_at_least_3pt():
+    assert MIN_HEADER_ROW_GAP >= 3.0
+
+
+# --- R24.2: the duplicated plan sentence is gone -------------------------
+
+
+def test_summary_lines_full_layers_line_has_no_plan_clause():
+    result = _synthetic_result([_one_layer_build("B1")])
+    lines = summary_lines(result, "metric")
+    full_layers_line = next(line for line in lines if line.startswith("Full layers:"))
+    assert "Plan:" not in full_layers_line
+
+
+def test_summary_lines_mixed_strategy_states_plan_exactly_once():
+    result = _synthetic_result([_one_layer_build("B1")])  # strategy="mixed" by default
+    lines = summary_lines(result, "metric")
+    text = "\n".join(lines)
+    assert text.count("Mixed SKUs on shared pallets") == 1
+    assert "Plan:" not in text
+
+
+def test_summary_lines_separate_strategy_states_plan_exactly_once():
+    result = _synthetic_result([_one_layer_build("B1")])
+    separate = result.model_copy(
+        update={"summary": result.summary.model_copy(update={"strategy": "separate"})}
+    )
+    lines = summary_lines(separate, "metric")
+    text = "\n".join(lines)
+    assert text.count("Each SKU on its own pallets") == 1
+    assert "Plan:" not in text
+
+
 # --- R22.4: no internal plan id ever reaches the PDF --------------------
 
 
@@ -358,6 +416,10 @@ def test_build_header_lines_pluralizes_multiple_copies():
     build = _one_layer_build("B4").model_copy(update={"copies": 3})
     lines = build_header_lines(build, "metric")
     assert "Build B4 \u00d7 3 pallets" in lines[0]
+
+
+def test_build_continued_header_text_appends_continued():
+    assert build_continued_header_text("B1") == "Build B1 (continued)"
 
 
 def test_layer_detail_line_has_kind_and_sku_counts():
