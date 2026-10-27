@@ -27,6 +27,26 @@ MAX_PALLETS = 2_000
 POOL_MIN_SKUS = 8
 
 
+class MixedLimitError(ValueError):
+    """Raised during the build (not validation) when an order hits a
+    problem-size limit that only search can discover, e.g. every candidate
+    plan was abandoned at `MAX_PALLETS`. The API maps it to a 422 at
+    `["body", "skus"]` with `message` as the detail text (spec §4.4, §8.1).
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def all_plans_abandoned_message() -> str:
+    """The §8.1 sentence for a search that exceeded `MAX_PALLETS` in every plan."""
+    return (
+        f"This order needs more than {MAX_PALLETS:,} pallets (limit {MAX_PALLETS:,}). "
+        "Remove rows or reduce quantities and build the rest as a second order."
+    )
+
+
 def _ceil_div(numerator: int, denominator: int) -> int:
     """Exact integer ceiling division for a non-negative numerator and a
     strictly positive denominator (no float rounding)."""
