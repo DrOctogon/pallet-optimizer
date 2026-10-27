@@ -16,6 +16,7 @@ from palletopt_solver.mixed.plans import PLAN_ORDER
 from palletopt_solver.mixed.skulayer import classify_and_harvest
 from palletopt_solver.mixed.stack import (
     STACK_MAX_HEIGHTS,
+    _axis_centre_shift,
     _best_layer_for_region,
     _pallet_exhausted,
     _place_top_items,
@@ -524,3 +525,158 @@ def test_place_top_items_raises_when_an_item_cannot_fit_even_a_fresh_empty_palle
 
     with pytest.raises(AssertionError, match="top-only remainder"):
         _place_top_items([], [oversized], extreme_point, budget)
+
+
+# --------------------------------------------------------------------------
+# R36: centre stack-plan layers in their support region toward the deck
+# centre (controller finding: order-8 build B1 was a "staircase", each
+# upper layer packed at its support region's own origin, leaning to the
+# back edge).
+# --------------------------------------------------------------------------
+
+
+def _bbox(layer: LayerPlan) -> tuple[int, int, int, int]:
+    min_x = min(p.rect.x for p in layer.placements)
+    min_y = min(p.rect.y for p in layer.placements)
+    max_x = max(p.rect.x + p.rect.dx for p in layer.placements)
+    max_y = max(p.rect.y + p.rect.dy for p in layer.placements)
+    return min_x, min_y, max_x, max_y
+
+
+def test_best_layer_for_region_centres_the_layer_when_the_whole_deck_fits_it():
+    """Unconstrained case (region == whole deck, plenty of slack on
+    both axes): the layer's bbox lands exactly on the deck centre, not
+    at the region's own (0, 0) origin corner (the pre-R36 bug)."""
+    from palletopt_solver.mixed.placers import extreme_point
+
+    budget = _budget()
+    region = Rect(x=0, y=0, dx=DECK_L, dy=DECK_W)
+    pool = [_item(0, 100_000, 80_000, 50, 1000)]
+
+    result = _best_layer_for_region([], region, pool, extreme_point, budget, kind="mixed")
+
+    assert result is not None
+    layer, _placed_items = result
+    min_x, min_y, max_x, max_y = _bbox(layer)
+    assert (min_x, min_y, max_x, max_y) == (559_600, 468_000, 659_600, 548_000)
+    # Both exactly deck-centred (bbox dims and the deck dims are both
+    # even here, so the centring is exact, not off by the unavoidable
+    # +/-1 um parity slack).
+    assert min_x + max_x == DECK_L
+    assert min_y + max_y == DECK_W
+
+
+def test_best_layer_for_region_clamps_centring_to_the_region_in_x_only():
+    """The region is a narrow strip at the deck's own x=0 edge (full
+    deck width in y, so y never needs clamping) -- the item's ideal
+    deck-centred x position lies far outside the region, so it must be
+    pushed all the way to the region's far (right) edge, the closest
+    reachable point to the deck's own centre -- never left at the
+    region's near (left, (0,0)-origin) edge."""
+    from palletopt_solver.mixed.placers import extreme_point
+
+    budget = _budget()
+    region = Rect(x=0, y=0, dx=200_000, dy=DECK_W)
+    pool = [_item(0, 100_000, DECK_W, 50, 1000)]
+
+    result = _best_layer_for_region([], region, pool, extreme_point, budget, kind="mixed")
+
+    assert result is not None
+    layer, _placed_items = result
+    assert _bbox(layer) == (100_000, 0, 200_000, DECK_W)
+
+
+def test_best_layer_for_region_clamps_centring_to_the_region_in_both_axes():
+    """The region is a small square tucked in the deck's own (0, 0)
+    corner, far from the deck centre in both x and y -- the layer must
+    land pinned to the region's *far* corner (closest to the deck
+    centre), not its near (0, 0) corner (the controller's "staircase
+    leaning to the back" finding, reproduced directly)."""
+    from palletopt_solver.mixed.placers import extreme_point
+
+    budget = _budget()
+    region = Rect(x=0, y=0, dx=300_000, dy=300_000)
+    pool = [_item(0, 100_000, 100_000, 50, 1000)]
+
+    result = _best_layer_for_region([], region, pool, extreme_point, budget, kind="mixed")
+
+    assert result is not None
+    layer, _placed_items = result
+    assert _bbox(layer) == (200_000, 200_000, 300_000, 300_000)
+
+
+def test_axis_centre_shift_breaks_an_exact_tie_toward_the_clamp_windows_midpoint():
+    """A contrived odd deck/bbox difference (never arises from real
+    harvested geometry, which is always a whole-mm multiple and so
+    always even -- see task-S8-report.md) forces the ideal centring
+    offset to an exact half-micrometre; the tie must break toward
+    whichever whole-micrometre candidate sits nearer the clamp
+    window's own midpoint, not a fixed direction."""
+    # ideal = (101 - 0) / 2 = 50.5; window [0, 200], midpoint 100 > 50.5
+    # -> rounds up, toward the window's interior.
+    assert _axis_centre_shift(0, 0, 0, 200, 101) == 51
+    # Same ideal (50.5); window [0, 52], midpoint 26 < 50.5 -> rounds
+    # down, toward the window's interior on the other side.
+    assert _axis_centre_shift(0, 0, 0, 52, 101) == 50
+
+
+def test_axis_centre_shift_clamps_outside_the_region_without_rounding_games():
+    """When the ideal (unclamped) offset falls outside the clamp
+    window entirely, the window's own integer bound wins outright --
+    no rounding tie-break is even reached."""
+    assert _axis_centre_shift(0, 100_000, 0, 200_000, DECK_L) == 100_000  # clamped to hi
+    assert _axis_centre_shift(900_000, DECK_L, 900_000, 100_000, 0) == -900_000  # clamped to lo
+
+
+def test_stack_plan_mixed_layers_are_optimally_centred_in_their_support_region():
+    """R36 property, on the real order-8 fixture and real `stack_plan`
+    output: every `kind == "mixed"` layer (the only kind `stack.py`'s
+    own continuation logic ever produces -- `full`/`partial`/`top`
+    layers assigned by `assign_first_fit` are a separate, unrelated
+    path not touched by this task) is fully inside the support region
+    computed from the layers below it in the same pallet, and cannot be
+    moved one more micrometre toward the deck centre on either axis
+    while staying inside that region -- i.e. it is the region-clamped
+    optimum, not merely "inside the region somewhere"."""
+    placeable, qty = _harvest_all(_order8_skus())
+    budget = _budget(n_skus=len(placeable), crush_limit=(None,) * len(placeable))
+    pallets = stack_plan(placeable, qty, budget, placer="extreme_point", top_only=[False] * len(placeable))
+    assert pallets is not None
+
+    checked = 0
+    for pallet in pallets:
+        for j, layer in enumerate(pallet):
+            if layer.kind != "mixed":
+                continue
+            region = _support_region(pallet[:j], budget)
+            assert region is not None
+            min_x, min_y, max_x, max_y = _bbox(layer)
+            _assert_axis_is_region_clamped_optimum(min_x, max_x, region.x, region.dx, DECK_L, axis="x")
+            _assert_axis_is_region_clamped_optimum(min_y, max_y, region.y, region.dy, DECK_W, axis="y")
+            checked += 1
+    assert checked > 0, "fixture produced no kind='mixed' continuation layer to check"
+
+
+def _assert_axis_is_region_clamped_optimum(
+    min_v: int, max_v: int, region_off: int, region_dim: int, deck_dim: int, *, axis: str
+) -> None:
+    """Black-box optimality check, independent of `_axis_centre_shift`'s
+    own implementation: the bbox must be fully inside the region, and
+    it must be impossible to nudge it by so much as 1 um toward the
+    deck's own centre and still fit the region -- the unavoidable +/-1
+    um parity slack (an odd deck/bbox difference) is tolerated, never
+    more."""
+    assert region_off <= min_v and max_v <= region_off + region_dim, (
+        f"{axis}-axis bbox [{min_v}, {max_v}] escapes its region [{region_off}, {region_off + region_dim}]"
+    )
+    doubled_centre_delta = 2 * min_v + (max_v - min_v) - deck_dim  # 2*centre - deck_dim, signed
+    if doubled_centre_delta >= 2:  # centre sits right of deck centre -> moving left would help
+        assert min_v == region_off, (
+            f"{axis}-axis bbox [{min_v}, {max_v}] could move left toward the deck centre "
+            f"and still fit region [{region_off}, {region_off + region_dim}]"
+        )
+    elif doubled_centre_delta <= -2:  # centre sits left of deck centre -> moving right would help
+        assert max_v == region_off + region_dim, (
+            f"{axis}-axis bbox [{min_v}, {max_v}] could move right toward the deck centre "
+            f"and still fit region [{region_off}, {region_off + region_dim}]"
+        )

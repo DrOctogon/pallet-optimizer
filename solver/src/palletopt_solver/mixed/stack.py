@@ -35,6 +35,22 @@ a placer call. `plans.py`'s `run_portfolio` (step 3) gates the stack
 plans out of the portfolio entirely above
 `limits.STACK_MAX_REMAINDER_CASES` remainder cases, and (step 4)
 submits them to the executor first.
+
+R36 (task S8, controller ruling on a real-GPU ego-lite check of S7/R28's
+output): a region-packed layer, placed by `placer_fn` at `region`'s own
+(0, 0) corner, was left there uncentred -- stacked on an off-centre
+support region, every continuation layer in a build leans the same
+way, visibly a "staircase" toward one edge. `_pack_region` now
+translates every placed layer by `_centre_shift`
+(`_axis_centre_shift`, per axis) so it lands as close as possible to
+the deck centre while staying fully inside `region` -- support stays
+100% by construction (the shifted bbox never leaves `region`, which
+was already fully supported), and `can_add`'s height/weight/crush
+checks are unaffected by the footprint area or weight, only by exactly
+which placements fall under which flush cases, so a changed crush-load
+split is possible (and is checked for exactly like any other candidate,
+nothing new) but support can still never be the reason a layer is
+rejected.
 """
 
 from collections.abc import Callable, Sequence
@@ -165,19 +181,27 @@ def _support_region(pallet: Sequence[LayerPlan], budget: Budget) -> Rect | None:
     return None
 
 
-def _pack_region(region: Rect, items: Sequence[Item], placer_fn: _PlacerFn) -> list[Placed]:
+def _pack_region(region: Rect, items: Sequence[Item], placer_fn: _PlacerFn, budget: Budget) -> list[Placed]:
     """Packs `items` (already in the caller's chosen order) into
     `region` by calling `placer_fn` on `region`'s own dimensions as if
     they were the whole deck, then translating every result back by
-    `region`'s own offset -- every placement ends up inside `region`,
-    trivially."""
+    `region`'s own offset plus the R36 centring shift (`_centre_shift`)
+    -- every placement ends up inside `region` as close as possible to
+    the deck centre, never just plastered at the region's own (0, 0)
+    corner (the controller's "staircase leaning to the back" finding)."""
     placed, _unplaced = placer_fn(region.dx, region.dy, items)
     if not placed:
         return []
+    shift_x, shift_y = _centre_shift(placed, region, budget)
     return [
         Placed(
             item=p.item,
-            rect=Rect(x=p.rect.x + region.x, y=p.rect.y + region.y, dx=p.rect.dx, dy=p.rect.dy),
+            rect=Rect(
+                x=p.rect.x + region.x + shift_x,
+                y=p.rect.y + region.y + shift_y,
+                dx=p.rect.dx,
+                dy=p.rect.dy,
+            ),
         )
         for p in placed
     ]
@@ -188,6 +212,69 @@ def _fits_region(item: Item, region: Rect) -> bool:
     already-fixed harvested orientation, no further rotation tried
     here -- the placer itself tries both in-plane turns)."""
     return item.dx <= region.dx and item.dy <= region.dy
+
+
+def _axis_centre_shift(
+    min_local: int, max_local: int, region_off: int, region_dim: int, deck_dim: int
+) -> int:
+    """R36 (task S8, controller finding: the order-8 B1 "staircase"
+    leaning to the back): the per-axis translation, in region-local
+    coordinates (i.e. before `region_off` is added), that moves the
+    bbox `[min_local, max_local]` as close as possible to the deck's
+    own centre (`deck_dim / 2`, once placed inside the region at
+    `region_off`) while keeping the whole bbox inside the region --
+    clamped to `[-min_local, region_dim - max_local]`, the exact range
+    that keeps `min_local + shift >= 0` and `max_local + shift <=
+    region_dim`.
+
+    A fractional ideal shift (the deck/region dimensions and the
+    bbox's own extent needn't make the exact centring offset a whole
+    micrometre -- in practice this never happens for real harvested
+    geometry, which is always a whole-mm multiple and so always even,
+    but the function is written to be correct regardless) rounds to
+    the nearest whole micrometre; an exact half-micrometre tie breaks
+    toward whichever whole-micrometre candidate sits nearer the clamp
+    window's own midpoint `(lo + hi) / 2` -- the region's own
+    interior -- never a fixed direction.
+    """
+    bbox_dim = max_local - min_local
+    lo = -min_local
+    hi = region_dim - max_local
+    ideal = Fraction(deck_dim - bbox_dim, 2) - region_off - min_local
+    if ideal <= lo:
+        return lo
+    if ideal >= hi:
+        return hi
+    floor_v = ideal.numerator // ideal.denominator
+    frac = ideal - floor_v
+    if frac == 0:
+        return floor_v
+    ceil_v = floor_v + 1
+    if frac < Fraction(1, 2):
+        return floor_v
+    if frac > Fraction(1, 2):
+        return ceil_v
+    mid = Fraction(lo + hi, 2)
+    tie_point = Fraction(2 * floor_v + 1, 2)
+    if mid > tie_point:
+        return ceil_v
+    return floor_v
+
+
+def _centre_shift(placed: Sequence[Placed], region: Rect, budget: Budget) -> tuple[int, int]:
+    """R36: the `(shift_x, shift_y)` to add to every placement in
+    `placed` (still in region-local coordinates, i.e. before
+    `region.x`/`region.y` are added) so the layer's placements end up
+    as close as possible to the deck centre while staying fully inside
+    `region` -- support stays 100% by construction, since the whole
+    bbox never leaves `region`, which is already fully supported."""
+    min_x = min(p.rect.x for p in placed)
+    min_y = min(p.rect.y for p in placed)
+    max_x = max(p.rect.x + p.rect.dx for p in placed)
+    max_y = max(p.rect.y + p.rect.dy for p in placed)
+    shift_x = _axis_centre_shift(min_x, max_x, region.x, region.dx, budget.deck_l)
+    shift_y = _axis_centre_shift(min_y, max_y, region.y, region.dy, budget.deck_w)
+    return shift_x, shift_y
 
 
 def _select_height_groups(
@@ -336,7 +423,7 @@ def _best_layer_for_region(
     best_items: list[Item] = []
 
     def _build(items: Sequence[Item]) -> LayerPlan | None:
-        placed = _pack_region(region, items, placer_fn)
+        placed = _pack_region(region, items, placer_fn, budget)
         if not placed:
             return None
         # The actual tallest *placed* case may be shorter than `h` when
