@@ -70,14 +70,15 @@ describe('UnplaceableBanner — TOO_HEAVY (§8.1 example)', () => {
   })
 })
 
-describe('UnplaceableBanner — FOOTPRINT_TOO_FINE', () => {
-  it('shows a per-layer count and the Case design tool sentence', () => {
+describe('UnplaceableBanner — FOOTPRINT_TOO_FINE (R11)', () => {
+  it('always names the shared MAX_CASES_PER_LAYER cap, never a per-SKU estimate', () => {
     const entry: UnplaceableEntry = { sku_id: 'K', qty: 2000, reason: 'FOOTPRINT_TOO_FINE', detail: 'x' }
-    // 50x50 footprint on a 1219.2x1016 deck: floor(1219.2/50)=24, floor(1016/50)=20 -> 480.
+    // Even though a naive grid estimate for this 50x50 footprint on a 1219.2x1016 deck would be
+    // 480, R11 says the sentence must say "more than 1,200" regardless of the SKU's own dims.
     const skuK = sku({ length_mm: 50, width_mm: 50, height_mm: 50, allowed_upright: ['H'] })
     render(<UnplaceableBanner unplaceable={[entry]} skus={[skuK]} pallet={pallet} constraints={constraints} unitSystem="metric" />)
     expect(
-      screen.getByText(/SKU K is very small for this pallet \(more than 480 would fit in one layer\)\. Pack it into a larger case first — the Case design tool can size one\./),
+      screen.getByText(/SKU K is very small for this pallet \(more than 1,200 would fit in one layer\)\. Pack it into a larger case first — the Case design tool can size one\./),
     ).toBeInTheDocument()
   })
 })
@@ -88,6 +89,22 @@ describe('UnplaceableBanner — imperial units', () => {
     const skuK = sku({ weight_kg: 1600 })
     render(<UnplaceableBanner unplaceable={[entry]} skus={[skuK]} pallet={pallet} constraints={constraints} unitSystem="imperial" />)
     expect(screen.getByText(/weighs 3,527 lb; the pallet allows 3,252 lb of load\./)).toBeInTheDocument()
+  })
+})
+
+describe('UnplaceableBanner — stale SKU no longer in the grid (R11)', () => {
+  it('still renders the entry, falling back to "SKU K can\'t be placed on this pallet (REASON)."', () => {
+    const entry: UnplaceableEntry = { sku_id: 'GONE', qty: 7, reason: 'FOOTPRINT_TOO_FINE', detail: 'x' }
+    render(<UnplaceableBanner unplaceable={[entry]} skus={[]} pallet={pallet} constraints={constraints} unitSystem="metric" />)
+    expect(screen.getByText(/SKU GONE can't be placed on this pallet \(FOOTPRINT_TOO_FINE\)\./)).toBeInTheDocument()
+    expect(screen.getByText(/7 cases not placed\./)).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+  })
+
+  it('uses the result\'s own reason code for a different reason too', () => {
+    const entry: UnplaceableEntry = { sku_id: 'GONE2', qty: 1, reason: 'TOO_TALL', detail: 'x' }
+    render(<UnplaceableBanner unplaceable={[entry]} skus={[]} pallet={pallet} constraints={constraints} unitSystem="metric" />)
+    expect(screen.getByText(/SKU GONE2 can't be placed on this pallet \(TOO_TALL\)\./)).toBeInTheDocument()
   })
 })
 

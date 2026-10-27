@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   EMPTY_ORDER_MESSAGE,
+  MAX_CASES_PER_LAYER,
   SEPARATE_STRATEGY_SENTENCE,
   buildCopiesNote,
   casesNotPlacedSuffix,
@@ -11,6 +12,7 @@ import {
   tooHeavySentence,
   tooTallSentence,
   topOnlyPalletsNote,
+  unplaceableFallbackSentence,
 } from './mixedText.ts'
 
 describe('EMPTY_ORDER_MESSAGE / SEPARATE_STRATEGY_SENTENCE', () => {
@@ -104,15 +106,33 @@ describe('unplaceable sentences (§8.1)', () => {
     expect(tooHeavySentence('K', 1600, 1475, 'imperial')).toBe('One case of SKU K weighs 3,527 lb; the pallet allows 3,252 lb of load.')
   })
 
-  it('footprintTooFineSentence matches the §8.1 example verbatim', () => {
-    expect(footprintTooFineSentence('K', 1200)).toBe(
+  it('footprintTooFineSentence always says "more than 1,200" (R11: the named cap, never an estimate)', () => {
+    expect(MAX_CASES_PER_LAYER).toBe(1200)
+    expect(footprintTooFineSentence('K')).toBe(
       "SKU K is very small for this pallet (more than 1,200 would fit in one layer). Pack it into a larger case first — the Case design tool can size one.",
+    )
+  })
+
+  it('footprintTooFineSentence ignores any per-layer-count arg — it only takes the SKU id (R11)', () => {
+    // No second parameter exists any more; calling with just the id is the whole contract.
+    expect(footprintTooFineSentence('J')).toBe(
+      "SKU J is very small for this pallet (more than 1,200 would fit in one layer). Pack it into a larger case first — the Case design tool can size one.",
     )
   })
 
   it('casesNotPlacedSuffix pluralizes', () => {
     expect(casesNotPlacedSuffix(60)).toBe('60 cases not placed.')
     expect(casesNotPlacedSuffix(1)).toBe('1 case not placed.')
+  })
+})
+
+describe('unplaceableFallbackSentence (R11: stale SKU no longer in the grid)', () => {
+  it('builds "SKU K can\'t be placed on this pallet (REASON)." from the result\'s own sku_id and reason', () => {
+    expect(unplaceableFallbackSentence('K', 'FOOTPRINT_TOO_FINE')).toBe("SKU K can't be placed on this pallet (FOOTPRINT_TOO_FINE).")
+  })
+
+  it('uses whatever reason code is passed, verbatim', () => {
+    expect(unplaceableFallbackSentence('J', 'TOO_TALL')).toBe("SKU J can't be placed on this pallet (TOO_TALL).")
   })
 })
 

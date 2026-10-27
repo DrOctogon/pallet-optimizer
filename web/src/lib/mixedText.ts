@@ -146,15 +146,27 @@ export function tooHeavySentence(skuId: string, caseWeightKg: number, allowedLoa
   return `One case of SKU ${skuId} weighs ${sentenceWeight(caseWeightKg, unit)}; the pallet allows ${sentenceWeight(allowedLoadWeightKg, unit)} of load.`
 }
 
-/** §8.1 `FOOTPRINT_TOO_FINE`: "SKU K is very small for this pallet (more than 1,200 would fit
- * in one layer). Pack it into a larger case first — the Case design tool can size one." */
-export function footprintTooFineSentence(skuId: string, perLayerCount: number): string {
-  return `SKU ${skuId} is very small for this pallet (more than ${intWithCommas(perLayerCount)} would fit in one layer). Pack it into a larger case first — the Case design tool can size one.`
+/** R11: slice 1's per-layer cap — the sentence always names this constant, never an estimate
+ * of the SKU's own per-layer count. */
+export const MAX_CASES_PER_LAYER = 1200
+
+/** §8.1 `FOOTPRINT_TOO_FINE` (R11): "SKU K is very small for this pallet (more than 1,200
+ * would fit in one layer). Pack it into a larger case first — the Case design tool can size
+ * one." — always names `MAX_CASES_PER_LAYER`, never a per-SKU estimate. */
+export function footprintTooFineSentence(skuId: string): string {
+  return `SKU ${skuId} is very small for this pallet (more than ${intWithCommas(MAX_CASES_PER_LAYER)} would fit in one layer). Pack it into a larger case first — the Case design tool can size one.`
 }
 
 /** §8.1: "Each with 'N cases not placed'" — appended after the reason sentence. */
 export function casesNotPlacedSuffix(qty: number): string {
   return `${intWithCommas(qty)} ${plural(qty, 'case')} not placed.`
+}
+
+/** R11: fallback for an unplaceable entry whose SKU is no longer in the grid — the dims-based
+ * reason sentence can't be rebuilt (no SKU dims to look up), so this uses only the result's own
+ * `sku_id` and `reason`: "SKU K can't be placed on this pallet (REASON)." */
+export function unplaceableFallbackSentence(skuId: string, reason: string): string {
+  return `SKU ${skuId} can't be placed on this pallet (${reason}).`
 }
 
 // --- Top-only pallets note (§8.1) --------------------------------------------------------------

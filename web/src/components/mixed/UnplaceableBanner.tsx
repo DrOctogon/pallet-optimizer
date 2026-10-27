@@ -1,6 +1,6 @@
 import type { MixedConstraints, MixedPallet, MixedSku, UnplaceableEntry } from '../../lib/mixedSchema.ts'
 import type { UnitSystem, Upright } from '../../lib/schema.ts'
-import { casesNotPlacedSuffix, footprintTooFineSentence, footprintTooLargeSentence, tooHeavySentence, tooTallSentence } from '../../lib/mixedText.ts'
+import { casesNotPlacedSuffix, footprintTooFineSentence, footprintTooLargeSentence, tooHeavySentence, tooTallSentence, unplaceableFallbackSentence } from '../../lib/mixedText.ts'
 
 // --- Numeric derivation from a SKU + pallet + constraints (§8.1: "the web rebuilds the
 // sentence from the result's numbers in the current unit system") --------------------------
@@ -10,8 +10,8 @@ import { casesNotPlacedSuffix, footprintTooFineSentence, footprintTooLargeSenten
 // — the same inputs the solver validated against. Every reason only fires when *every* allowed
 // upright fails (§4.3/§5.1 step 2, except `TOO_HEAVY` which doesn't depend on upright at all),
 // so for display we pick the upright that came *closest* to fitting: the smallest vertical dim
-// for `TOO_TALL`, the smallest footprint area for `FOOTPRINT_TOO_LARGE`, the largest per-layer
-// count for `FOOTPRINT_TOO_FINE` — each a defensible "best attempt that still failed".
+// for `TOO_TALL`, the smallest footprint area for `FOOTPRINT_TOO_LARGE`. `FOOTPRINT_TOO_FINE`
+// (R11) always names the shared `MAX_CASES_PER_LAYER` constant instead — no per-SKU estimate.
 
 // Mirrors `arrange.py`'s `_FOOTPRINT_FOR_UPRIGHT`/vertical-axis convention (upright H/W/L is
 // the SKU's own height_mm/width_mm/length_mm standing vertical; the other two form the
@@ -44,22 +44,6 @@ function bestFootprintMm(s: MixedSku): [number, number] {
   return best!
 }
 
-/** Cases that fit in one layer for a given footprint on a given deck, trying both in-plane
- * rotations of the footprint (§4.3: placers may turn a case 90° in-plane) and taking the max. */
-function perLayerCount(deckLengthMm: number, deckWidthMm: number, footprintLengthMm: number, footprintWidthMm: number): number {
-  const straight = Math.floor(deckLengthMm / footprintLengthMm) * Math.floor(deckWidthMm / footprintWidthMm)
-  const rotated = Math.floor(deckLengthMm / footprintWidthMm) * Math.floor(deckWidthMm / footprintLengthMm)
-  return Math.max(straight, rotated)
-}
-
-/** The best (largest) per-layer count among the SKU's allowed uprights' footprints. */
-function bestPerLayerCount(s: MixedSku, deckLengthMm: number, deckWidthMm: number): number {
-  return Math.max(...s.allowed_upright.map((u) => {
-    const [fl, fw] = footprintMm(s, u)
-    return perLayerCount(deckLengthMm, deckWidthMm, fl, fw)
-  }))
-}
-
 function reasonSentence(entry: UnplaceableEntry, s: MixedSku, pallet: MixedPallet, constraints: MixedConstraints, unit: UnitSystem): string {
   switch (entry.reason) {
     case 'TOO_TALL': {
@@ -75,7 +59,7 @@ function reasonSentence(entry: UnplaceableEntry, s: MixedSku, pallet: MixedPalle
       return tooHeavySentence(entry.sku_id, s.weight_kg, allowedLoadWeightKg, unit)
     }
     case 'FOOTPRINT_TOO_FINE': {
-      return footprintTooFineSentence(entry.sku_id, bestPerLayerCount(s, pallet.length_mm, pallet.width_mm))
+      return footprintTooFineSentence(entry.sku_id)
     }
   }
 }
@@ -83,8 +67,8 @@ function reasonSentence(entry: UnplaceableEntry, s: MixedSku, pallet: MixedPalle
 export type UnplaceableBannerProps = {
   unplaceable: UnplaceableEntry[]
   /** The current order's SKUs (for dims/weight/allowed_upright lookup by id); an entry whose
-   * SKU isn't found (e.g. the order changed since the last solve) is skipped rather than
-   * crashing — a stale banner is tolerable, a crash isn't. */
+   * SKU isn't found (e.g. the order changed since the last solve) still renders (R11) — it
+   * falls back to the result's own `sku_id`/`qty`/`reason` instead of the dims-based sentence. */
   skus: MixedSku[]
   pallet: MixedPallet
   constraints: MixedConstraints
@@ -95,7 +79,8 @@ export type UnplaceableBannerProps = {
  * The unplaceable-SKU banner (task W5, spec §8.1, criterion 12: "a dropped SKU must be
  * loud"): one item per unplaceable entry, in the result's own (input) order, each the exact
  * §8.1 reason sentence rebuilt from the order's numbers in the current unit system, plus the
- * "N cases not placed" count.
+ * "N cases not placed" count. R11: an entry whose SKU is no longer in the grid still renders,
+ * using only the result's own `sku_id`/`qty`/`reason` (no dims to rebuild the full sentence).
  */
 export function UnplaceableBanner({ unplaceable, skus, pallet, constraints, unitSystem }: UnplaceableBannerProps) {
   if (unplaceable.length === 0) return null
@@ -107,10 +92,10 @@ export function UnplaceableBanner({ unplaceable, skus, pallet, constraints, unit
       <ul role="list">
         {unplaceable.map((entry) => {
           const s = skuById.get(entry.sku_id)
-          if (!s) return null
+          const sentence = s ? reasonSentence(entry, s, pallet, constraints, unitSystem) : unplaceableFallbackSentence(entry.sku_id, entry.reason)
           return (
             <li key={entry.sku_id} role="listitem">
-              {reasonSentence(entry, s, pallet, constraints, unitSystem)} {casesNotPlacedSuffix(entry.qty)}
+              {sentence} {casesNotPlacedSuffix(entry.qty)}
             </li>
           )
         })}
