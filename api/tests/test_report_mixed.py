@@ -776,6 +776,62 @@ def test_report_pdf_77_layer_build_paginates_without_pathological_page_count(cli
     assert 1 < page_count < 15
 
 
+def test_report_pdf_real_pipeline_build_list_table_drawn_once(monkeypatch):
+    """R30 (A2-F3-C1): the real solver, not a synthetic 1-case-per-layer
+    fixture. Runs the exact pipeline `routes_mixed.py`'s report endpoint
+    calls (`build_mixed_pallets` then `build_mixed_report`, in-process,
+    no server/TestClient -- the review's own repro method) on the task
+    brief's R26 input: 1 SKU 300x200x15 mm, 0.5 kg, qty 1,000, GMA
+    pallet, default constraints. The real solver packs many cases per
+    layer (never hard-coded here -- every assertion below uses whatever
+    `build_mixed_pallets` actually returns), landing the build-list
+    table's row count well under its own single-page ceiling. Before
+    the fix, `redraw_table_on_grid_pages = table_pages == 1` redrew that
+    *entire* table on all of the (many) top-view-grid continuation
+    pages, producing a 19-page document for this exact input; after the
+    fix the table is drawn exactly once per build.
+    """
+    import palletopt_api.report_mixed as report_mixed
+    from palletopt_api.report_mixed import MixedReportRequest, build_mixed_report, layer_caption
+    from palletopt_solver.mixed import MixedPalletInputs, build_mixed_pallets
+
+    sku = _sku("A", length_mm=300.0, width_mm=200.0, height_mm=15.0, weight_kg=0.5, qty=1000)
+    inputs = MixedPalletInputs.model_validate(_mixed_inputs(skus=[sku]))
+    result = build_mixed_pallets(inputs, executor=None)
+    assert len(result.builds) == 1
+    build = result.builds[0]
+    n_layers = len(build.layers)
+    assert n_layers > 1  # a real multi-layer build, not a degenerate case
+
+    rows_drawn_per_call: list[int] = []
+    real_draw_build_list_table = report_mixed._draw_build_list_table
+
+    def spy(c, rows, col_widths, margin, y, min_y):
+        rows_drawn_per_call.append(len(rows))
+        return real_draw_build_list_table(c, rows, col_widths, margin, y, min_y)
+
+    monkeypatch.setattr(report_mixed, "_draw_build_list_table", spy)
+
+    req = MixedReportRequest(inputs=inputs, unit_system="metric")
+    pdf_bytes = build_mixed_report(req, result)
+
+    # The table's rows are drawn exactly once in total, across however
+    # many pages the table itself needs for its own pagination -- never
+    # redrawn again on a later top-view-grid continuation page.
+    assert sum(rows_drawn_per_call) == n_layers
+
+    page_count = pdf_bytes.count(b"/Type /Page") - 1  # minus the /Pages root
+    assert page_count <= 8
+
+    # Every layer's top view is drawn unconditionally from the same
+    # `build.layers` the build-list rows come from (R30: "every layer's
+    # top view appears"), asserted on the pure caption builder -- this
+    # module's own established method, never by parsing a compressed
+    # PDF content stream.
+    captions = {layer_caption(layer) for layer in build.layers}
+    assert len(captions) == n_layers
+
+
 def test_report_pdf_77_layer_build_all_layer_captions_present(client, monkeypatch):
     """Every one of the 77 layers' build-list row is actually built
     (never dropped by the pagination loop) -- `build_list_row_fields`

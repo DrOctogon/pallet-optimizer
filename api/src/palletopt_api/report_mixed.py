@@ -37,6 +37,19 @@ own label is grouped with its neighbours into one "Layers N-M - H mm"
 label instead of one overlapping label per band. The pallet name is
 sanitized like every other user string (A2-I1), and a top-view's
 SKU-id label is sanitized and ellipsised to its own case width (A2-I2).
+
+R30 (A2-F3-C1): the build-list table is drawn exactly once per build,
+across however many pages the table itself needs for its own
+pagination -- never redrawn again on a later top-view-grid continuation
+page. A real 1-SKU/qty-1,000 solve (R26's own repro, re-run through the
+real solver) packs enough cases per layer that its 50-row table fits a
+single page, so R26's "redraw the small table for context on every
+continuation page" rule (keyed on the table itself fitting one page)
+redrew the *same* 50-row table on all 17 remaining grid pages, giving a
+19-page document for an ordinary, legal 1-pallet order. Continuation
+pages now carry only the top-view grid (and, on the build's last page,
+the side elevation); the repeated "Build B1 (continued)" header is
+enough context when flipping pages.
 """
 
 from collections import Counter
@@ -785,7 +798,7 @@ def _draw_build_list_table(
 def _draw_build_pages(
     c: canvas.Canvas, req: MixedReportRequest, build: PalletBuild, page_w: float, page_h: float, margin: float
 ) -> None:
-    """One or more pages per build (spec §9, R24.3, R26): header, the
+    """One or more pages per build (spec §9, R24.3, R26, R30): header, the
     build-list table (R22.5), then per-layer top views in a grid (3 per
     row), then the side elevation, with the approximation footer on
     every page the build spans.
@@ -794,16 +807,20 @@ def _draw_build_pages(
     as many pages as its own rows need (header row repeated) -- a
     many-layer build (e.g. 77 layers) can no longer drive `y` below
     the page and silently push the top-view grid and side elevation
-    off every page. A build whose table fits a single page (the
-    common case, R24.3's original fixture) still has that same small
-    table redrawn on every later top-view-grid continuation page, for
-    context when flipping pages. A build whose table itself needed
-    pagination does not repeat it again on every later grid page -- it
-    was already shown in full, and repeating dozens of rows on every
-    grid page would reproduce exactly the unbounded growth this fix
-    exists to prevent. The side elevation is placed only once, right
-    after the last top view -- never reserved mid-grid, so top-view
-    rows pack as tightly as they actually fit.
+    off every page.
+
+    R30 (A2-F3-C1): the table is then drawn once per build, full stop
+    -- it is never redrawn again once the top-view grid starts, on any
+    continuation page. R26 kept redrawing a small (single-page) table
+    on every later grid page "for context", but a real multi-layer
+    solve (R26's own repro's 50-row table, re-run through the real
+    solver) is exactly the common case that rule made worse: the small
+    table is cheap per redraw but gets redrawn on dozens of pages,
+    ballooning a 1-pallet order to 19 pages. The repeated
+    "Build B1 (continued)" header is enough context on its own. The
+    side elevation is placed only once, right after the last top view
+    -- never reserved mid-grid, so top-view rows pack as tightly as
+    they actually fit.
     """
     pallet = req.inputs.pallet
     unit_system = req.unit_system
@@ -821,26 +838,19 @@ def _draw_build_pages(
     all_rows = [build_list_row_fields(layer, unit_system) for layer in build.layers]
     y = _draw_build_header(c, build, unit_system, page_h, margin, continued=False)
     remaining = all_rows
-    table_pages = 0
     while True:
         y, drawn = _draw_build_list_table(c, remaining, build_list_col_widths, margin, y, min_table_y)
-        table_pages += 1
         assert drawn > 0, "a fresh page must fit at least one build-list row (A2-C1)"
         remaining = remaining[drawn:]
         if not remaining:
             break
         y = new_build_page()
 
-    redraw_table_on_grid_pages = table_pages == 1
-
     row_top = y - 10
     col = 0
 
     def new_page() -> float:
-        y = new_build_page()
-        if redraw_table_on_grid_pages:
-            y, _drawn = _draw_build_list_table(c, all_rows, build_list_col_widths, margin, y, min_table_y)
-        return y - 10
+        return new_build_page() - 10
 
     for layer in build.layers:
         if col == _LAYERS_PER_ROW:
