@@ -165,3 +165,135 @@ describe('useMixedPallet', () => {
     })
   })
 })
+
+/** Sets the store to a single valid row (SKU `X`'s default dims) with the given qty, so a
+ * test can hit an exact total-case count without fighting the three-row starter default. */
+function setSingleRowWithQty(qty: number) {
+  const base = useMixedStore.getState().rows[0]!
+  useMixedStore.getState().setRows([{ ...base, qty: { raw: String(qty), value: qty } }])
+}
+
+// --- Appended by task W8 (controller ruling R23: criterion 8 Build-pallets button fallback) ---
+
+describe('R23 — MIXED_AUTORUN_MAX_CASES threshold (3,999 / 4,000 / 4,001 cases)', () => {
+  it('auto-runs at 3,999 total cases (below the threshold)', async () => {
+    setSingleRowWithQty(3999)
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue(MIXED_FIXTURE_RESULT)
+    renderHook(() => useMixedPallet(true), { wrapper: makeWrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
+  })
+
+  it('auto-runs at exactly 4,000 total cases (at the threshold, still "at or below")', async () => {
+    setSingleRowWithQty(4000)
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue(MIXED_FIXTURE_RESULT)
+    renderHook(() => useMixedPallet(true), { wrapper: makeWrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
+  })
+
+  it('does NOT auto-run at 4,001 total cases (above the threshold), even after a long wait', async () => {
+    setSingleRowWithQty(4001)
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue(MIXED_FIXTURE_RESULT)
+    renderHook(() => useMixedPallet(true), { wrapper: makeWrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(mixedApi.postMixedPallet).not.toHaveBeenCalled()
+  })
+
+  it('exposes totalCases and isLargeOrder derived from the store rows', () => {
+    setSingleRowWithQty(4001)
+    const { result } = renderHook(() => useMixedPallet(true), { wrapper: makeWrapper() })
+    expect(result.current.totalCases).toBe(4001)
+    expect(result.current.isLargeOrder).toBe(true)
+  })
+
+  it('isLargeOrder is false at exactly 4,000 cases', () => {
+    setSingleRowWithQty(4000)
+    const { result } = renderHook(() => useMixedPallet(true), { wrapper: makeWrapper() })
+    expect(result.current.isLargeOrder).toBe(false)
+  })
+})
+
+describe('R23 — armBuild lets one build run for a large order, then disarms itself', () => {
+  it('a large order only calls postMixedPallet after armBuild(), and only once', async () => {
+    setSingleRowWithQty(4001)
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue(MIXED_FIXTURE_RESULT)
+    renderHook(() => useMixedPallet(true), { wrapper: makeWrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    expect(mixedApi.postMixedPallet).not.toHaveBeenCalled()
+
+    act(() => {
+      useMixedStore.getState().armBuild()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
+  })
+
+  it('disarms buildArmed once the armed fetch starts', async () => {
+    setSingleRowWithQty(4001)
+    let resolveFirst!: (v: MixedPalletResult) => void
+    const pending = new Promise<MixedPalletResult>((resolve) => {
+      resolveFirst = resolve
+    })
+    vi.mocked(mixedApi.postMixedPallet).mockImplementationOnce(() => pending)
+    useMixedStore.getState().armBuild()
+
+    renderHook(() => useMixedPallet(true), { wrapper: makeWrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(useMixedStore.getState().buildArmed).toBe(false))
+
+    resolveFirst(MIXED_FIXTURE_RESULT)
+  })
+})
+
+describe('R23 — stale state: an edit after a large-order build does not auto-run again', () => {
+  it('goes stale on edit and stays stale (no second fetch) until armBuild() is called again', async () => {
+    setSingleRowWithQty(4001)
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue(MIXED_FIXTURE_RESULT)
+    useMixedStore.getState().armBuild()
+
+    const { result } = renderHook(() => useMixedPallet(true), { wrapper: makeWrapper() })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(result.current.isCurrent).toBe(true))
+    expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1)
+    expect(useMixedStore.getState().buildArmed).toBe(false)
+
+    // Edit again: goes stale immediately, and the debounce settling on the new inputs must
+    // not trigger a second auto-fetch (buildArmed is false again, order is still large).
+    act(() => {
+      useMixedStore.getState().setPallet({ ...useMixedStore.getState().pallet, weight_kg: 30 })
+    })
+    expect(result.current.isCurrent).toBe(false)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1) // still just the one armed call
+    expect(result.current.isCurrent).toBe(false) // still stale
+
+    // Pressing "Build pallets" again runs exactly one more build.
+    act(() => {
+      useMixedStore.getState().armBuild()
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(result.current.isCurrent).toBe(true))
+  })
+})

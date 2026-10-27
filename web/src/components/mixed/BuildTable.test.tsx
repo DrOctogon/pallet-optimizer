@@ -23,7 +23,7 @@ describe('BuildTable — W1 fixture (1 build, 3 SKUs)', () => {
     expect(row).toHaveTextContent('B1')
     expect(row).toHaveTextContent('1') // copies
     expect(row).toHaveTextContent('2') // layers
-    expect(row).toHaveTextContent('400.0 mm') // load_height_mm
+    expect(row).toHaveTextContent('550.0 mm') // load_height_mm (R23/W7-M1: 250+150mm layers on 150mm deck, R13-consistent)
     expect(row).toHaveTextContent('99.0 kg') // gross_weight_kg
     expect(row).toHaveTextContent('X, Y, T') // 3 SKUs, no "+N" at exactly 3
   })
@@ -76,8 +76,8 @@ describe('BuildTable — SKUs cell, top 3 + "+N" (hand variant)', () => {
 describe('BuildTable — imperial units', () => {
   it('formats height and gross weight in inches/pounds', () => {
     render(<BuildTable builds={[build]} selectedBuildId={null} onSelectBuild={() => {}} unitSystem="imperial" />)
-    // 400 mm / 25.4 = 15.75 in; 99 kg / 0.45359237 = 218.258... -> 218.3 lb
-    expect(screen.getByTestId('build-row-B1')).toHaveTextContent('15.75 in')
+    // 550 mm / 25.4 = 21.6535... -> 21.65 in (R23/W7-M1); 99 kg / 0.45359237 = 218.258... -> 218.3 lb
+    expect(screen.getByTestId('build-row-B1')).toHaveTextContent('21.65 in')
     expect(screen.getByTestId('build-row-B1')).toHaveTextContent('218.3 lb')
   })
 })

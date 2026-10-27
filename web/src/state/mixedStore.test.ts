@@ -353,3 +353,28 @@ describe('project/share state and actions (W6 append)', () => {
     })
   })
 })
+
+// --- Appended by task W8 (controller ruling R23: Build-pallets button + stale state) ---------
+
+describe('buildArmed / armBuild / disarmBuild (R23)', () => {
+  it('starts false (fresh state)', () => {
+    expect(useMixedStore.getState().buildArmed).toBe(false)
+  })
+
+  it('armBuild sets buildArmed to true', () => {
+    useMixedStore.getState().armBuild()
+    expect(useMixedStore.getState().buildArmed).toBe(true)
+  })
+
+  it('disarmBuild sets buildArmed back to false', () => {
+    useMixedStore.getState().armBuild()
+    useMixedStore.getState().disarmBuild()
+    expect(useMixedStore.getState().buildArmed).toBe(false)
+  })
+
+  it('reset clears buildArmed', () => {
+    useMixedStore.getState().armBuild()
+    useMixedStore.getState().reset('metric')
+    expect(useMixedStore.getState().buildArmed).toBe(false)
+  })
+})

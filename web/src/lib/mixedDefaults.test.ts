@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { newMixedPalletInputs } from './mixedDefaults.ts'
+import { MIXED_AUTORUN_MAX_CASES, newMixedPalletInputs } from './mixedDefaults.ts'
 import { mixedPalletInputsSchema } from './mixedSchema.ts'
 
 describe('newMixedPalletInputs', () => {
@@ -35,5 +35,13 @@ describe('newMixedPalletInputs', () => {
   it('produces inputs that validate against mixedPalletInputsSchema for both unit systems', () => {
     expect(mixedPalletInputsSchema.safeParse(newMixedPalletInputs('metric')).success).toBe(true)
     expect(mixedPalletInputsSchema.safeParse(newMixedPalletInputs('imperial')).success).toBe(true)
+  })
+})
+
+/** R23 (criterion 8 fallback): the exact threshold above which the results area stops
+ * auto-running on edits and shows a "Build pallets" button instead. */
+describe('MIXED_AUTORUN_MAX_CASES', () => {
+  it('is 4000', () => {
+    expect(MIXED_AUTORUN_MAX_CASES).toBe(4000)
   })
 })

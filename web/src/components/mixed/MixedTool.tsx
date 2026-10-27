@@ -20,6 +20,12 @@ import { UnplaceableBanner } from './UnplaceableBanner.tsx'
 import { MixedNotices } from './MixedNotices.tsx'
 import { LongSearchNotice } from '../case/LongSearchNotice.tsx'
 
+/** R23: a value no real `project`/`shared` identity can ever equal, so the very first render's
+ * comparison in `MixedTool`'s "build once on open" effect always counts as a transition (a
+ * direct navigation to a share/project URL has already set `project`/`shared` before this
+ * component's first render — there is no earlier "null" render to diff against). */
+const LOAD_IDENTITY_SENTINEL = Symbol('mixed-tool-load-identity-sentinel')
+
 /**
  * A single pallet/limit numeric field (length or weight), self-contained in this file (not
  * `useNumberField`, which is hardwired to `useAppStore`/`useCaseStore`'s two field-error
@@ -267,12 +273,33 @@ export function MixedTool() {
   const topView = useMixedStore((s) => s.topView)
   const setTopView = useMixedStore((s) => s.setTopView)
   const toInputs = useMixedStore((s) => s.toInputs)
+  // R23 (criterion 8 fallback): `project`/`shared` identity drives the "build once on open"
+  // auto-arm effect below; `armBuild` wires the "Build pallets" button.
+  const project = useMixedStore((s) => s.project)
+  const shared = useMixedStore((s) => s.shared)
+  const armBuild = useMixedStore((s) => s.armBuild)
 
-  const { data, error, isCurrent, isLongRunning } = useMixedPallet(true)
+  const { data, error, isCurrent, isLongRunning, totalCases, isLargeOrder } = useMixedPallet(true)
 
   const [highlightedSku, setHighlightedSku] = useState<string | null>(null)
   const [exportError, setExportError] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(false)
+
+  // R23 "build once on open": a shared view or loaded project above the threshold arms one
+  // auto-build without needing a button press. `project ?? shared` changing identity (a new
+  // object from `loadFromShare`/`loadProject`, or already set before this component's first
+  // render — e.g. navigating straight to a share URL) is the "an open just happened" signal;
+  // `loadIdentityRef`'s sentinel initial value guarantees the very first render counts as a
+  // transition too, so a direct share/project-URL load (already in the store before mount)
+  // is covered, not just an in-app "Open" while already in Mixed mode.
+  const loadIdentityRef = useRef<unknown>(LOAD_IDENTITY_SENTINEL)
+  useEffect(() => {
+    const loadIdentity = project ?? shared
+    if (loadIdentity !== loadIdentityRef.current) {
+      loadIdentityRef.current = loadIdentity
+      if (loadIdentity !== null && isLargeOrder) armBuild()
+    }
+  }, [project, shared, isLargeOrder, armBuild])
 
   // Keeps the selected build valid as results change (mirrors the auto-select-top-solution
   // convention in `TopBar.tsx`'s shared-notice effect): once a build no longer exists in the
@@ -329,6 +356,8 @@ export function MixedTool() {
           topOnlySkuIds={topOnlySkuIds}
           unitSystem={unitSystem}
           readOnly={readOnly}
+          totalCases={totalCases}
+          onBuildPallets={armBuild}
           onPasteRows={readOnly ? undefined : () => setImportOpen(true)}
           onDownloadTemplate={handleDownloadTemplate}
         />

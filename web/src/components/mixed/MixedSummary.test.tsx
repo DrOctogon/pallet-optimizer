@@ -86,3 +86,38 @@ describe('MixedSummary — W1 fixture result', () => {
     expect(screen.queryByTestId('mixed-summary-top-only-note')).not.toBeInTheDocument()
   })
 })
+
+// --- Appended by task W8 (controller ruling R23: criterion 8 Build-pallets button fallback) ---
+
+describe('MixedSummary — large order (R23)', () => {
+  it('shows the "Build pallets" button and case-count sentence above 4,000 total cases, even with no result yet', () => {
+    render(<MixedSummary summary={undefined} skuCount={1} topOnlySkuIds={[]} unitSystem="metric" totalCases={4001} onBuildPallets={vi.fn()} />)
+    expect(screen.getByTestId('mixed-summary-large-order')).toBeInTheDocument()
+    expect(screen.getByText('Large order (4,001 cases) — press Build pallets after editing.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Build pallets' })).toBeInTheDocument()
+  })
+
+  it('clicking "Build pallets" calls onBuildPallets', async () => {
+    const user = userEvent.setup()
+    const onBuildPallets = vi.fn()
+    render(<MixedSummary summary={undefined} skuCount={1} topOnlySkuIds={[]} unitSystem="metric" totalCases={4001} onBuildPallets={onBuildPallets} />)
+    await user.click(screen.getByRole('button', { name: 'Build pallets' }))
+    expect(onBuildPallets).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the normal summary alongside the large-order button once a result exists', () => {
+    render(<MixedSummary summary={MIXED_FIXTURE_RESULT.summary} skuCount={3} topOnlySkuIds={[]} unitSystem="metric" totalCases={4001} onBuildPallets={vi.fn()} />)
+    expect(screen.getByTestId('mixed-summary-large-order')).toBeInTheDocument()
+    expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument()
+  })
+
+  it('does not show the large-order button/sentence at exactly 4,000 total cases', () => {
+    render(<MixedSummary summary={MIXED_FIXTURE_RESULT.summary} skuCount={3} topOnlySkuIds={[]} unitSystem="metric" totalCases={4000} />)
+    expect(screen.queryByTestId('mixed-summary-large-order')).not.toBeInTheDocument()
+  })
+
+  it('does not show the large-order button/sentence when totalCases is omitted (default, existing callers)', () => {
+    render(<MixedSummary summary={MIXED_FIXTURE_RESULT.summary} skuCount={3} topOnlySkuIds={[]} unitSystem="metric" />)
+    expect(screen.queryByTestId('mixed-summary-large-order')).not.toBeInTheDocument()
+  })
+})

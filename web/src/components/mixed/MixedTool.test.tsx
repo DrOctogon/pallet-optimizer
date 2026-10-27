@@ -162,6 +162,54 @@ describe('MixedTool composition (task W6)', () => {
   })
 })
 
+/** Sets a single valid row (default SKU X dims) with the given qty, for a R23 large-order test
+ * without fighting the three-row starter default's low case count. */
+function setSingleRowWithQty(qty: number) {
+  const base = useMixedStore.getState().rows[0]!
+  useMixedStore.getState().setRows([{ ...base, qty: { raw: String(qty), value: qty } }])
+}
+
+// --- Appended by task W8 (controller ruling R23: criterion 8 Build-pallets button fallback) ---
+
+describe('MixedTool — large order (R23)', () => {
+  it('shows the "Build pallets" button and sentence, and does not auto-build, above 4,000 cases', async () => {
+    setSingleRowWithQty(4001)
+    renderMixedTool()
+    await settle()
+    expect(mixedApi.postMixedPallet).not.toHaveBeenCalled()
+    expect(screen.getByTestId('mixed-summary-large-order')).toBeInTheDocument()
+    expect(screen.getByText('Large order (4,001 cases) — press Build pallets after editing.')).toBeInTheDocument()
+  })
+
+  it('clicking "Build pallets" runs exactly one build', async () => {
+    setSingleRowWithQty(4001)
+    renderMixedTool()
+    await settle()
+    expect(mixedApi.postMixedPallet).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Build pallets' }))
+    await settle()
+    await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
+  })
+
+  it('does not show the button and keeps auto-building at or below 4,000 cases', async () => {
+    setSingleRowWithQty(4000)
+    renderMixedTool()
+    await settle()
+    expect(screen.queryByTestId('mixed-summary-large-order')).not.toBeInTheDocument()
+    await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
+  })
+
+  it('a large shared view builds once on open, with no button press', async () => {
+    setSingleRowWithQty(4001)
+    useMixedStore.setState({ shared: { requestedBuildId: null }, readOnly: true })
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
+  })
+})
+
 describe('MixedTool against the real v4 contract example result (task W7, criterion 10)', () => {
   // Renders with the solver-generated `docs/contract/mixed-pallet-result.v4.example.json`
   // (same scenario as the W1 hand fixture) instead of `MIXED_FIXTURE_RESULT`, to catch field

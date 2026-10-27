@@ -286,3 +286,25 @@ describe('App — Mixed mode Duplicate keeps the shared v4 inputs (task W6)', ()
     expect(api.createProject).toHaveBeenCalledWith(expect.objectContaining({ inputs: { ...inputs, skus: customSkus } }))
   })
 })
+
+/**
+ * R23 (criterion 8 fallback) "shared-view auto-build": a shared v4 view whose order is above
+ * `MIXED_AUTORUN_MAX_CASES` builds once on open with no button press needed — only *further*
+ * edits (not possible here; the view is read-only) would need a press. Exercised through the
+ * real `App` + `openHash` (the only real path a shared link's debounce/auto-build fires on).
+ */
+describe('App — a large shared mixed view builds once on open (task W8, R23)', () => {
+  it('calls postMixedPallet for a shared v4 view above the threshold, without any button press', async () => {
+    render(<App />)
+    const inputs = newMixedPalletInputs('metric')
+    const bigSkus: MixedSku[] = [{ ...inputs.skus[0]!, qty: 4001 }]
+    const payload: SharePayloadV4 = { schema_version: 4, unit_system: 'metric', inputs: { ...inputs, skus: bigSkus }, view: { selected_build: null, visible_layers: 1 } }
+    openHash(payload)
+    expect(useMixedStore.getState().readOnly).toBe(true)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(mixedApi.postMixedPallet).toHaveBeenCalledTimes(1))
+  })
+})

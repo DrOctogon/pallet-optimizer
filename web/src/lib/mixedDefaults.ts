@@ -2,6 +2,12 @@ import type { UnitSystem } from './schema.ts'
 import type { MixedPalletInputs } from './mixedSchema.ts'
 import { FALLBACK_PALLETS } from './defaults.ts'
 
+/** Controller ruling R23 (criterion 8 fallback, S6-perf concern): the worst legal request is
+ * over the spec's 3s end-to-end auto-run budget, so orders above this many total cases don't
+ * auto-run on edits — the results area shows a "Build pallets" button instead (`MixedSummary`,
+ * `useMixedPallet.ts`). Orders at or below this threshold keep auto-run unchanged. */
+export const MIXED_AUTORUN_MAX_CASES = 4000
+
 /** New-order defaults for the Mixed pallet tool (plan "W1" brief): the three criterion 11 SKUs
  * (X, Y mixing to save a pallet, plus top-only T), the GMA/EUR-1 pallet (unit-dependent, mirrors
  * `caseDefaults.ts`'s `newCaseDesignInputs`) and the 1524 mm / 1500 kg / 0.75 starter limits. */

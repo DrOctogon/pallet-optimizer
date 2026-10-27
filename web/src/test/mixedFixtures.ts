@@ -94,7 +94,7 @@ export const MIXED_FIXTURE_RESULT: MixedPalletResult = {
     {
       build_id: 'B1',
       copies: 1,
-      load_height_mm: 400,
+      load_height_mm: 550, // R23/W7-M1: R13-consistent (150mm deck + 250mm + 150mm layers)
       gross_weight_kg: 99,
       sku_counts: [
         { sku_id: 'X', cases: 4 },

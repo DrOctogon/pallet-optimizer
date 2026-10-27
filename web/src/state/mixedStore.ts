@@ -103,6 +103,12 @@ type MixedState = {
   projectName: string
   readOnly: boolean
   shared: MixedSharedInfo | null
+  // Appended by task W8 (controller ruling R23: criterion 8 Build-pallets button fallback):
+  // true for exactly one armed auto-build — an explicit "Build pallets" press for a large
+  // order, or a shared/loaded-project open above the threshold (R23 "build once on open") —
+  // `useMixedPallet` reads this to gate the query on top of its own debounce/validity checks
+  // and disarms it itself once that one build settles, so the next edit needs another press.
+  buildArmed: boolean
 }
 
 type MixedActions = {
@@ -146,6 +152,12 @@ type MixedActions = {
    * `store.ts`'s `enterShared`. */
   loadFromShare: (payload: SharePayloadV4) => void
   exitShared: () => void
+  // --- Appended by task W8 (controller ruling R23) ----------------------------------------
+  /** Arms the one-shot auto-build (see `MixedState.buildArmed`'s doc comment). */
+  armBuild: () => void
+  /** Disarms it; `useMixedPallet` calls this itself once the armed build's fetch has started,
+   * so a large order's auto-run stays a single press-triggered build, not a standing one. */
+  disarmBuild: () => void
 }
 
 export type MixedStoreState = MixedState & MixedActions
@@ -167,6 +179,7 @@ function freshMixedState(unit: UnitSystem): MixedState {
     projectName: 'Untitled project',
     readOnly: false,
     shared: null,
+    buildArmed: false,
   }
 }
 
@@ -297,4 +310,10 @@ export const useMixedStore = create<MixedStoreState>()((set, get) => ({
   },
 
   exitShared: () => set({ shared: null, readOnly: false }),
+
+  // --- Appended by task W8 (controller ruling R23: Build-pallets button + stale state) ------
+
+  armBuild: () => set({ buildArmed: true }),
+
+  disarmBuild: () => set({ buildArmed: false }),
 }))
