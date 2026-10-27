@@ -39,9 +39,18 @@ request and result (`meta.timings_ms` zeroed).
 (mirrors `GET /api/paperboards`, task A2) + `VEHICLE_PRESETS`, as
 `{"paperboards", "styles", "vehicles"}`.
 
+v4 (task A1): builds the Wire Format v4 `MixedPalletInputs` example
+(design spec criterion 3/11's three SKUs: X 400x300x250mm 10kg qty4,
+Y 400x300x250mm 8kg qty4 (both upright H), T 300x200x150mm 1kg qty2,
+top_only -- the same request as `web/src/test/mixedFixtures.ts`'s
+`MIXED_FIXTURE_REQUEST`, on the acceptance-criteria GMA pallet
+1219.2x1016x150mm 25kg, `max_load_height_mm` 1524, `max_gross_weight_kg`
+1500), runs it through `build_mixed_pallets` directly, and writes the
+request and result (`meta.timings_ms` zeroed).
+
 Run with `env -u PYTHONPATH uv run python scripts/gen_contract.py`.
-Idempotent: running it twice yields byte-identical output files (v1, v2
-and v3, plus the vehicle v1 files).
+Idempotent: running it twice yields byte-identical output files (v1, v2,
+v3 and v4, plus the vehicle v1 files).
 """
 
 import json
@@ -58,6 +67,7 @@ from palletopt_solver.innerdesign import (
     CaseDesignInputsV3,
     design_cases_v3,
 )
+from palletopt_solver.mixed import MixedPalletInputs, build_mixed_pallets
 from palletopt_solver.vehicle import VEHICLE_PRESETS, VehicleLoadInputs, load_vehicle
 
 REQUEST: dict[str, Any] = {
@@ -232,6 +242,66 @@ CATALOG_V3_PATH = CONTRACT_DIR / "catalog.v3.json"
 VEHICLE_REQUEST_PATH = CONTRACT_DIR / "vehicle-load-request.v1.example.json"
 VEHICLE_RESULT_PATH = CONTRACT_DIR / "vehicle-load-result.v1.example.json"
 
+# v4 (task A1): criterion 3/11's three SKUs, the same request as
+# web/src/test/mixedFixtures.ts's MIXED_FIXTURE_REQUEST (that fixture's
+# docstring names this file as its replacement for the contract role).
+REQUEST_V4: dict[str, Any] = {
+    "schema_version": 4,
+    "mode": "mixed_pallet",
+    "skus": [
+        {
+            "sku_id": "X",
+            "name": None,
+            "length_mm": 400.0,
+            "width_mm": 300.0,
+            "height_mm": 250.0,
+            "weight_kg": 10.0,
+            "qty": 4,
+            "allowed_upright": ["H"],
+            "max_load_on_top_kg": None,
+            "top_only": False,
+        },
+        {
+            "sku_id": "Y",
+            "name": None,
+            "length_mm": 400.0,
+            "width_mm": 300.0,
+            "height_mm": 250.0,
+            "weight_kg": 8.0,
+            "qty": 4,
+            "allowed_upright": ["H"],
+            "max_load_on_top_kg": None,
+            "top_only": False,
+        },
+        {
+            "sku_id": "T",
+            "name": None,
+            "length_mm": 300.0,
+            "width_mm": 200.0,
+            "height_mm": 150.0,
+            "weight_kg": 1.0,
+            "qty": 2,
+            "allowed_upright": ["H"],
+            "max_load_on_top_kg": None,
+            "top_only": True,
+        },
+    ],
+    "pallet": {
+        "name": "GMA 48\u00d740 in",
+        "length_mm": 1219.2,
+        "width_mm": 1016.0,
+        "height_mm": 150.0,
+        "weight_kg": 25.0,
+    },
+    "constraints": {
+        "max_load_height_mm": 1524.0,
+        "max_gross_weight_kg": 1500.0,
+        "min_support_frac": 0.75,
+    },
+}
+REQUEST_V4_PATH = CONTRACT_DIR / "mixed-pallet-request.v4.example.json"
+RESULT_V4_PATH = CONTRACT_DIR / "mixed-pallet-result.v4.example.json"
+
 
 def _write_json(path: Path, obj: dict[str, Any]) -> None:
     path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -291,6 +361,10 @@ def main() -> None:
     vehicle_result = load_vehicle(vehicle_inputs).model_dump(mode="json")
     vehicle_result["meta"]["timings_ms"] = _zeroed_timings(vehicle_result["meta"]["timings_ms"])
 
+    mixed_inputs = MixedPalletInputs.model_validate(REQUEST_V4)
+    mixed_result = build_mixed_pallets(mixed_inputs).model_dump(mode="json")
+    mixed_result["meta"]["timings_ms"] = _zeroed_timings(mixed_result["meta"]["timings_ms"])
+
     CONTRACT_DIR.mkdir(parents=True, exist_ok=True)
     _write_json(REQUEST_PATH, REQUEST)
     _write_json(RESULT_PATH, result)
@@ -302,6 +376,8 @@ def main() -> None:
     _write_json(CATALOG_V3_PATH, catalog_v3)
     _write_json(VEHICLE_REQUEST_PATH, vehicle_request)
     _write_json(VEHICLE_RESULT_PATH, vehicle_result)
+    _write_json(REQUEST_V4_PATH, REQUEST_V4)
+    _write_json(RESULT_V4_PATH, mixed_result)
 
 
 if __name__ == "__main__":
