@@ -12,9 +12,15 @@ implausible.
 Every wire mm/kg float is re-quantized to integer micrometres/milligrams
 with `palletopt_solver.units` before any check, and every comparison is
 exact (`int` or `fractions.Fraction`) -- never a float comparison -- except
-the small, spec-sanctioned crush tolerance (T1 brief: "allowing <= 1 mg per
-case of rounding"), which accounts for the double mg -> kg -> mg round trip
-through the wire format, not for any imprecision in the check itself.
+the small, per-case crush tolerance (R12: `limit + number of layers above
+this case's layer` mg, one rounding step per transfer), which accounts for
+the double mg -> kg -> mg round trip through the wire format, not for any
+imprecision in the check itself.
+
+The oracle also recomputes the vertical stack (R13): each layer's
+cumulative `z_mm` and `height_mm`, and every placement's `z_mm`/`dz_mm`
+against them, so a cross-layer 3-D collision from a mis-stacked cumulative
+z cannot pass even though the overlap check itself is only within a layer.
 """
 
 from __future__ import annotations
@@ -53,6 +59,7 @@ class _CaseView:
 
     sku_id: str
     rect: _Rect
+    z: int
     dz: int
     weight_mg: int
     build_order: int
@@ -165,6 +172,7 @@ def _check_build(
                 _CaseView(
                     sku_id=p.sku_id,
                     rect=rect,
+                    z=units.q(p.z_mm),
                     dz=units.q(p.dz_mm),
                     weight_mg=weight_mg,
                     build_order=p.build_order,
@@ -174,17 +182,16 @@ def _check_build(
             )
         layers.append(cases)
 
-    n_cases = sum(len(cases) for cases in layers)
-
     violations.extend(_check_overlap_and_deck(tag, layers, deck_l, deck_w))
     violations.extend(_check_support(tag, layers, min_support_ppm))
     violations.extend(_check_top_only(tag, layers))
-    violations.extend(_check_crush(tag, layers, n_cases))
+    violations.extend(_check_crush(tag, layers))
     violations.extend(_check_density(tag, build, layers))
     violations.extend(
         _check_height_and_gross(tag, layers, pallet_h_um, pallet_weight_mg, max_load_height_um, max_gross_mg)
     )
     violations.extend(_check_build_order(tag, layers))
+    violations.extend(_check_vertical_stack(tag, build, layers, pallet_h_um))
 
     return violations, dict(placed)
 
@@ -252,7 +259,7 @@ def _check_top_only(tag: str, layers: list[list[_CaseView]]) -> list[str]:
     return []
 
 
-def _check_crush(tag: str, layers: list[list[_CaseView]], n_cases: int) -> list[str]:
+def _check_crush(tag: str, layers: list[list[_CaseView]]) -> list[str]:
     """C4: top-down overlap-proportional load transfer, recomputed with
     exact `Fraction`s, independent of the solver's own integer-mg pass."""
     if not layers:
@@ -277,15 +284,19 @@ def _check_crush(tag: str, layers: list[list[_CaseView]], n_cases: int) -> list[
                 this_load[bi] += transfer_total * ov / total_overlap
         load[li] = this_load
 
-    # The double mg -> kg -> mg round trip through the wire format can shift
-    # each case's weight by <= 0.5 mg before this oracle ever sees it; the
-    # T1 brief sanctions <= 1 mg of slack per case in the build for that.
-    tolerance_mg = max(n_cases, 1)
+    # R12: the double mg -> kg -> mg round trip through the wire format can
+    # shift a case's weight by a fraction of a mg per transfer it passes
+    # through on the way down to this case's layer; the tolerance is the
+    # limit plus one mg per layer above this case's layer, never a flat
+    # budget keyed off the total case count.
+    n_layers = len(layers)
     for li, cases in enumerate(layers):
+        layers_above = n_layers - 1 - li
         for case, case_load in zip(cases, load[li], strict=True):
             if case.max_load_on_top_mg is None:
                 continue
-            if case_load > case.max_load_on_top_mg + tolerance_mg:
+            allowed_mg = case.max_load_on_top_mg + layers_above
+            if case_load > allowed_mg:
                 violations.append(
                     f"{tag} layer {li}: {case.sku_id} case carries "
                     f"{float(case_load) / 1_000_000:.6f} kg, over its max_load_on_top_kg "
@@ -368,4 +379,62 @@ def _check_build_order(tag: str, layers: list[list[_CaseView]]) -> list[str]:
                         f"{tag}: supporting case (build_order {f.build_order}) does not "
                         f"precede the case it supports (build_order {case.build_order})"
                     )
+    return violations
+
+
+def _check_vertical_stack(
+    tag: str,
+    build: PalletBuild,
+    layers: list[list[_CaseView]],
+    pallet_h_um: int,
+) -> list[str]:
+    """R13: recompute the vertical stack and compare it to the wire
+    `z_mm`/`height_mm` fields, so a cross-layer 3-D collision from a
+    mis-stacked cumulative z cannot pass -- the overlap check above only
+    ever looks within one layer's own placement list.
+
+    - a layer's wire `z_mm` must equal the sum of the (recomputed) heights
+      of the layers below it, within +/- 1 µm;
+    - every placement's wire `z_mm` must equal its own layer's wire `z_mm`;
+    - every placement's `dz_mm` must not exceed its layer's wire `height_mm`;
+    - a layer's wire `height_mm` must equal its tallest placement's `dz_mm`;
+    - the build's wire `load_height_mm` must equal the pallet height plus
+      the sum of the (recomputed) layer heights.
+    """
+    violations: list[str] = []
+    cum_um = 0
+    for li, (wire_layer, cases) in enumerate(zip(build.layers, layers, strict=True)):
+        wire_z_um = units.q(wire_layer.z_mm)
+        wire_height_um = units.q(wire_layer.height_mm)
+        if abs(wire_z_um - cum_um) > 1:
+            violations.append(
+                f"{tag} layer {li}: wire z_mm {units.mm(wire_z_um)} mm does not match "
+                f"the cumulative height of the layers below ({units.mm(cum_um)} mm)"
+            )
+        recomputed_height_um = max((c.dz for c in cases), default=0)
+        if wire_height_um != recomputed_height_um:
+            violations.append(
+                f"{tag} layer {li}: wire height_mm {units.mm(wire_height_um)} mm does not "
+                f"match the tallest placement dz_mm ({units.mm(recomputed_height_um)} mm)"
+            )
+        for case in cases:
+            if case.z != wire_z_um:
+                violations.append(
+                    f"{tag} layer {li}: {case.sku_id} placement z_mm {units.mm(case.z)} mm "
+                    f"does not match its layer's z_mm {units.mm(wire_z_um)} mm"
+                )
+            if case.dz > wire_height_um:
+                violations.append(
+                    f"{tag} layer {li}: {case.sku_id} placement dz_mm {units.mm(case.dz)} mm "
+                    f"exceeds its layer's height_mm {units.mm(wire_height_um)} mm"
+                )
+        cum_um += recomputed_height_um
+
+    total_load_height_um = pallet_h_um + cum_um
+    wire_load_height_um = units.q(build.load_height_mm)
+    if wire_load_height_um != total_load_height_um:
+        violations.append(
+            f"{tag}: wire load_height_mm {units.mm(wire_load_height_um)} mm does not match "
+            f"pallet height + the sum of layer heights ({units.mm(total_load_height_um)} mm)"
+        )
     return violations
