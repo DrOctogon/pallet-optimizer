@@ -27,6 +27,7 @@ from palletopt_api.report_mixed import (
     MAX_BUILD_PAGES,
     MIN_HEADER_ROW_GAP,
     SKU_TABLE_HEADERS,
+    TooManyBuildIdsError,
     _label_groups,
     build_continued_header_text,
     build_header_lines,
@@ -554,6 +555,49 @@ def test_select_builds_unknown_id_raises_with_index():
         assert exc.build_id == "BOGUS"
 
 
+# --- R34/API-I1: select_builds dedupes and caps build_ids --------------
+
+
+def test_select_builds_dedupes_repeated_ids_preserving_first_seen_order():
+    b1, b2 = _one_layer_build("B1"), _one_layer_build("B2")
+    result = _synthetic_result([b1, b2])
+    # "B1" repeated should collapse to a single entry; first-seen order
+    # of the *distinct* ids is "B1" then "B2".
+    assert select_builds(result, ["B1", "B2", "B1", "B1"]) == [b1, b2]
+
+
+def test_select_builds_60_distinct_ids_is_not_capped():
+    builds = [_one_layer_build(f"B{i}") for i in range(1, 61)]
+    result = _synthetic_result(builds)
+    assert select_builds(result, [f"B{i}" for i in range(1, 61)]) == builds
+
+
+def test_select_builds_61_distinct_ids_raises_toomanybuildidserror():
+    builds = [_one_layer_build(f"B{i}") for i in range(1, 62)]
+    result = _synthetic_result(builds)
+    try:
+        select_builds(result, [f"B{i}" for i in range(1, 62)])
+        raise AssertionError("expected TooManyBuildIdsError")
+    except TooManyBuildIdsError as exc:
+        assert exc.distinct_count == 61
+
+
+def test_select_builds_5000_repeats_of_one_id_is_fast_and_dedupes():
+    """The API-I1 repro: a request body can repeat one *valid* id any
+    number of times. De-duping first means this costs one lookup, not
+    5,000, and never gets near the MAX_BUILD_PAGES cap (measured
+    in-process per the review's own methodology, no server)."""
+    import time
+
+    builds = [_one_layer_build("B1")]
+    result = _synthetic_result(builds)
+    start = time.monotonic()
+    selected = select_builds(result, ["B1"] * 5000)
+    elapsed = time.monotonic() - start
+    assert selected == builds
+    assert elapsed < 2.0
+
+
 # --- endpoint: structure, page counts, filtering, errors ---------------
 
 
@@ -649,6 +693,59 @@ def test_report_pdf_unknown_build_id_422(client):
     detail = resp.json()["detail"]
     assert detail[0]["loc"] == ["body", "build_ids", 0]
     assert "BOGUS" in detail[0]["msg"]
+
+
+def test_report_pdf_build_ids_dedupes_repeated_valid_id(client, monkeypatch):
+    """A repeated valid id (R34/API-I1) renders that one build once, not
+    once per repeat."""
+    result = _synthetic_result([_one_layer_build("B1")])
+    _patch_run_mixed(monkeypatch, result)
+    resp = client.post(
+        "/api/mixed-pallet/report.pdf",
+        json=_report_request(_mixed_inputs(skus=[_sku("A")]), "imperial", build_ids=["B1", "B1", "B1"]),
+    )
+    assert resp.status_code == 200
+    # summary section (1, R22.1) + exactly 1 build page (B1 once, not 3 times).
+    assert resp.content.count(b"/Type /Page") == 2 + 1
+
+
+def test_report_pdf_too_many_distinct_build_ids_422(client, monkeypatch):
+    builds = [_one_layer_build(f"B{i}") for i in range(1, 62)]
+    result = _synthetic_result(builds)
+    _patch_run_mixed(monkeypatch, result)
+    resp = client.post(
+        "/api/mixed-pallet/report.pdf",
+        json=_report_request(
+            _mixed_inputs(skus=[_sku("A")]), "imperial", build_ids=[f"B{i}" for i in range(1, 62)]
+        ),
+    )
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert detail == [
+        {
+            "loc": ["body", "build_ids"],
+            "msg": "Choose at most 60 builds for one PDF.",
+            "type": "value_error",
+        }
+    ]
+
+
+def test_report_pdf_build_ids_over_2000_raw_entries_422_before_any_work(client, monkeypatch):
+    """A raw `build_ids` list longer than 2,000 entries is rejected by
+    request validation before `run_mixed` (any solve/draw work) ever
+    runs (R34/API-I1) -- even if every entry is the same repeated id."""
+
+    def _boom(app, inputs):
+        raise AssertionError("run_mixed must not be called for an over-cap raw build_ids list")
+
+    monkeypatch.setattr(routes_mixed, "run_mixed", _boom)
+    resp = client.post(
+        "/api/mixed-pallet/report.pdf",
+        json=_report_request(_mixed_inputs(), "imperial", build_ids=["B1"] * 2001),
+    )
+    assert resp.status_code == 422
+    detail = resp.json()["detail"]
+    assert detail[0]["loc"] == ["body", "build_ids"]
 
 
 def test_report_pdf_all_plans_abandoned_maps_to_422(client, monkeypatch):

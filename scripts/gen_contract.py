@@ -53,6 +53,7 @@ Idempotent: running it twice yields byte-identical output files (v1, v2,
 v3 and v4, plus the vehicle v1 files).
 """
 
+import argparse
 import json
 from pathlib import Path
 from typing import Any
@@ -324,7 +325,13 @@ def _paperboard_styles() -> list[dict[str, str]]:
     return styles
 
 
-def main() -> None:
+def build_artifacts() -> dict[Path, Any]:
+    """Build every `docs/contract/` artifact this script owns, in
+    memory, without touching disk (task A3, R34/API-I1). `main()` and
+    `--check` both call this single source of computation, so they can
+    never disagree with each other the way the committed v4 result and
+    a fresh `build_mixed_pallets()` call once did (API-C1).
+    """
     inputs = Inputs.model_validate(REQUEST)
     result = solve(inputs).model_dump(mode="json")
     result["meta"]["timings_ms"] = {"total": 0.0}
@@ -365,20 +372,108 @@ def main() -> None:
     mixed_result = build_mixed_pallets(mixed_inputs).model_dump(mode="json")
     mixed_result["meta"]["timings_ms"] = _zeroed_timings(mixed_result["meta"]["timings_ms"])
 
+    return {
+        REQUEST_PATH: REQUEST,
+        RESULT_PATH: result,
+        REQUEST_V2_PATH: REQUEST_V2,
+        RESULT_V2_PATH: case_result,
+        CATALOG_V2_PATH: catalog_v2,
+        REQUEST_V3_PATH: REQUEST_V3,
+        RESULT_V3_PATH: case_result_v3,
+        CATALOG_V3_PATH: catalog_v3,
+        VEHICLE_REQUEST_PATH: vehicle_request,
+        VEHICLE_RESULT_PATH: vehicle_result,
+        REQUEST_V4_PATH: REQUEST_V4,
+        RESULT_V4_PATH: mixed_result,
+    }
+
+
+def write_artifacts(artifacts: dict[Path, Any]) -> None:
     CONTRACT_DIR.mkdir(parents=True, exist_ok=True)
-    _write_json(REQUEST_PATH, REQUEST)
-    _write_json(RESULT_PATH, result)
-    _write_json(REQUEST_V2_PATH, REQUEST_V2)
-    _write_json(RESULT_V2_PATH, case_result)
-    _write_json(CATALOG_V2_PATH, catalog_v2)
-    _write_json(REQUEST_V3_PATH, REQUEST_V3)
-    _write_json(RESULT_V3_PATH, case_result_v3)
-    _write_json(CATALOG_V3_PATH, catalog_v3)
-    _write_json(VEHICLE_REQUEST_PATH, vehicle_request)
-    _write_json(VEHICLE_RESULT_PATH, vehicle_result)
-    _write_json(REQUEST_V4_PATH, REQUEST_V4)
-    _write_json(RESULT_V4_PATH, mixed_result)
+    for path, obj in artifacts.items():
+        _write_json(path, obj)
+
+
+def _diff_paths(committed: Any, fresh: Any, prefix: str = "") -> list[str]:
+    """Dotted/bracketed-path diff summary between a committed JSON
+    value and a freshly-built one (task A3, R34/API-I1): named leaves
+    for a `--check` failure message, not a full structural diff.
+    """
+    label = prefix or "<root>"
+    if isinstance(committed, dict) and isinstance(fresh, dict):
+        diffs: list[str] = []
+        for key in sorted(set(committed) | set(fresh)):
+            if key not in committed:
+                diffs.append(f"{label}.{key}: missing in committed file")
+            elif key not in fresh:
+                diffs.append(f"{label}.{key}: missing in fresh build")
+            else:
+                diffs.extend(_diff_paths(committed[key], fresh[key], f"{label}.{key}"))
+        return diffs
+    if isinstance(committed, list) and isinstance(fresh, list):
+        if len(committed) != len(fresh):
+            return [f"{label}: length {len(committed)} (committed) != {len(fresh)} (fresh)"]
+        diffs = []
+        for i, (c, f) in enumerate(zip(committed, fresh, strict=True)):
+            diffs.extend(_diff_paths(c, f, f"{label}[{i}]"))
+        return diffs
+    if committed != fresh:
+        return [f"{label}: {committed!r} (committed) != {fresh!r} (fresh)"]
+    return []
+
+
+def check_artifacts(artifacts: dict[Path, Any]) -> dict[Path, list[str]]:
+    """Compare each `{path: fresh_obj}` pair against the file committed
+    on disk. Returns `{path: [diff summary lines]}` for every path that
+    is missing or differs (empty dict when everything in `docs/contract/`
+    is up to date) -- task A3's `gen_contract.py --check` mode, R34/API-I1.
+    """
+    problems: dict[Path, list[str]] = {}
+    for path, fresh in artifacts.items():
+        if not path.exists():
+            problems[path] = [f"{path} does not exist (run scripts/gen_contract.py)"]
+            continue
+        committed = json.loads(path.read_text(encoding="utf-8"))
+        diffs = _diff_paths(committed, fresh)
+        if diffs:
+            problems[path] = diffs
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`--check`: build every artifact in memory and compare it to
+    `docs/contract/` without writing anything; exits 1 with a diff
+    summary (naming `scripts/gen_contract.py` as the fix) if anything
+    is stale or missing, 0 otherwise. No flag: writes the artifacts, as
+    before -- `main()`'s original, no-args behaviour is unchanged.
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="verify docs/contract/ matches a fresh build without writing anything; exit 1 if stale",
+    )
+    args = parser.parse_args(argv)
+
+    artifacts = build_artifacts()
+
+    if args.check:
+        problems = check_artifacts(artifacts)
+        if problems:
+            print("docs/contract/ is stale -- run scripts/gen_contract.py to refresh it:")
+            for path, diffs in problems.items():
+                print(f"  {path}:")
+                for line in diffs[:10]:
+                    print(f"    {line}")
+                if len(diffs) > 10:
+                    print(f"    ... and {len(diffs) - 10} more")
+            return 1
+        print("docs/contract/ matches a fresh build (scripts/gen_contract.py --check: OK).")
+        return 0
+
+    write_artifacts(artifacts)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

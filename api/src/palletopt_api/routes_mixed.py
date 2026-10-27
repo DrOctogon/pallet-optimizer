@@ -27,7 +27,7 @@ from fastapi.responses import JSONResponse
 from palletopt_solver.mixed import MixedPalletInputs, MixedPalletResult, build_mixed_pallets
 from palletopt_solver.mixed.limits import MixedLimitError
 
-from .report_mixed import MixedReportRequest, UnknownBuildIdError, build_mixed_report
+from .report_mixed import MixedReportRequest, TooManyBuildIdsError, UnknownBuildIdError, build_mixed_report
 from .routes_casedesign import _replace_degraded_pool
 
 logger = logging.getLogger("palletopt_api")
@@ -82,6 +82,19 @@ def mixed_pallet_report_endpoint(req: MixedReportRequest, request: Request) -> R
 
     try:
         pdf_bytes = build_mixed_report(req, result)
+    except TooManyBuildIdsError:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": [
+                    {
+                        "loc": ["body", "build_ids"],
+                        "msg": "Choose at most 60 builds for one PDF.",
+                        "type": "value_error",
+                    }
+                ]
+            },
+        )
     except UnknownBuildIdError as exc:
         return JSONResponse(
             status_code=422,

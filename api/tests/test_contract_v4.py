@@ -39,7 +39,10 @@ def test_live_mixed_pallet_endpoint_matches_the_committed_v4_contract_result(cli
     resp = client.post("/api/mixed-pallet", json=request)
     assert resp.status_code == 200
 
-    assert _without_timings(resp.json()) == _without_timings(committed_result)
+    assert _without_timings(resp.json()) == _without_timings(committed_result), (
+        "live /api/mixed-pallet response no longer matches the committed v4 contract "
+        "result -- run scripts/gen_contract.py"
+    )
 
 
 def test_committed_v4_contract_result_matches_a_fresh_build_mixed_pallets():
@@ -52,4 +55,6 @@ def test_committed_v4_contract_result_matches_a_fresh_build_mixed_pallets():
 
     fresh_result = build_mixed_pallets(MixedPalletInputs.model_validate(request)).model_dump(mode="json")
 
-    assert _without_timings(fresh_result) == _without_timings(committed_result)
+    assert _without_timings(fresh_result) == _without_timings(committed_result), (
+        "docs/contract/mixed-pallet-result.v4.example.json is stale -- run scripts/gen_contract.py"
+    )

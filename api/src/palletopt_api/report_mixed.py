@@ -60,7 +60,7 @@ from typing import Literal
 
 from palletopt_solver.mixed import MixedPalletInputs, MixedPalletResult, MixedSku
 from palletopt_solver.mixed.models import MixedLayer, PalletBuild
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 from reportlab.graphics import renderPDF
 from reportlab.graphics.shapes import Drawing, Rect, String
 from reportlab.lib import colors
@@ -111,12 +111,22 @@ _LAYERS_PER_ROW = 3
 _MIN_BAND_LABEL_H = 8.0
 
 
+MAX_RAW_BUILD_IDS = 2000
+
+
 class MixedReportRequest(BaseModel):
     """Request body for `POST /api/mixed-pallet/report.pdf` (design spec
     §6, §9). The server always re-solves from `inputs` (never trusts
     client-supplied geometry), through the shared `run_mixed` helper.
     `build_ids` (set) renders only those builds' pages, in the given
-    order, and bypasses the `MAX_BUILD_PAGES` cap.
+    order, and bypasses the `MAX_BUILD_PAGES` cap on *distinct* ids
+    (`select_builds` still de-dupes and caps distinct ids -- R34/API-I1).
+
+    A raw `build_ids` list longer than `MAX_RAW_BUILD_IDS` is rejected
+    by this field validator before any solve or draw work ever starts
+    (R34/API-I1): the repeated-valid-id DoS itself is closed by
+    `select_builds`'s de-dupe, but this is a cheap belt-and-suspenders
+    bound on the request body itself.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -124,6 +134,13 @@ class MixedReportRequest(BaseModel):
     inputs: MixedPalletInputs
     unit_system: Literal["imperial", "metric"]
     build_ids: list[str] | None = None
+
+    @field_validator("build_ids")
+    @classmethod
+    def _cap_raw_build_ids(cls, v: list[str] | None) -> list[str] | None:
+        if v is not None and len(v) > MAX_RAW_BUILD_IDS:
+            raise ValueError(f"Send at most {MAX_RAW_BUILD_IDS} build_ids per request.")
+        return v
 
 
 class UnknownBuildIdError(Exception):
@@ -138,17 +155,40 @@ class UnknownBuildIdError(Exception):
         super().__init__(f"unknown build_id {build_id!r} at index {index}")
 
 
+class TooManyBuildIdsError(Exception):
+    """Raised by `select_builds` when more than `MAX_BUILD_PAGES`
+    *distinct* build ids remain after de-duplication (R34/API-I1).
+    `distinct_count` is the number of distinct ids requested, for the
+    422 body.
+    """
+
+    def __init__(self, distinct_count: int):
+        self.distinct_count = distinct_count
+        super().__init__(f"{distinct_count} distinct build_ids requested, more than MAX_BUILD_PAGES")
+
+
 def select_builds(result: MixedPalletResult, build_ids: list[str] | None) -> list[PalletBuild]:
     """`build_ids=None` -> every build, in result order. Otherwise the
     named builds, in the *requested* order (so "download a single
-    build's PDF" by passing one id works), raising `UnknownBuildIdError`
-    for the first id not found.
+    build's PDF" by passing one id works).
+
+    Repeated ids are de-duplicated first, preserving first-seen order
+    (R34/API-I1): a body like `["B1"] * 5000` costs one lookup, not
+    5,000, closing the PDF-rendering DoS the repeated-id case opened
+    (`MAX_BUILD_PAGES` used to apply only on the `build_ids=None` path).
+    `TooManyBuildIdsError` is then raised if more than `MAX_BUILD_PAGES`
+    *distinct* ids remain -- a legitimately large, distinct request
+    still has to pick a bounded set to render in one PDF.
+    `UnknownBuildIdError` is raised for the first distinct id not found.
     """
     if build_ids is None:
         return list(result.builds)
+    deduped = list(dict.fromkeys(build_ids))
+    if len(deduped) > MAX_BUILD_PAGES:
+        raise TooManyBuildIdsError(len(deduped))
     by_id = {b.build_id: b for b in result.builds}
     selected: list[PalletBuild] = []
-    for i, build_id in enumerate(build_ids):
+    for i, build_id in enumerate(deduped):
         if build_id not in by_id:
             raise UnknownBuildIdError(i, build_id)
         selected.append(by_id[build_id])
