@@ -223,6 +223,16 @@
         "plan": "mixed/max_rects/0",
         "pallets": 1,
         "abandoned": false
+      },
+      {
+        "plan": "stack/extreme_point",
+        "pallets": 1,
+        "abandoned": false
+      },
+      {
+        "plan": "stack/max_rects",
+        "pallets": 1,
+        "abandoned": false
       }
     ]
   }
