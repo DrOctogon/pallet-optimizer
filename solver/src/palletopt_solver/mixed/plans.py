@@ -28,8 +28,10 @@ edit while it is under review.
 """
 
 from collections.abc import Sequence
+from concurrent.futures import Executor
 from dataclasses import replace
 from fractions import Fraction
+from itertools import repeat
 
 from palletopt_solver.mixed.geom import Budget, Item, LayerPlan, SkuLayer
 from palletopt_solver.mixed.layers import full_layer, height_bands, pack_bands, partial_layer
@@ -286,27 +288,65 @@ def _score(pallets: list[list[LayerPlan]], budget: Budget) -> tuple[int, int, Fr
     return (len(pallets), _mixed_layer_count(pallets), -_volume_used_frac(pallets, budget))
 
 
+def _run_plan_job(
+    name: str,
+    skus: Sequence[SkuLayer],
+    qty: Sequence[int],
+    budget: Budget,
+    top_only: Sequence[bool],
+) -> list[list[LayerPlan]] | None:
+    """R21 perf: one `PLAN_ORDER` plan, run exactly as `run_portfolio`'s
+    serial loop used to inline it -- a top-level, picklable function so
+    `run_portfolio` can hand it to `executor.map` (a bound method or a
+    closure can't be pickled for a `ProcessPoolExecutor`). Pure: no I/O,
+    no globals beyond `PLAN_ORDER`'s own parsing, same as `separate_plan`
+    and `mixed_plan` themselves."""
+    if name == "separate":
+        return separate_plan(skus, qty, budget, top_only=top_only)
+    _, placer, tol_str = name.split("/")
+    tol_ppm = round(float(tol_str) * 1_000_000)
+    return mixed_plan(skus, qty, budget, placer=placer, tol_ppm=tol_ppm, top_only=top_only)
+
+
 def run_portfolio(
-    skus: Sequence[SkuLayer], qty: Sequence[int], budget: Budget, *, top_only: Sequence[bool]
+    skus: Sequence[SkuLayer],
+    qty: Sequence[int],
+    budget: Budget,
+    *,
+    top_only: Sequence[bool],
+    executor: Executor | None = None,
 ) -> tuple[str, list[list[LayerPlan]], list[dict]]:
     """§5.1 step 5 / C2: run every plan in `PLAN_ORDER`, abandoning any
     that would exceed `MAX_PALLETS`; pick fewest pallets, then fewest
     mixed layers, then highest `volume_used_frac`, then plan order
     (first strict improvement wins, so an exact tie keeps the earlier
-    plan)."""
+    plan).
+
+    R21 perf (parallel portfolio): the 5 plans are independent pure
+    functions of `(skus, qty, budget, top_only)`, so when `executor` is
+    given, every plan runs as a job on it (`executor.map`, which
+    preserves `PLAN_ORDER`'s own order in the results regardless of
+    which worker finishes first -- the scoring/tie-break loop below is
+    therefore bit-for-bit the same serial logic, just fed results that
+    arrived from elsewhere). `executor=None` (the default) runs the
+    identical `_run_plan_job` calls inline, one at a time -- the
+    original serial path, unchanged.
+    """
+    if executor is None:
+        results = [_run_plan_job(name, skus, qty, budget, top_only) for name in PLAN_ORDER]
+    else:
+        results = list(
+            executor.map(
+                _run_plan_job, PLAN_ORDER, repeat(skus), repeat(qty), repeat(budget), repeat(top_only)
+            )
+        )
+
     plans_tried: list[dict] = []
     best_name: str | None = None
     best_pallets: list[list[LayerPlan]] | None = None
     best_score: tuple[int, int, Fraction] | None = None
 
-    for name in PLAN_ORDER:
-        if name == "separate":
-            pallets = separate_plan(skus, qty, budget, top_only=top_only)
-        else:
-            _, placer, tol_str = name.split("/")
-            tol_ppm = round(float(tol_str) * 1_000_000)
-            pallets = mixed_plan(skus, qty, budget, placer=placer, tol_ppm=tol_ppm, top_only=top_only)
-
+    for name, pallets in zip(PLAN_ORDER, results, strict=True):
         plans_tried.append(
             {"plan": name, "pallets": None if pallets is None else len(pallets), "abandoned": pallets is None}
         )

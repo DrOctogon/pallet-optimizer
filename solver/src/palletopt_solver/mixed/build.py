@@ -65,7 +65,9 @@ def build_mixed_pallets(inputs: MixedPalletInputs, *, executor: Executor | None 
     top_only = [sku.top_only for sku in inputs.skus]
 
     t1 = time.perf_counter()
-    plan_name, pallets, plans_tried = run_portfolio(placeable, qty, budget, top_only=top_only)
+    plan_name, pallets, plans_tried = run_portfolio(
+        placeable, qty, budget, top_only=top_only, executor=executor
+    )
     plans_ms = (time.perf_counter() - t1) * 1000
 
     t2 = time.perf_counter()
