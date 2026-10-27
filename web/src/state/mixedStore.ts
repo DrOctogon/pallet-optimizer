@@ -5,6 +5,7 @@ import type { MixedConstraints, MixedPallet, MixedPalletInputs, MixedSku } from 
 import type { Upright, UnitSystem } from '../lib/schema.ts'
 import { formatInputLength, formatInputWeight } from '../lib/units.ts'
 import type { SharePayloadV4 } from '../lib/share.ts'
+import { useAppStore } from './store.ts'
 
 const MAX_ROWS = 150
 
@@ -217,7 +218,13 @@ function rowErrors(row: OrderRow, index: number): string[] {
 }
 
 export const useMixedStore = create<MixedStoreState>()((set, get) => ({
-  ...freshMixedState('imperial'),
+  // W9-I1 (controller ruling R32): seeds from `useAppStore`'s live `unitSystem` at the
+  // moment this module first evaluates, rather than a hardcoded `'imperial'` literal — the
+  // two stores have no import cycle (`store.ts` and everything it imports never import
+  // `mixedStore.ts`), so this is safe. Not a correctness fix on its own (R27.1's
+  // `OrderGrid.tsx` `useLayoutEffect` reconciliation already resyncs any mismatch before
+  // paint), just removes the mismatch at its source.
+  ...freshMixedState(useAppStore.getState().unitSystem),
 
   setRows: (rows) => set({ rows }),
 

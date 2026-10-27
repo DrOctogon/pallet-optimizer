@@ -415,13 +415,21 @@ button[type='button']:disabled {
   background: var(--color-surface-sunken);
   border-color: var(--color-border);
   box-shadow: none;
-  /* R29.2 (controller finding — DOM `disabled` was already correct; the after2 build-button
-     shot caught the button mid color-transition because the surrounding React re-render and
-     the screenshot both land within the base rule's 120ms `transition-fast` window, so a
-     disabled-the-instant-it's-rendered button can still *paint* at full contrast for a frame).
-     Becoming/un-becoming disabled is a state change driven by data, not a hover/active
-     interaction — it must read as disabled the instant it happens, so it's excluded from the
-     transition list (hover/active keep their smooth transition via the base rule above). */
+}
+
+/* R29.2 (controller finding — DOM `disabled` was already correct; the after2 build-button
+   shot caught the button mid color-transition because the surrounding React re-render and
+   the screenshot both land within the base rule's 120ms `transition-fast` window, so a
+   disabled-the-instant-it's-rendered button can still *paint* at full contrast for a frame).
+   Becoming/un-becoming disabled is a state change driven by data, not a hover/active
+   interaction — it must read as disabled the instant it happens for these buttons.
+   W9-M1 (review finding, R32): scoped to `.top-bar` (TopBar/CaseActions/MixedActions' shared
+   wrapper class — New/Open/Save/Share/PDF/PNG/Duplicate) rather than every
+   `button[type='button']:disabled` in the app, which this rule used to widen unnoticed to
+   Undo-style buttons, pagination and dialog actions in Pallet/Case/Vehicle mode too. Those
+   keep the base rule's smooth hover/disable fade; only the top bar's action buttons need the
+   instant read. */
+.top-bar button[type='button']:disabled {
   transition: none;
 }
 

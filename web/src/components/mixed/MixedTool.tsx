@@ -294,11 +294,24 @@ export function MixedTool() {
   // transition too, so a direct share/project-URL load (already in the store before mount)
   // is covered, not just an in-app "Open" while already in Mixed mode.
   const loadIdentityRef = useRef<unknown>(LOAD_IDENTITY_SENTINEL)
+  // W10 (controller ruling R32): a freshly loaded share link's `view.visible_layers` (spec
+  // §7) must survive exactly the first build/result that arrives for it. Latched here (not
+  // as a `mixedStore` field) because it's one-shot UI behaviour, not persisted state — set
+  // only when the load transition is a *share* load (`loadIdentity === shared`, `shared` not
+  // `project`), since only a share payload carries a real saved `visible_layers` worth
+  // protecting; a loaded project's `visibleLayers: 1` (`mixedStore.loadProject`) is just the
+  // same throwaway default a fresh session already starts with — granting it the same grace
+  // would resurrect this very bug the first time a multi-layer-build project is opened.
+  // Consumed by the layer-reset effect below the moment a build actually appears.
+  const visibleLayersGraceRef = useRef(false)
   useEffect(() => {
     const loadIdentity = project ?? shared
     if (loadIdentity !== loadIdentityRef.current) {
       loadIdentityRef.current = loadIdentity
-      if (loadIdentity !== null && isLargeOrder) armBuild()
+      if (loadIdentity !== null) {
+        if (loadIdentity === shared) visibleLayersGraceRef.current = true
+        if (isLargeOrder) armBuild()
+      }
     }
   }, [project, shared, isLargeOrder, armBuild])
 
@@ -313,6 +326,23 @@ export function MixedTool() {
   }, [data, selectedBuildId, setSelectedBuildId])
 
   const build = data?.builds.find((b) => b.build_id === selectedBuildId)
+
+  // W10 (controller ruling R32): the layer slider defaults to ALL of the selected build's
+  // layers, mirroring `Viewer3D`'s own `solution?.layers ?? 1` /
+  // `useEffect([solution?.solution_key, solution?.layers])` reset-on-new-solution convention
+  // — whenever a result arrives for a new request, or the selected build changes, `build`'s
+  // identity changes too (a new `data` object, or the same `data` with a different
+  // `selectedBuildId`), which both re-triggers this effect and clamps to the new build's own
+  // count by construction. The one exception is the grace above: a share link's saved
+  // `visible_layers` survives exactly the first build that appears for it.
+  useEffect(() => {
+    if (!build) return
+    if (visibleLayersGraceRef.current) {
+      visibleLayersGraceRef.current = false
+      return
+    }
+    setVisibleLayers(Math.max(build.layers.length, 1))
+  }, [build, setVisibleLayers])
 
   // The viewer/legend/build-list need the order's full SKU shape (dims etc.), not the grid's
   // raw/parsed cell pairs — reuses `toInputs()` the same way `useMixedPallet` does; mid-edit

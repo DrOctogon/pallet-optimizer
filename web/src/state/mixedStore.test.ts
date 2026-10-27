@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMixedStore } from './mixedStore.ts'
 import { mixedPalletInputsSchema } from '../lib/mixedSchema.ts'
 
@@ -459,5 +459,36 @@ describe('displayUnit / reformatForUnit (R27.1)', () => {
     useMixedStore.getState().updateRow(first!.id, { max_load_on_top: { raw: '5', value: 5 } })
     useMixedStore.getState().reformatForUnit('metric')
     expect(useMixedStore.getState().rows[0]!.max_load_on_top).toEqual({ raw: '5', value: 5 })
+  })
+})
+
+// --- Appended by task W10 (controller ruling R32, W9-I1) -----------------------------------
+//
+// W9 review (W9-I1, informational): the store's module-level `freshMixedState('imperial')`
+// seed is a hardcoded literal, independent of `useAppStore`'s live `unitSystem` at the moment
+// Mixed mode is first opened. Not a bug today (R27.1's `OrderGrid` reconciliation already
+// resyncs before paint), but worth fixing since the two modules have no import cycle: neither
+// `store.ts` nor anything it imports (`lib/defaults.ts`, `lib/api.ts`, `lib/share.ts`,
+// `lib/schema.ts`, `lib/vehicleSchema.ts`) imports `mixedStore.ts` or `useMixedPallet.ts`
+// (the only two files that import `mixedStore.ts`), so `mixedStore.ts` importing `useAppStore`
+// is safe. `vi.resetModules()` + dynamic `import()` re-runs both modules' top-level `create()`
+// calls fresh, isolated from this file's own static `useMixedStore` import (an ES module's
+// already-bound live bindings are fixed at link time, before any test body runs, so this
+// doesn't disturb any other test in this file).
+describe('module initialisation seeds from the app\'s live unit system (W9-I1)', () => {
+  it('a mixedStore created while useAppStore.unitSystem is metric starts displayUnit metric, not the imperial literal', async () => {
+    vi.resetModules()
+    const { useAppStore: freshAppStore } = await import('./store.ts')
+    freshAppStore.setState({ unitSystem: 'metric' })
+    const { useMixedStore: freshMixedStore } = await import('./mixedStore.ts')
+    expect(freshMixedStore.getState().displayUnit).toBe('metric')
+  })
+
+  it('a mixedStore created while useAppStore.unitSystem is imperial starts displayUnit imperial', async () => {
+    vi.resetModules()
+    const { useAppStore: freshAppStore } = await import('./store.ts')
+    freshAppStore.setState({ unitSystem: 'imperial' })
+    const { useMixedStore: freshMixedStore } = await import('./mixedStore.ts')
+    expect(freshMixedStore.getState().displayUnit).toBe('imperial')
   })
 })

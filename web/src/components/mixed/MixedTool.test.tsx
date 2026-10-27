@@ -361,3 +361,103 @@ describe('MixedTool against the real v4 contract example result (task W7, criter
     expect(screen.getByTestId('mixed-legend-T')).toBeInTheDocument()
   })
 })
+
+// --- Appended by task W10 (controller ruling R32: layer slider defaults to all layers) ----
+//
+// Bug: after a build the layer slider stayed at mixedStore's fresh-state default of 1 (`1 /
+// 9` for a 9-layer pallet), because nothing ever told it a real result had arrived. The fix
+// (`MixedTool`'s own build-identity effect, mirroring `Viewer3D`'s `solution?.layers ?? 1` /
+// `useEffect([solution?.solution_key, solution?.layers])` reset-on-new-solution convention)
+// sets `visibleLayers` to the selected build's own layer count whenever a result arrives for
+// a new request or the selected build changes — except for a one-shot grace that lets a
+// freshly loaded share link's saved `view.visible_layers` survive exactly its own first
+// result (lib/share.ts's v4 payload is the only wire shape that carries a real saved value
+// to protect; a loaded project's `visibleLayers: 1`, set by `mixedStore.loadProject`, is just
+// the same throwaway default a fresh session already starts with, so it is not protected —
+// granting it the same grace would resurrect this very bug the first time a multi-layer-build
+// project is opened).
+//
+// `hasWebGL()` is false under jsdom (Viewer3D.test.tsx's own `hasWebGL` describe block), so
+// `MixedViewer3D` never renders the real slider here — these tests read `mixedStore.
+// visibleLayers` directly, the same way `mixedStore.test.ts` tests `selectLayerTopView`.
+describe('MixedTool — layer slider defaults to all layers of the selected build (R32/W10)', () => {
+  it('a fresh order\'s first result shows every layer of its one build (N / N)', async () => {
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
+    expect(useMixedStore.getState().visibleLayers).toBe(MIXED_FIXTURE_RESULT.builds[0]!.layers.length)
+  })
+
+  it('selecting a different build resets the slider to that build\'s own full layer count (M / M)', async () => {
+    const build1 = MIXED_FIXTURE_RESULT.builds[0]! // 2 layers
+    const build2 = {
+      ...build1,
+      build_id: 'B2',
+      layers: [...build1.layers, { index: 2, kind: 'top' as const, z_mm: 400, height_mm: 50, weight_kg: 1, placements: [] }],
+    } // 3 layers
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue({
+      ...MIXED_FIXTURE_RESULT,
+      summary: { ...MIXED_FIXTURE_RESULT.summary, builds: 2 },
+      builds: [build1, build2],
+    })
+
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('build-table')).toBeInTheDocument())
+    expect(useMixedStore.getState().visibleLayers).toBe(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select build B2' }))
+    expect(useMixedStore.getState().visibleLayers).toBe(3)
+  })
+
+  it('a new result after an edit resets the slider to all of the new build\'s layers, even if it had been narrowed', async () => {
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('build-table')).toBeInTheDocument())
+    expect(useMixedStore.getState().visibleLayers).toBe(2)
+
+    act(() => {
+      useMixedStore.getState().setVisibleLayers(1) // the user narrowed the view
+    })
+    expect(useMixedStore.getState().visibleLayers).toBe(1)
+
+    const build1 = MIXED_FIXTURE_RESULT.builds[0]!
+    const biggerBuild = {
+      ...build1,
+      layers: [...build1.layers, { index: 2, kind: 'top' as const, z_mm: 400, height_mm: 50, weight_kg: 1, placements: [] }],
+    } // 3 layers
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue({ ...MIXED_FIXTURE_RESULT, builds: [biggerBuild] })
+
+    const row = useMixedStore.getState().rows[0]!
+    act(() => {
+      useMixedStore.getState().updateRow(row.id, { qty: { raw: '5', value: 5 } })
+    })
+    await settle()
+    await vi.waitFor(() => expect(useMixedStore.getState().visibleLayers).toBe(3))
+  })
+
+  it('a shared view keeps the share link\'s saved visible_layers for its first result only', async () => {
+    const build1 = MIXED_FIXTURE_RESULT.builds[0]!
+    const threeLayerBuild = {
+      ...build1,
+      layers: [...build1.layers, { index: 2, kind: 'top' as const, z_mm: 400, height_mm: 50, weight_kg: 1, placements: [] }],
+    } // 3 layers, but the share link below asks for only 2 visible
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue({ ...MIXED_FIXTURE_RESULT, builds: [threeLayerBuild] })
+    useMixedStore.setState({ shared: { requestedBuildId: 'B1' }, readOnly: true, selectedBuildId: 'B1', visibleLayers: 2 })
+
+    renderMixedTool()
+    await settle()
+    await vi.waitFor(() => expect(screen.getByTestId('build-table')).toBeInTheDocument())
+    expect(useMixedStore.getState().visibleLayers).toBe(2)
+
+    // A later edit produces a genuinely new result (a fresh object, as a real HTTP response
+    // would be, not the same mock reference reused) — the grace is one-shot, so this one
+    // resets to the (same) build's own full count rather than keeping the share's "2".
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue({ ...MIXED_FIXTURE_RESULT, builds: [{ ...threeLayerBuild }] })
+    act(() => {
+      useMixedStore.getState().updateRow(useMixedStore.getState().rows[0]!.id, { qty: { raw: '5', value: 5 } })
+    })
+    await settle()
+    await vi.waitFor(() => expect(useMixedStore.getState().visibleLayers).toBe(3))
+  })
+})
