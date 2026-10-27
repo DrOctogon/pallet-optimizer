@@ -360,11 +360,17 @@ export function MixedTool() {
       <main className="app-centre mixed-centre">
         <OrderGrid />
         <MixedNotices error={error} />
-        {isStale && (
-          <p role="status" data-testid="mixed-stale-notice">
-            {STALE_RESULTS_MESSAGE}
-          </p>
-        )}
+        {/* R27.2 fix round 1 (SwiftShader/headless WebGL-context-loss finding, see report):
+            always mounted (same "live region present, conditionally empty" convention as
+            `OrderGrid`'s own row-error line and `solve-live-region`) rather than conditionally
+            mounted/unmounted — a stale<->current transition must never itself add/remove a box
+            from the layout above the 3D viewer, or the resulting canvas resize can lose the
+            WebGL context on resource-constrained software rendering (confirmed via a debug
+            repro: the exact same large build rendered fine with no edit, but lost its context
+            the instant this paragraph's mount/unmount shifted the viewer's available height). */}
+        <p role="status" data-testid="mixed-stale-notice">
+          {isStale ? STALE_RESULTS_MESSAGE : ''}
+        </p>
         <div className={isStale ? 'mixed-summary-wrap is-stale' : 'mixed-summary-wrap'} aria-busy={isStale ? false : undefined}>
           <MixedSummary
             summary={data?.summary}

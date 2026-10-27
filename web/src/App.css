@@ -1880,6 +1880,21 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   pointer-events: none;
 }
 
+/* Fix round 1 (SwiftShader/headless WebGL-context-loss finding, see W9 report): this
+   paragraph is always mounted (never conditionally added/removed — `MixedTool.tsx`'s own
+   comment explains why), but an *empty* `<p>` still collapses to a different height than one
+   holding the full sentence, which still resizes the 3D viewer below it on every stale<->
+   current transition. `min-height: 1.4em` (mirrors `.mixed-viewer3d-hover`'s own identical
+   fix for the same "placeholder text toggles empty/non-empty" shape) keeps this element's own
+   box height constant regardless of its text content, so the transition never resizes
+   anything below it — confirmed via a debug repro that a resize this specific one caused was
+   enough to lose the canvas's WebGL context on a large (23-pallet) build under software
+   rendering. */
+[data-testid='mixed-stale-notice'] {
+  margin: 0;
+  min-height: 1.4em;
+}
+
 .mixed-summary {
   display: flex;
   flex-direction: column;

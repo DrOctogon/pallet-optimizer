@@ -240,11 +240,15 @@ describe('MixedTool — large order (R23)', () => {
 // recovering `isCurrent=false` during its own debounce window is untouched (same as W8 left
 // it — no new dimming noise on every ordinary keystroke).
 describe('MixedTool — stale-result treatment for not-current large-order results (R27.2)', () => {
-  it('shows only the Build banner, no stale notice, when no result exists yet for a large order', () => {
+  it('shows only the Build banner, no stale notice text, when no result exists yet for a large order', () => {
     setSingleRowWithQty(4001)
     renderMixedTool()
     expect(screen.getByTestId('mixed-summary-large-order')).toBeInTheDocument()
-    expect(screen.queryByTestId('mixed-stale-notice')).not.toBeInTheDocument()
+    // Fix round 1 (SwiftShader/headless WebGL-context-loss finding, see report): the stale
+    // notice paragraph is always mounted (never conditionally added/removed — that's exactly
+    // what triggered a canvas resize that lost the WebGL context on a large build), just with
+    // empty text while not stale.
+    expect(screen.getByTestId('mixed-stale-notice')).toHaveTextContent('')
   })
 
   it('shows the stale notice and dims the summary/viewer/legend/build areas once a large order is edited after a build', async () => {
@@ -254,7 +258,7 @@ describe('MixedTool — stale-result treatment for not-current large-order resul
     fireEvent.click(screen.getByRole('button', { name: 'Build pallets' }))
     await settle()
     await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
-    expect(screen.queryByTestId('mixed-stale-notice')).not.toBeInTheDocument()
+    expect(screen.getByTestId('mixed-stale-notice')).toHaveTextContent('')
 
     const qtyInput = screen.getByRole('textbox', { name: 'Row 1 Qty' })
     fireEvent.change(qtyInput, { target: { value: '4002' } })
@@ -277,11 +281,11 @@ describe('MixedTool — stale-result treatment for not-current large-order resul
     await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Row 1 Qty' }), { target: { value: '4002' } })
-    expect(screen.getByTestId('mixed-stale-notice')).toBeInTheDocument()
+    expect(screen.getByTestId('mixed-stale-notice')).toHaveTextContent('These results are for the previous order. Press Build pallets to update.')
 
     fireEvent.click(screen.getByRole('button', { name: 'Build pallets' }))
     await settle()
-    await vi.waitFor(() => expect(screen.queryByTestId('mixed-stale-notice')).not.toBeInTheDocument())
+    await vi.waitFor(() => expect(screen.getByTestId('mixed-stale-notice')).toHaveTextContent(''))
     expect(screen.getByTestId('mixed-summary-line').closest('.is-stale')).toBeNull()
   })
 
@@ -291,7 +295,7 @@ describe('MixedTool — stale-result treatment for not-current large-order resul
     await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Row 1 Qty' }), { target: { value: '5' } })
-    expect(screen.queryByTestId('mixed-stale-notice')).not.toBeInTheDocument()
+    expect(screen.getByTestId('mixed-stale-notice')).toHaveTextContent('')
     expect(screen.getByTestId('mixed-summary-line').closest('.is-stale')).toBeNull()
   })
 })
