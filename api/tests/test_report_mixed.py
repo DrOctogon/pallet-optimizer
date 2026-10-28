@@ -34,6 +34,7 @@ from palletopt_api.report_mixed import (
     build_list_row_fields,
     build_list_rows_that_fit,
     build_side_elevation_drawing,
+    cog_line,
     layer_band_group_label,
     layer_band_label,
     layer_detail_line,
@@ -119,7 +120,13 @@ def _report_request(inputs: dict, unit_system: str = "imperial", **extra) -> dic
 # --- synthetic result builders (fast, no real solve) -----------------
 
 
-def _one_layer_build(build_id: str, sku_id: str = "A") -> PalletBuild:
+def _one_layer_build(
+    build_id: str,
+    sku_id: str = "A",
+    *,
+    cog_offset_mm: float = 0.0,
+    cog_within_limit: bool | None = None,
+) -> PalletBuild:
     placement = MixedPlacement(
         sku_id=sku_id,
         x_mm=0.0,
@@ -141,10 +148,19 @@ def _one_layer_build(build_id: str, sku_id: str = "A") -> PalletBuild:
         gross_weight_kg=35.0,
         sku_counts=[SkuCount(sku_id=sku_id, cases=1)],
         layers=[layer],
+        cog_offset_mm=cog_offset_mm,
+        cog_within_limit=cog_within_limit,
     )
 
 
-def _many_layer_build(build_id: str, n_layers: int, sku_id: str = "A") -> PalletBuild:
+def _many_layer_build(
+    build_id: str,
+    n_layers: int,
+    sku_id: str = "A",
+    *,
+    cog_offset_mm: float = 0.0,
+    cog_within_limit: bool | None = None,
+) -> PalletBuild:
     """A2-C1 repro (R26): a build with many thin layers, the same shape
     as a real 1-SKU/15 mm-tall/qty-1000 solve (the review's 77-layer
     repro) -- synthetic so the test stays fast and doesn't need a real
@@ -182,6 +198,8 @@ def _many_layer_build(build_id: str, n_layers: int, sku_id: str = "A") -> Pallet
         gross_weight_kg=n_layers * 0.5 + 25.0,
         sku_counts=[SkuCount(sku_id=sku_id, cases=n_layers)],
         layers=layers,
+        cog_offset_mm=cog_offset_mm,
+        cog_within_limit=cog_within_limit,
     )
 
 
@@ -200,6 +218,7 @@ def _synthetic_result(builds: list[PalletBuild], *, unplaceable: list | None = N
             strategy="mixed",
             plan="mixed",
             top_only_pallets=0,
+            max_cog_offset_mm=max((b.cog_offset_mm for b in builds), default=0.0),
         ),
         builds=builds,
         sku_totals=[],
@@ -239,6 +258,81 @@ def test_pallet_lines_metric_has_no_imperial_units():
     assert " lb" not in text
     assert "mm" in text
     assert "kg" in text
+
+
+# --- B9 (task A4, spec §2): "Max off-centre" inputs line ---------------
+
+
+def test_pallet_lines_max_off_centre_none_when_no_limit_set():
+    from palletopt_solver.mixed import MixedPalletInputs
+
+    inputs = MixedPalletInputs.model_validate(_mixed_inputs())  # GMA_CONSTRAINTS sets no limit
+    lines = pallet_lines(inputs, "metric")
+    assert "Max off-centre: none" in lines
+
+
+def test_pallet_lines_max_off_centre_shows_formatted_value_metric():
+    from palletopt_solver.mixed import MixedPalletInputs
+
+    constraints = {**GMA_CONSTRAINTS, "max_cog_offset_mm": 50.0}
+    inputs = MixedPalletInputs.model_validate(_mixed_inputs(constraints=constraints))
+    lines = pallet_lines(inputs, "metric")
+    assert "Max off-centre: 50.0 mm" in lines
+
+
+def test_pallet_lines_max_off_centre_shows_formatted_value_imperial():
+    from palletopt_solver.mixed import MixedPalletInputs
+
+    constraints = {**GMA_CONSTRAINTS, "max_cog_offset_mm": 50.0}
+    inputs = MixedPalletInputs.model_validate(_mixed_inputs(constraints=constraints))
+    lines = pallet_lines(inputs, "imperial")
+    off_centre_line = next(line for line in lines if line.startswith("Max off-centre:"))
+    assert off_centre_line == f"Max off-centre: {50.0 / 25.4:.2f} in"
+    assert "mm" not in off_centre_line
+
+
+# --- B9 (task A4, spec §2): per-build load-balance line -----------------
+
+
+def test_cog_line_plain_sentence_when_no_limit_set():
+    build = _one_layer_build("B1", cog_offset_mm=167.9, cog_within_limit=None)
+    line = cog_line(build, "metric")
+    assert line == "Load centre of gravity: 167.9 mm from the deck centre"
+    assert "over limit" not in line
+    assert "Single layer" not in line
+
+
+def test_cog_line_plain_sentence_when_within_limit():
+    build = _many_layer_build("B1", 2, cog_offset_mm=49.1, cog_within_limit=True)
+    line = cog_line(build, "metric")
+    assert line == "Load centre of gravity: 49.1 mm from the deck centre"
+    assert "over limit" not in line
+
+
+def test_cog_line_over_limit_multi_layer_says_over_limit():
+    build = _many_layer_build("B1", 2, cog_offset_mm=111.8, cog_within_limit=False)
+    line = cog_line(build, "metric")
+    assert line == "Load centre of gravity: 111.8 mm from the deck centre \u2014 over limit"
+
+
+def test_cog_line_over_limit_single_layer_says_cannot_be_rebalanced():
+    """B5: `can_add` never checks balance on an empty pallet, so a single-layer
+    build can be over the configured limit and still be built -- its own
+    sentence, never the plain \"over limit\" wording a multi-layer build gets.
+    """
+    build = _one_layer_build("B1", cog_offset_mm=85.5, cog_within_limit=False)
+    line = cog_line(build, "metric")
+    assert line == (
+        "Load centre of gravity: 85.5 mm from the deck centre \u2014 "
+        "Single layer \u2014 can't be rebalanced by stacking"
+    )
+    assert "over limit" not in line
+
+
+def test_build_header_lines_includes_the_cog_line():
+    build = _one_layer_build("B1", cog_offset_mm=167.9, cog_within_limit=None)
+    lines = build_header_lines(build, "metric")
+    assert cog_line(build, "metric") in lines
 
 
 # --- R22.2: SKU table is a real table (header row + aligned columns) --
@@ -523,8 +617,8 @@ def test_over_60_note_matches_spec_verbatim_with_last_build_id():
 def test_footer_note_matches_spec_verbatim():
     assert FOOTER_NOTE == (
         "Support and crush limits are checked with an approximate load model "
-        "(rigid cases, weight shared by contact area). Centre of gravity and "
-        "wrap/strapping are not assessed."
+        "(rigid cases, weight shared by contact area). Centre of gravity assumes "
+        "uniform density within each case; wrap/strapping are not assessed."
     )
 
 

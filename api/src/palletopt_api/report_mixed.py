@@ -76,8 +76,8 @@ MIN_HEADER_ROW_GAP = 3.0
 
 FOOTER_NOTE = (
     "Support and crush limits are checked with an approximate load model "
-    "(rigid cases, weight shared by contact area). Centre of gravity and "
-    "wrap/strapping are not assessed."
+    "(rigid cases, weight shared by contact area). Centre of gravity assumes "
+    "uniform density within each case; wrap/strapping are not assessed."
 )
 
 LAYER_KIND_LABELS: dict[str, str] = {
@@ -248,6 +248,11 @@ def pallet_lines(inputs: MixedPalletInputs, unit_system: str) -> list[str]:
     """
     pallet = inputs.pallet
     constraints = inputs.constraints
+    max_off_centre = (
+        "none"
+        if constraints.max_cog_offset_mm is None
+        else fmt_length(constraints.max_cog_offset_mm, unit_system)
+    )
     return [
         f"Pallet: {_sanitize_text(pallet.name)} \u2014 {fmt_length(pallet.length_mm, unit_system)} {TIMES} "
         f"{fmt_length(pallet.width_mm, unit_system)} {TIMES} {fmt_length(pallet.height_mm, unit_system)}, "
@@ -255,6 +260,11 @@ def pallet_lines(inputs: MixedPalletInputs, unit_system: str) -> list[str]:
         f"Max load height: {fmt_length(constraints.max_load_height_mm, unit_system)}; "
         f"Max gross weight: {fmt_weight(constraints.max_gross_weight_kg, unit_system)}",
         f"Min support: {fmt_pct(constraints.min_support_frac)}",
+        # Phase 4.1 (task A4, spec B9): "Max off-centre: none" when
+        # `constraints.max_cog_offset_mm` is unset (B2's no-limit default),
+        # else the value formatted exactly like every other length field in
+        # this module (`fmt_length`, same unit-system rule).
+        f"Max off-centre: {max_off_centre}",
     ]
 
 
@@ -322,8 +332,28 @@ def build_header_lines(build: PalletBuild, unit_system: str) -> list[str]:
         f"Build {build.build_id} {TIMES} {build.copies} {_plural(build.copies, 'pallet')}",
         f"Load height: {fmt_length(build.load_height_mm, unit_system)}; "
         f"Gross weight: {fmt_weight(build.gross_weight_kg, unit_system)}",
+        cog_line(build, unit_system),
         f"SKU counts: {_sku_counts_text(build)}",
     ]
+
+
+def cog_line(build: PalletBuild, unit_system: str) -> str:
+    """Phase 4.1 (task A4, spec B9): the per-build load-balance line, e.g.
+    "Load centre of gravity: 167.9 mm from the deck centre". `cog_within_limit`
+    is `None` (no limit set, B6) or `True` (within the limit) -> the plain
+    sentence. `False` (B3/B5: only possible because `can_add` never checks
+    balance on an empty pallet) appends the matching wording: a one-layer
+    build gets the B5 single-layer exception sentence ("Single layer --
+    can't be rebalanced by stacking"); a multi-layer build over the limit
+    gets the web's own `mixedText.ts` `OVER_LIMIT_TEXT` literal ("over
+    limit"), kept word-for-word so the two surfaces never drift apart.
+    """
+    base = f"Load centre of gravity: {fmt_length(build.cog_offset_mm, unit_system)} from the deck centre"
+    if build.cog_within_limit is False:
+        if len(build.layers) == 1:
+            return f"{base} \u2014 Single layer \u2014 can't be rebalanced by stacking"
+        return f"{base} \u2014 over limit"
+    return base
 
 
 def build_continued_header_text(build_id: str) -> str:

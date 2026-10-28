@@ -113,6 +113,56 @@ def test_mixed_pallet_raw_bound_over_cap_422(client):
     assert "2000" in msg
 
 
+# --- B2/B9 (task A4, spec §2): max_cog_offset_mm validation + wire fields --
+
+
+def test_mixed_pallet_max_cog_offset_mm_negative_422(client):
+    constraints = {**GMA_CONSTRAINTS, "max_cog_offset_mm": -1.0}
+    resp = client.post("/api/mixed-pallet", json=_mixed_inputs(constraints=constraints))
+    assert resp.status_code == 422
+    locs = [tuple(e["loc"]) for e in resp.json()["detail"]]
+    assert ("body", "constraints", "max_cog_offset_mm") in locs
+
+
+def test_mixed_pallet_max_cog_offset_mm_over_5000_422(client):
+    constraints = {**GMA_CONSTRAINTS, "max_cog_offset_mm": 5001.0}
+    resp = client.post("/api/mixed-pallet", json=_mixed_inputs(constraints=constraints))
+    assert resp.status_code == 422
+    locs = [tuple(e["loc"]) for e in resp.json()["detail"]]
+    assert ("body", "constraints", "max_cog_offset_mm") in locs
+
+
+def test_mixed_pallet_max_cog_offset_mm_absent_means_no_limit(client):
+    """GMA_CONSTRAINTS doesn't set the field at all; B2's default (`None`)
+    applies, so the result's builds carry `cog_within_limit: null`.
+    """
+    resp = client.post("/api/mixed-pallet", json=_mixed_inputs())
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["builds"]
+    assert all(build["cog_within_limit"] is None for build in body["builds"])
+
+
+def test_mixed_pallet_max_cog_offset_mm_explicit_null_means_no_limit(client):
+    constraints = {**GMA_CONSTRAINTS, "max_cog_offset_mm": None}
+    resp = client.post("/api/mixed-pallet", json=_mixed_inputs(constraints=constraints))
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["builds"]
+    assert all(build["cog_within_limit"] is None for build in body["builds"])
+
+
+def test_mixed_pallet_result_carries_the_three_new_balance_fields(client):
+    resp = client.post("/api/mixed-pallet", json=_mixed_inputs())
+    assert resp.status_code == 200
+    body = resp.json()
+    assert isinstance(body["summary"]["max_cog_offset_mm"], float)
+    assert body["builds"]
+    for build in body["builds"]:
+        assert isinstance(build["cog_offset_mm"], float)
+        assert "cog_within_limit" in build  # None (no limit here) is a valid value
+
+
 # --- R16: MixedLimitError (raised during the build, not validation) ----
 
 
@@ -162,6 +212,7 @@ def _degraded_result() -> MixedPalletResult:
             strategy="separate",
             plan="separate",
             top_only_pallets=0,
+            max_cog_offset_mm=0.0,
         ),
         builds=[],
         sku_totals=[],
