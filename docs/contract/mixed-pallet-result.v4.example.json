@@ -15,7 +15,8 @@
     "mixed_layers": 1,
     "strategy": "mixed",
     "plan": "mixed/extreme_point/0.15",
-    "top_only_pallets": 0
+    "top_only_pallets": 0,
+    "max_cog_offset_mm": 21.62162162162162
   },
   "builds": [
     {
@@ -166,7 +167,9 @@
             }
           ]
         }
-      ]
+      ],
+      "cog_offset_mm": 21.62162162162162,
+      "cog_within_limit": null
     }
   ],
   "sku_totals": [
