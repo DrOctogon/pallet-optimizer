@@ -41,7 +41,7 @@ from palletopt_solver.mixed.limits import (
     MixedLimitError,
     all_plans_abandoned_message,
 )
-from palletopt_solver.mixed.stacking import can_add, clear_overlap_cache, density
+from palletopt_solver.mixed.stacking import can_add, clear_overlap_cache, cog_within_limit, density
 
 PLAN_ORDER = (
     "separate",
@@ -124,6 +124,33 @@ def _k_for_sku(sku: SkuLayer, budget: Budget, *, is_top_only: bool, n_eff: int) 
     return max(1, min(k_h, k_w, k_c))
 
 
+def _column_k_respecting_balance(sku: SkuLayer, budget: Budget, *, is_top_only: bool, n_eff: int) -> int:
+    """Task S9 (B3): `_k_for_sku`'s own value, capped to 1 when this
+    SKU's working full (or R15-capped) layer already breaches the
+    balance limit on its own. Stacking any number (>= 1) of byte-
+    identical copies of the same layer leaves the cumulative CoG
+    offset-to-limit comparison exactly unchanged: with `W, Mx, My` for
+    one copy, `n` copies give `n*W, n*Mx, n*My`, and B4's test
+    `(Mx-W*Lx)^2+(My-W*Ly)^2 <= (2*W*L)^2` scales both sides by `n^2`,
+    which cancels -- so if one copy alone is already over the limit,
+    every column of >= 2 copies is too, and `can_add`'s B3 guard (which
+    only ever runs once the pallet is non-empty) would refuse the
+    second one. `separate_plan`'s homogeneous-column fast path builds
+    the whole `k`-layer column directly, without calling `can_add` per
+    layer the way `assign_first_fit` does for every other plan, so this
+    stands in for that missing call -- cheaply, since it only needs one
+    representative layer, not the whole column. A no-op (`k` unchanged)
+    when `budget.max_cog_um` is `None` (spec B2: no limit is the
+    identity) or `k` is already 1."""
+    k = _k_for_sku(sku, budget, is_top_only=is_top_only, n_eff=n_eff)
+    if k <= 1 or budget.max_cog_um is None:
+        return k
+    probe = _full_or_capped_layer(sku, budget)
+    if not cog_within_limit([probe], budget.max_cog_um, budget):
+        return 1
+    return k
+
+
 def separate_plan(
     skus: Sequence[SkuLayer], qty: Sequence[int], budget: Budget, *, top_only: Sequence[bool]
 ) -> list[list[LayerPlan]] | None:
@@ -145,7 +172,7 @@ def separate_plan(
         n = _effective_full_count(sku, budget)
         full = q // n
         rem = q % n
-        k = _k_for_sku(sku, budget, is_top_only=is_top, n_eff=n)
+        k = _column_k_respecting_balance(sku, budget, is_top_only=is_top, n_eff=n)
 
         whole_pallets, leftover_full = divmod(full, k)
         for _ in range(whole_pallets):
