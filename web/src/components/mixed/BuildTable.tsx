@@ -1,6 +1,7 @@
 import type { PalletBuild } from '../../lib/mixedSchema.ts'
 import type { UnitSystem } from '../../lib/schema.ts'
 import { formatLength, formatWeight } from '../../lib/units.ts'
+import { OVER_LIMIT_TEXT } from '../../lib/mixedText.ts'
 
 const SKU_PREVIEW_COUNT = 3
 
@@ -45,6 +46,7 @@ export function BuildTable({ builds, selectedBuildId, onSelectBuild, onPdfBuild,
           <th>Layers</th>
           <th>Height</th>
           <th>Gross</th>
+          <th>Off-centre</th>
           <th>SKUs</th>
           <th>Actions</th>
         </tr>
@@ -52,6 +54,7 @@ export function BuildTable({ builds, selectedBuildId, onSelectBuild, onPdfBuild,
       <tbody>
         {builds.map((build) => {
           const isSelected = selectedBuildId === build.build_id
+          const isOverLimit = build.cog_within_limit === false
           return (
             <tr key={build.build_id} data-testid={`build-row-${build.build_id}`}>
               <td>
@@ -63,6 +66,13 @@ export function BuildTable({ builds, selectedBuildId, onSelectBuild, onPdfBuild,
               <td>{build.layers.length}</td>
               <td>{formatLength(build.load_height_mm, unitSystem)}</td>
               <td>{formatWeight(build.gross_weight_kg, unitSystem)}</td>
+              {/* B8: a warning style and "over limit" text only when cog_within_limit is
+                  explicitly false — null (no limit set) and true (within limit) render just
+                  the formatted offset. */}
+              <td data-testid={`build-off-centre-${build.build_id}`} className={isOverLimit ? 'build-table-off-centre over-limit' : 'build-table-off-centre'}>
+                {formatLength(build.cog_offset_mm, unitSystem)}
+                {isOverLimit && ` · ${OVER_LIMIT_TEXT}`}
+              </td>
               <td>{skusCellText(build)}</td>
               <td>
                 <button type="button" aria-label={`PDF of this build (${build.build_id})`} disabled={!isCurrent} onClick={() => onPdfBuild?.(build.build_id)}>

@@ -205,3 +205,16 @@ export function topOnlyPalletsNote(count: number, topOnlySkuIds: string[]): stri
   const verb = count === 1 ? 'carries' : 'carry'
   return `${intWithCommas(count)} ${plural(count, 'pallet')} ${verb} only top-only items (SKUs ${topOnlySkuIds.join(', ')}). Unmark Top only to let them go lower.`
 }
+
+// --- Load balance (task W13, spec B8) -----------------------------------------------------
+
+/** B8: wording shown when a build's load centre of gravity exceeds its configured limit
+ * (the build table's "Off-centre" column and the PDF's per-build line, B9). */
+export const OVER_LIMIT_TEXT = 'over limit'
+
+/** B8 "Load centre: N mm off centre" — the build-list header line, one per selected build.
+ * Rounded to the nearest whole unit with a thousands separator, same convention as this
+ * file's other §8/§8.1 sentences (`sentenceLength`). */
+export function loadCentreLine(offsetMm: number, unit: UnitSystem): string {
+  return `Load centre: ${sentenceLength(offsetMm, unit)} off centre`
+}

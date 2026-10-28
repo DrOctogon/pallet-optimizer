@@ -27,6 +27,19 @@ describe('BuildList — W1 fixture build (mixed + top)', () => {
     expect(screen.getByText('Build B1 × 1 pallet')).toBeInTheDocument()
   })
 
+  // B8 (task W13): the build-list header's load-centre line, right after the copies note.
+  it('shows the load centre line formatted from cog_offset_mm', () => {
+    render(<BuildList build={build} skus={skus} unitSystem="metric" />)
+    // MIXED_FIXTURE_RESULT.builds[0].cog_offset_mm is 143.5 -> rounds to 144 mm (comma convention)
+    expect(screen.getByTestId('build-list-load-centre')).toHaveTextContent('Load centre: 144 mm off centre')
+  })
+
+  it('shows the load centre line in inches under imperial units', () => {
+    render(<BuildList build={build} skus={skus} unitSystem="imperial" />)
+    // 143.5 / 25.4 = 5.6496... -> 6 in
+    expect(screen.getByTestId('build-list-load-centre')).toHaveTextContent('Load centre: 6 in off centre')
+  })
+
   it('lists layers bottom-up with the mixed and top-only lines verbatim', () => {
     render(<BuildList build={build} skus={skus} unitSystem="metric" />)
     const lines = screen.getAllByRole('button', { name: /^Layer /i })

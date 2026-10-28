@@ -94,3 +94,35 @@ describe('BuildTable — imperial units', () => {
     expect(screen.getByTestId('build-row-B1')).toHaveTextContent('218.3 lb')
   })
 })
+
+// --- Off-centre column (task W13, B8) -----------------------------------------------------
+
+describe('BuildTable — Off-centre column (B8)', () => {
+  it('shows the formatted cog_offset_mm with no "over limit" wording when cog_within_limit is null (no limit set)', () => {
+    render(<BuildTable builds={[build]} selectedBuildId={null} onSelectBuild={() => {}} unitSystem="metric" />)
+    const row = screen.getByTestId('build-row-B1')
+    expect(row).toHaveTextContent('143.5 mm')
+    expect(row).not.toHaveTextContent('over limit')
+  })
+
+  it('shows no "over limit" wording when cog_within_limit is true (within the configured limit)', () => {
+    const withinLimit: PalletBuild = { ...build, cog_within_limit: true }
+    render(<BuildTable builds={[withinLimit]} selectedBuildId={null} onSelectBuild={() => {}} unitSystem="metric" />)
+    expect(screen.getByTestId('build-row-B1')).not.toHaveTextContent('over limit')
+  })
+
+  it('shows a warning style and "over limit" text when cog_within_limit is false', () => {
+    const overLimit: PalletBuild = { ...build, cog_offset_mm: 200, cog_within_limit: false }
+    render(<BuildTable builds={[overLimit]} selectedBuildId={null} onSelectBuild={() => {}} unitSystem="metric" />)
+    const row = screen.getByTestId('build-row-B1')
+    expect(row).toHaveTextContent('200.0 mm')
+    expect(row).toHaveTextContent('over limit')
+    expect(screen.getByTestId('build-off-centre-B1')).toHaveClass('over-limit')
+  })
+
+  it('formats the off-centre value in inches under imperial units', () => {
+    // 143.5 mm / 25.4 = 5.65 in
+    render(<BuildTable builds={[build]} selectedBuildId={null} onSelectBuild={() => {}} unitSystem="imperial" />)
+    expect(screen.getByTestId('build-row-B1')).toHaveTextContent('5.65 in')
+  })
+})
