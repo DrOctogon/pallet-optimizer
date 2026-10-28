@@ -6,7 +6,7 @@ import { useMixedPallet } from '../../lib/useMixedPallet.ts'
 import { postMixedReport } from '../../lib/mixedApi.ts'
 import { templateCsv } from '../../lib/orderCsv.ts'
 import { triggerDownload } from '../../lib/download.ts'
-import { formatInputLength, formatInputWeight, parseLength, parseWeight } from '../../lib/units.ts'
+import { canonicalMm, formatInputLength, formatInputWeight, parseLength, parseWeight } from '../../lib/units.ts'
 import { FALLBACK_PALLETS } from '../../lib/defaults.ts'
 import type { UnitSystem } from '../../lib/schema.ts'
 import { STALE_RESULTS_MESSAGE } from '../../lib/mixedText.ts'
@@ -81,6 +81,80 @@ function useMixedNumberField(opts: {
   return { text, onChange, onBlur, error: fieldErrors[path] }
 }
 
+const MM_PER_IN = 25.4
+const PLAIN_NUMBER_RE = /^-?\d+(\.\d+)?$/
+const MAX_COG_OFFSET_ERROR = 'Enter 0 or more, or leave blank for no limit.'
+
+/**
+ * B8/criterion 6: the "Max off-centre" field's own parser — blank means "no limit" (`null`),
+ * `0` and any positive number are valid (B2: `ge=0`, so a limit of exactly centred is a real
+ * choice, not an error), negative or non-numeric is an error. Mirrors R14's
+ * `parseMaxLoadOnTop` (own blank/0/negative handling, distinct from the generic `parseLength`'s
+ * positivity-only domain, which would reject a valid `0`) but for a length rather than a
+ * weight, so it duplicates its own small mm/in conversion constant rather than widening
+ * `parseLength`'s contract (same precedent as `mixedText.ts`'s own header note).
+ */
+function parseMaxCogOffset(text: string, u: UnitSystem): number | null | 'invalid' {
+  const trimmed = text.trim()
+  if (trimmed === '') return null
+  if (!PLAIN_NUMBER_RE.test(trimmed)) return 'invalid'
+  const value = Number(trimmed)
+  if (!Number.isFinite(value) || value < 0) return 'invalid'
+  return canonicalMm(u === 'imperial' ? value * MM_PER_IN : value)
+}
+
+function formatOptionalInputLength(mm: number | null, u: UnitSystem): string {
+  return mm === null ? '' : formatInputLength(mm, u)
+}
+
+/**
+ * B8/criterion 6: a nullable-length field variant of `useMixedNumberField` — blank is a valid
+ * terminal state (`onValid(null)`, no error), not an in-progress invalid one. Same resync-on-
+ * canonical-change/reformat-on-blur shape, parameterised over `parseMaxCogOffset` rather than
+ * `useMixedNumberField`'s required-positive `parse` signature.
+ */
+function useMixedOptionalLengthField(opts: { path: string; canonical: number | null; unitSystem: UnitSystem; onValid: (v: number | null) => void }) {
+  const { path, canonical, unitSystem, onValid } = opts
+  const fieldErrors = useMixedStore((s) => s.fieldErrors)
+  const setFieldError = useMixedStore((s) => s.setFieldError)
+  const [text, setText] = useState(() => formatOptionalInputLength(canonical, unitSystem))
+  const lastCanonicalRef = useRef(canonical)
+  const lastUnitRef = useRef(unitSystem)
+
+  useEffect(() => {
+    if (canonical !== lastCanonicalRef.current || unitSystem !== lastUnitRef.current) {
+      setText(formatOptionalInputLength(canonical, unitSystem))
+      lastCanonicalRef.current = canonical
+      lastUnitRef.current = unitSystem
+      setFieldError(path, null)
+    }
+  }, [canonical, unitSystem, path, setFieldError])
+
+  function onChange(e: ChangeEvent<HTMLInputElement>) {
+    const raw = e.target.value
+    setText(raw)
+    const v = parseMaxCogOffset(raw, unitSystem)
+    if (v === 'invalid') {
+      setFieldError(path, MAX_COG_OFFSET_ERROR)
+      return
+    }
+    setFieldError(path, null)
+    lastCanonicalRef.current = v
+    onValid(v)
+  }
+
+  function onBlur() {
+    const v = parseMaxCogOffset(text, unitSystem)
+    if (v !== 'invalid') setText(formatOptionalInputLength(v, unitSystem))
+  }
+
+  return { text, onChange, onBlur, error: fieldErrors[path] }
+}
+
+/** Shared shape both `useMixedNumberField` and `useMixedOptionalLengthField` return —
+ * `NumField` only needs the rendering contract, not which hook produced it. */
+type MixedFieldState = { text: string; onChange: (e: ChangeEvent<HTMLInputElement>) => void; onBlur: () => void; error: string | undefined }
+
 function NumField({
   id,
   label,
@@ -90,7 +164,7 @@ function NumField({
   id: string
   label: string
   disabled: boolean
-  field: ReturnType<typeof useMixedNumberField>
+  field: MixedFieldState
 }) {
   const errorId = `${id}-error`
   return (
@@ -192,6 +266,12 @@ function MixedPalletLimitsPanel() {
     parse: parseWeight,
     onValid: (v) => setConstraints({ ...constraints, max_gross_weight_kg: v }),
   })
+  const maxCogOffset = useMixedOptionalLengthField({
+    path: 'constraints.max_cog_offset_mm',
+    canonical: constraints.max_cog_offset_mm,
+    unitSystem,
+    onValid: (v) => setConstraints({ ...constraints, max_cog_offset_mm: v }),
+  })
 
   function handleMinSupportChange(e: ChangeEvent<HTMLInputElement>) {
     const pct = Number(e.target.value)
@@ -224,6 +304,12 @@ function MixedPalletLimitsPanel() {
         <legend>Limits</legend>
         <NumField id="mixed-limit-max-height" label="Max load height" disabled={readOnly} field={maxHeight} />
         <NumField id="mixed-limit-max-weight" label="Max gross weight" disabled={readOnly} field={maxWeight} />
+        {/* B8/criterion 6 (task W13): blank = no limit (the default); 0 and any positive
+            number up to 5,000 mm/5m are accepted (B2 ge=0/le=5000); negative shows an inline
+            error. Lives in the main Limits section, not Advanced — it's a user-facing load
+            quality control, like Max load height/Max gross weight above it, not a solver
+            tuning knob like min support. */}
+        <NumField id="mixed-limit-max-cog-offset" label="Max off-centre" disabled={readOnly} field={maxCogOffset} />
         <details open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
           <summary>Advanced</summary>
           <div className="field">
