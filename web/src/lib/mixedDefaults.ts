@@ -55,6 +55,6 @@ export function newMixedPalletInputs(unit: UnitSystem): MixedPalletInputs {
       },
     ],
     pallet: { name: pallet.name, length_mm: pallet.length_mm, width_mm: pallet.width_mm, height_mm: pallet.height_mm, weight_kg: pallet.weight_kg },
-    constraints: { max_load_height_mm: 1524, max_gross_weight_kg: 1500, min_support_frac: 0.75 },
+    constraints: { max_load_height_mm: 1524, max_gross_weight_kg: 1500, min_support_frac: 0.75, max_cog_offset_mm: null },
   }
 }

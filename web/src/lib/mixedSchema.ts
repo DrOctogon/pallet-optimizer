@@ -46,6 +46,10 @@ export const mixedConstraintsSchema = z
     max_load_height_mm: positiveLengthMm,
     max_gross_weight_kg: z.number().gt(0),
     min_support_frac: z.number().gte(0.5).lte(1.0),
+    // B2 (Phase 4.1): the load's centre-of-gravity offset limit, mm — optional, defaults to
+    // `null` (no limit) so an old v4 request missing this field entirely still parses, and the
+    // server's own choices stay byte-identical to Phase 4 when it's never set.
+    max_cog_offset_mm: z.number().gte(0).lte(5000).nullable().default(null),
   })
   .strict()
 export type MixedConstraints = z.infer<typeof mixedConstraintsSchema>
@@ -148,6 +152,9 @@ const mixedSummarySchema = z
     strategy: strategyEnum,
     plan: z.string(),
     top_only_pallets: z.number().int().gte(0),
+    // B6 (Phase 4.1): the maximum cog_offset_mm over every build (0 for no builds) — always
+    // present, the server computes it whether or not a limit is set.
+    max_cog_offset_mm: z.number().gte(0),
   })
   .strict()
 
@@ -188,6 +195,11 @@ const palletBuildSchema = z
     gross_weight_kg: z.number().gte(0),
     sku_counts: z.array(skuCountSchema),
     layers: z.array(mixedLayerSchema),
+    // B1/B5/B6 (Phase 4.1): always present — the server computes the load's centre of
+    // gravity whether or not a limit is set. `cog_within_limit` is `null` with no limit set,
+    // `true`/`false` otherwise (B3/B5: a single-layer pallet over the limit is still built).
+    cog_offset_mm: z.number().gte(0),
+    cog_within_limit: z.boolean().nullable(),
   })
   .strict()
 export type PalletBuild = z.infer<typeof palletBuildSchema>

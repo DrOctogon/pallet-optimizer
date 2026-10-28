@@ -58,7 +58,7 @@ export const MIXED_FIXTURE_REQUEST: MixedPalletInputs = {
     },
   ],
   pallet: { name: 'GMA 48x40 in', length_mm: 1219.2, width_mm: 1016, height_mm: 150, weight_kg: 25 },
-  constraints: { max_load_height_mm: 1524, max_gross_weight_kg: 1500, min_support_frac: 0.75 },
+  constraints: { max_load_height_mm: 1524, max_gross_weight_kg: 1500, min_support_frac: 0.75, max_cog_offset_mm: null },
 }
 
 // Layer 0 (mixed): a 3-column × 3-row grid of 400×300 mm footprints (3×400=1200 ≤ 1219.2 mm deck
@@ -89,6 +89,9 @@ export const MIXED_FIXTURE_RESULT: MixedPalletResult = {
     strategy: 'mixed',
     plan: 'mixed/extreme_point/0.15',
     top_only_pallets: 0,
+    // B6 (task W13): the maximum cog_offset_mm over the one build below; no limit is set in
+    // this fixture's constraints, so cog_within_limit is null, not an "over limit" state.
+    max_cog_offset_mm: 143.5,
   },
   builds: [
     {
@@ -96,6 +99,11 @@ export const MIXED_FIXTURE_RESULT: MixedPalletResult = {
       copies: 1,
       load_height_mm: 550, // R23/W7-M1: R13-consistent (150mm deck + 250mm + 150mm layers)
       gross_weight_kg: 99,
+      // B1 (task W13): weight-weighted mean of the case centres below vs. the 1219.2×1016mm
+      // deck centre (609.6, 508) — hand-computed from this fixture's own placements (see
+      // task-W13-report.md for the arithmetic), not a solver-generated value.
+      cog_offset_mm: 143.5,
+      cog_within_limit: null,
       sku_counts: [
         { sku_id: 'X', cases: 4 },
         { sku_id: 'Y', cases: 4 },

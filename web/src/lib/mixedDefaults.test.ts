@@ -23,7 +23,7 @@ describe('newMixedPalletInputs', () => {
   it('uses the 1524mm / 1500kg / 0.75 starter constraints regardless of unit system', () => {
     for (const unit of ['metric', 'imperial'] as const) {
       const inputs = newMixedPalletInputs(unit)
-      expect(inputs.constraints).toEqual({ max_load_height_mm: 1524, max_gross_weight_kg: 1500, min_support_frac: 0.75 })
+      expect(inputs.constraints).toEqual({ max_load_height_mm: 1524, max_gross_weight_kg: 1500, min_support_frac: 0.75, max_cog_offset_mm: null })
     }
   })
 
