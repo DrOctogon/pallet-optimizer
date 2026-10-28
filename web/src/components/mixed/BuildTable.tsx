@@ -1,7 +1,7 @@
 import type { PalletBuild } from '../../lib/mixedSchema.ts'
 import type { UnitSystem } from '../../lib/schema.ts'
 import { formatLength, formatWeight } from '../../lib/units.ts'
-import { OVER_LIMIT_TEXT } from '../../lib/mixedText.ts'
+import { overLimitNote } from '../../lib/mixedText.ts'
 
 const SKU_PREVIEW_COUNT = 3
 
@@ -71,7 +71,7 @@ export function BuildTable({ builds, selectedBuildId, onSelectBuild, onPdfBuild,
                   the formatted offset. */}
               <td data-testid={`build-off-centre-${build.build_id}`} className={isOverLimit ? 'build-table-off-centre over-limit' : 'build-table-off-centre'}>
                 {formatLength(build.cog_offset_mm, unitSystem)}
-                {isOverLimit && ` · ${OVER_LIMIT_TEXT}`}
+                {isOverLimit && ` · ${overLimitNote(build.cog_within_limit, build.layers.length)}`}
               </td>
               <td>{skusCellText(build)}</td>
               <td>

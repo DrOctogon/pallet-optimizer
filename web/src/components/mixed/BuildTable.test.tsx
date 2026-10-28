@@ -120,6 +120,21 @@ describe('BuildTable — Off-centre column (B8)', () => {
     expect(screen.getByTestId('build-off-centre-B1')).toHaveClass('over-limit')
   })
 
+  // B5 (W13-C1): a one-layer build can't be rebalanced by stacking, so the over-limit cell says so.
+  it('adds the single-layer sentence when an over-limit build has exactly one layer', () => {
+    const single: PalletBuild = { ...build, layers: [build.layers[0]!], cog_offset_mm: 111.8, cog_within_limit: false }
+    render(<BuildTable builds={[single]} selectedBuildId={null} onSelectBuild={() => {}} unitSystem="metric" />)
+    const cell = screen.getByTestId('build-off-centre-B1')
+    expect(cell).toHaveTextContent('over limit')
+    expect(cell).toHaveTextContent("Single layer — can't be rebalanced by stacking")
+  })
+
+  it('does not add the single-layer sentence to a within-limit one-layer build', () => {
+    const single: PalletBuild = { ...build, layers: [build.layers[0]!], cog_within_limit: true }
+    render(<BuildTable builds={[single]} selectedBuildId={null} onSelectBuild={() => {}} unitSystem="metric" />)
+    expect(screen.getByTestId('build-off-centre-B1')).not.toHaveTextContent('Single layer')
+  })
+
   it('formats the off-centre value in inches under imperial units', () => {
     // 143.5 mm / 25.4 = 5.65 in
     render(<BuildTable builds={[build]} selectedBuildId={null} onSelectBuild={() => {}} unitSystem="imperial" />)

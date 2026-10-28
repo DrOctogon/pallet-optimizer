@@ -40,6 +40,20 @@ describe('BuildList — W1 fixture build (mixed + top)', () => {
     expect(screen.getByTestId('build-list-load-centre')).toHaveTextContent('Load centre: 6 in off centre')
   })
 
+  // B5 (W13-C1): over-limit one-layer build carries the single-layer sentence under the load-centre line.
+  it('shows the single-layer note for an over-limit one-layer build', () => {
+    const single = { ...build, layers: [build.layers[0]!], cog_offset_mm: 111.8, cog_within_limit: false }
+    render(<BuildList build={single} skus={skus} unitSystem="metric" />)
+    expect(screen.getByTestId('build-list-load-centre')).toHaveTextContent(
+      "Load centre: 112 mm off centre — over limit. Single layer — can't be rebalanced by stacking",
+    )
+  })
+
+  it('shows no over-limit note when cog_within_limit is null', () => {
+    render(<BuildList build={build} skus={skus} unitSystem="metric" />)
+    expect(screen.getByTestId('build-list-load-centre')).not.toHaveTextContent('over limit')
+  })
+
   it('lists layers bottom-up with the mixed and top-only lines verbatim', () => {
     render(<BuildList build={build} skus={skus} unitSystem="metric" />)
     const lines = screen.getAllByRole('button', { name: /^Layer /i })

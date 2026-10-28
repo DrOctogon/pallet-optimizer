@@ -1,7 +1,7 @@
 import type { MixedSku, PalletBuild } from '../../lib/mixedSchema.ts'
 import type { UnitSystem } from '../../lib/schema.ts'
 import { useMixedStore } from '../../state/mixedStore.ts'
-import { buildCopiesNote, layerLine, loadCentreLine } from '../../lib/mixedText.ts'
+import { buildCopiesNote, layerLine, loadCentreLine, overLimitNote } from '../../lib/mixedText.ts'
 import type { LayerLineEntry } from '../../lib/mixedText.ts'
 
 /** A layer's placements grouped into per-SKU counts, in the order's own input order (same
@@ -47,6 +47,7 @@ export function BuildList({ build, skus, unitSystem }: BuildListProps) {
           column, not here). */}
       <p className="build-list-load-centre" data-testid="build-list-load-centre">
         {loadCentreLine(build.cog_offset_mm, unitSystem)}
+        {build.cog_within_limit === false && ` — ${overLimitNote(build.cog_within_limit, build.layers.length)}`}
       </p>
       <ul role="list">
         {build.layers.map((layer) => {

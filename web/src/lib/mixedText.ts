@@ -212,6 +212,16 @@ export function topOnlyPalletsNote(count: number, topOnlySkuIds: string[]): stri
  * (the build table's "Off-centre" column and the PDF's per-build line, B9). */
 export const OVER_LIMIT_TEXT = 'over limit'
 
+/** B5: a one-layer pallet over the limit is still built — stacking can't rebalance it. Same
+ * wording as the PDF (report_mixed.py, B9). */
+export const SINGLE_LAYER_TEXT = "Single layer — can't be rebalanced by stacking"
+
+/** B5/B8: the extra note for an over-limit build ('' when within limit or no limit set). */
+export function overLimitNote(cogWithinLimit: boolean | null, layerCount: number): string {
+  if (cogWithinLimit !== false) return ''
+  return layerCount === 1 ? `${OVER_LIMIT_TEXT}. ${SINGLE_LAYER_TEXT}` : OVER_LIMIT_TEXT
+}
+
 /** B8 "Load centre: N mm off centre" — the build-list header line, one per selected build.
  * Rounded to the nearest whole unit with a thousands separator, same convention as this
  * file's other §8/§8.1 sentences (`sentenceLength`). */

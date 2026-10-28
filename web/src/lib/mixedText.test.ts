@@ -3,6 +3,7 @@ import {
   EMPTY_ORDER_MESSAGE,
   MAX_CASES_PER_LAYER,
   OVER_LIMIT_TEXT,
+  SINGLE_LAYER_TEXT,
   SEPARATE_STRATEGY_SENTENCE,
   STALE_RESULTS_MESSAGE,
   buildCopiesNote,
@@ -209,5 +210,11 @@ describe('loadCentreLine', () => {
 
   it('adds a thousands separator for a large offset', () => {
     expect(loadCentreLine(1234, 'metric')).toBe('Load centre: 1,234 mm off centre')
+  })
+})
+
+describe('SINGLE_LAYER_TEXT (B5, W13-C1)', () => {
+  it('matches the PDF wording exactly', () => {
+    expect(SINGLE_LAYER_TEXT).toBe("Single layer — can't be rebalanced by stacking")
   })
 })
