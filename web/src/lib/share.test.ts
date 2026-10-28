@@ -289,6 +289,25 @@ describe('decodeShare (v4)', () => {
     expect(decoded.ok).toBe(true)
     if (decoded.ok) expect(decoded.payload.schema_version).toBe(4)
   })
+
+  // --- B8/criterion 6 (task W13): max_cog_offset_mm round-trips through a v4 share link ------
+  it('round-trips a v4 payload with a max_cog_offset_mm limit set', () => {
+    const base = newMixedPalletInputs('imperial')
+    const payload = makeV4Payload({ inputs: { ...base, constraints: { ...base.constraints, max_cog_offset_mm: 50 } } })
+    const decoded = decodeShare(encodeShare(payload))
+    expect(decoded).toEqual({ ok: true, payload })
+  })
+
+  it('decodes an old v4 link whose constraints lack max_cog_offset_mm entirely as no limit (null)', () => {
+    const base = newMixedPalletInputs('imperial')
+    const { max_cog_offset_mm: _omit, ...oldConstraints } = base.constraints
+    const oldPayload = { ...makeV4Payload(), inputs: { ...base, constraints: oldConstraints } } as unknown as SharePayloadV4
+    const decoded = decodeShare(encodeShare(oldPayload))
+    expect(decoded.ok).toBe(true)
+    if (decoded.ok && decoded.payload.schema_version === 4) {
+      expect(decoded.payload.inputs.constraints.max_cog_offset_mm).toBeNull()
+    }
+  })
 })
 
 describe('encodeShare (v4, 150-row share length, spec §7/risk 8)', () => {
