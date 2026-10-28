@@ -38,6 +38,8 @@ export type BuildTableProps = {
  */
 export function BuildTable({ builds, selectedBuildId, onSelectBuild, onPdfBuild, unitSystem, isCurrent = true }: BuildTableProps) {
   return (
+    // One real table inside a scroll wrapper, so header and body share one column grid.
+    <div className="build-table-scroll">
     <table className="build-table" data-testid="build-table">
       <thead>
         <tr>
@@ -84,5 +86,6 @@ export function BuildTable({ builds, selectedBuildId, onSelectBuild, onPdfBuild,
         })}
       </tbody>
     </table>
+    </div>
   )
 }

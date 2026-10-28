@@ -2106,20 +2106,18 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
    (Build … Actions) had the same unreachable-overflow risk as D1-1's order grid once a real
    order's SKUs cell/longer build ids widen it past the panel — `.solution-table`'s own
    `overflow-x: auto` is the established fix for exactly this in every other results table. */
-.build-table {
+/* The wrapper scrolls on narrow screens; the table itself stays a normal table so the header
+   and body cells share one column grid (thead/tbody as separate tables misaligned them). */
+.build-table-scroll {
   width: 100%;
   overflow-x: auto;
-  display: block;
-  border-collapse: collapse;
-  font-size: var(--text-xs);
   margin-bottom: var(--space-3);
 }
 
-.build-table thead,
-.build-table tbody {
-  display: table;
+.build-table {
   width: 100%;
-  table-layout: auto;
+  border-collapse: collapse;
+  font-size: var(--text-xs);
 }
 
 .build-table th,
@@ -2146,6 +2144,9 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
 .build-table-off-centre.over-limit {
   color: var(--color-warning);
   font-weight: 600;
+  white-space: normal;
+  min-width: 14em;
+  max-width: 22em;
 }
 
 .build-list ul {
