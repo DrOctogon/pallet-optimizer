@@ -34,6 +34,7 @@ def _budget(inputs: MixedPalletInputs) -> Budget:
         qw_floor(sku.max_load_on_top_kg) if sku.max_load_on_top_kg is not None else None
         for sku in inputs.skus
     )
+    max_cog_um = q_floor(constraints.max_cog_offset_mm) if constraints.max_cog_offset_mm is not None else None
     return Budget(
         deck_l=q(pallet.length_mm),
         deck_w=q(pallet.width_mm),
@@ -41,6 +42,7 @@ def _budget(inputs: MixedPalletInputs) -> Budget:
         payload=payload,
         min_support_ppm=round(constraints.min_support_frac * 1_000_000),
         crush_limit=crush_limit,
+        max_cog_um=max_cog_um,
     )
 
 

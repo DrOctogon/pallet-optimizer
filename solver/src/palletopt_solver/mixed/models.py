@@ -50,6 +50,10 @@ class MixedConstraints(_Wire):
     max_load_height_mm: float = Field(gt=0, le=20000)
     max_gross_weight_kg: float = Field(gt=0)
     min_support_frac: float = Field(default=0.75, ge=0.5, le=1.0)
+    # Phase 4.1 (task S9, spec B2): the optional load-balance limit. `None`
+    # (default) means no limit, in which case every solver choice stays
+    # byte-identical to Phase 4 (criterion 1).
+    max_cog_offset_mm: float | None = Field(default=None, ge=0, le=5000)
 
 
 class MixedPalletInputs(_Wire):
@@ -170,6 +174,9 @@ class MixedSummary(_Wire):
     strategy: Strategy
     plan: str
     top_only_pallets: int
+    # Phase 4.1 (task S9, spec B6): the maximum `PalletBuild.cog_offset_mm`
+    # over every build; 0 for a result with no builds.
+    max_cog_offset_mm: float
 
 
 class SkuCount(_Wire):
@@ -205,6 +212,15 @@ class PalletBuild(_Wire):
     gross_weight_kg: float
     sku_counts: list[SkuCount]
     layers: list[MixedLayer]
+    # Phase 4.1 (task S9, spec B1/B5/B6): the load's centre-of-gravity
+    # horizontal offset from the deck centre, always computed (0 for a
+    # build with no placements). `cog_within_limit` is `None` when no
+    # limit is set (`constraints.max_cog_offset_mm is None`), else `True`/
+    # `False` against that limit -- `False` is possible even for a
+    # single-layer build (spec B5: "Single layer — can't be rebalanced by
+    # stacking"), since `can_add` never checks balance on an empty pallet.
+    cog_offset_mm: float
+    cog_within_limit: bool | None
 
 
 class SkuTotal(_Wire):

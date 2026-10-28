@@ -108,3 +108,10 @@ class Budget:
     payload: int  # max gross - pallet weight (mg)
     min_support_ppm: int  # round(min_support_frac * 1e6)
     crush_limit: tuple[int | None, ...]  # mg per sku_index; None = no limit
+    # Phase 4.1 (task S9, spec B2/B7): the optional load-balance limit,
+    # floored to integer µm (`q_floor`, upper-limit convention, matching
+    # `usable_h`/`payload`); `None` means no limit, in which case every
+    # solver choice stays byte-identical to Phase 4 (spec B2). Added last,
+    # with a default, so every existing positional/keyword `Budget(...)`
+    # call site (tests included) keeps working unchanged.
+    max_cog_um: int | None = None
