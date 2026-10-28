@@ -39,6 +39,7 @@ def ok() -> dict:
             "max_load_height_mm": 1524.0,
             "max_gross_weight_kg": 1500.0,
             "min_support_frac": 0.75,
+            "max_cog_offset_mm": None,
         },
     }
 
@@ -80,6 +81,7 @@ def test_rejects_extra_field():
 def test_defaults():
     constraints = MixedConstraints(max_load_height_mm=1524.0, max_gross_weight_kg=1500.0)
     assert constraints.min_support_frac == 0.75
+    assert constraints.max_cog_offset_mm is None
 
     sku = MixedSku(sku_id="A", length_mm=400.0, width_mm=300.0, height_mm=250.0, weight_kg=12.0, qty=60)
     assert sku.allowed_upright == ["H"]
@@ -108,6 +110,8 @@ def test_defaults():
         ("constraints.max_gross_weight_kg", 0, ("constraints", "max_gross_weight_kg")),
         ("constraints.min_support_frac", 0.49, ("constraints", "min_support_frac")),
         ("constraints.min_support_frac", 1.01, ("constraints", "min_support_frac")),
+        ("constraints.max_cog_offset_mm", -0.001, ("constraints", "max_cog_offset_mm")),
+        ("constraints.max_cog_offset_mm", 5000.001, ("constraints", "max_cog_offset_mm")),
     ],
 )
 def test_field_validation(path, value, expected_loc):

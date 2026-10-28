@@ -4,15 +4,30 @@ density. Spec: C3, C4, C5, §5.3.
 
 from fractions import Fraction
 
+import pytest
 from palletopt_solver.mixed.geom import Budget, Item, LayerPlan, Placed, Rect
-from palletopt_solver.mixed.stacking import can_add, crush_loads, density, support_ok
+from palletopt_solver.mixed.stacking import (
+    can_add,
+    cog_offset_mm,
+    cog_within_limit,
+    crush_loads,
+    density,
+    stack_moments,
+    support_ok,
+)
 
 
 def _item(key, dz, weight, dx=100, dy=100, sku_index=0, top_only=False):
     return Item(key=key, sku_index=sku_index, dx=dx, dy=dy, dz=dz, weight=weight, top_only=top_only)
 
 
-def _budget(usable_h=10_000, payload=10_000_000, min_support_ppm=750_000, crush_limit=(None,) * 8):
+def _budget(
+    usable_h=10_000,
+    payload=10_000_000,
+    min_support_ppm=750_000,
+    crush_limit=(None,) * 8,
+    max_cog_um=None,
+):
     return Budget(
         deck_l=1000,
         deck_w=1000,
@@ -20,6 +35,7 @@ def _budget(usable_h=10_000, payload=10_000_000, min_support_ppm=750_000, crush_
         payload=payload,
         min_support_ppm=min_support_ppm,
         crush_limit=crush_limit,
+        max_cog_um=max_cog_um,
     )
 
 
@@ -322,3 +338,96 @@ def test_can_add_refuses_another_layer_on_top_only_top():
     next_layer = _full_layer(key=2, weight=1000, sku_index=1)
     budget = _budget()
     assert can_add([top_layer], next_layer, budget) is False
+
+
+# --------------------------------------------------------------------------
+# Task S9 (B1-B7): load-balance moments and the optional cog limit
+# --------------------------------------------------------------------------
+
+
+def _quadrant_layer(key, x, y, weight=1000, dx=500, dy=500, sku_index=0):
+    """A layer whose one case fills a 500x500 quadrant of the 1000x1000
+    `_budget()` deck at `(x, y)` -- `(0, 0)` or `(500, 500)` give
+    exact, hand-checkable offsets (see the calling tests' docstrings)."""
+    item = _item(key=key, dz=250, weight=weight, dx=dx, dy=dy, sku_index=sku_index)
+    rect = Rect(x=x, y=y, dx=dx, dy=dy)
+    return LayerPlan(kind="full", height=250, placements=(Placed(item=item, rect=rect),))
+
+
+def test_layer_moments_quadrant_corner_offset_exact():
+    """One 500x500 case at the deck's (0, 0) corner: centroid (250,
+    250) against a deck centre of (500, 500) -- offset
+    sqrt(250^2+250^2) = 353.5533... um = 0.35355339 mm. `stack_moments`
+    first (exact integers, B4's own `Mx - W*Lx` form), then the
+    irrational display value via `cog_offset_mm`."""
+    layer = _quadrant_layer(key=1, x=0, y=0)
+    budget = _budget()
+    w, mx, my = stack_moments([layer])
+    assert (w, mx, my) == (1000, 1000 * 500, 1000 * 500)
+    offset = cog_offset_mm([layer], budget)
+    assert offset == pytest.approx(0.35355339, abs=1e-6)
+
+
+def test_cog_within_limit_exact_boundary_no_floats():
+    """Same corner layer: the exact boundary of B4's integer test is
+    `L >= sqrt(125_000) = 353.55...`, so `L=353` must fail and `L=354`
+    must pass -- the boundary itself, not just comfortably inside/outside."""
+    layer = _quadrant_layer(key=1, x=0, y=0)
+    budget = _budget()
+    assert cog_within_limit([layer], 353, budget) is False
+    assert cog_within_limit([layer], 354, budget) is True
+
+
+def test_stack_moments_sums_across_layers_and_can_cancel_offset():
+    """Two congruent quadrant layers in opposite corners average to the
+    exact deck centre (0 offset) -- proof `stack_moments` really sums
+    every layer's own moments rather than looking at only one of them."""
+    layer_a = _quadrant_layer(key=1, x=0, y=0)
+    layer_b = _quadrant_layer(key=2, x=500, y=500, sku_index=1)
+    budget = _budget()
+    assert cog_offset_mm([layer_a, layer_b], budget) == 0.0
+    assert cog_within_limit([layer_a, layer_b], 0, budget) is True
+
+
+def test_cog_offset_mm_zero_for_empty_stack():
+    """Spec B1: a build with no placements has offset 0."""
+    budget = _budget()
+    assert cog_offset_mm([], budget) == 0.0
+    assert cog_within_limit([], 0, budget) is True
+
+
+def test_can_add_balance_b3_empty_pallet_always_accepted_regardless_of_offset():
+    """Spec B3: a single layer on an empty pallet is always accepted,
+    even against the tightest possible limit -- balance is never
+    checked when `pallet` is empty."""
+    layer = _quadrant_layer(key=1, x=0, y=0)
+    budget = _budget(max_cog_um=0)
+    assert can_add([], layer, budget) is True
+
+
+def test_can_add_balance_b4_refuses_over_limit_on_non_empty_pallet():
+    """Spec B3/B4: once the pallet already has a layer, the *combined*
+    stack after adding the candidate must satisfy the limit -- the
+    candidate here is congruent with and flush atop the existing
+    corner layer (100% support), so only the balance check can be the
+    reason this is refused."""
+    existing = _quadrant_layer(key=1, x=0, y=0)
+    candidate = _quadrant_layer(key=2, x=0, y=0, sku_index=1)
+    budget = _budget(max_cog_um=353)  # same corner offset as the single-layer test: fails at 353
+    assert can_add([existing], candidate, budget) is False
+
+
+def test_can_add_balance_b4_passes_within_limit_on_non_empty_pallet():
+    existing = _quadrant_layer(key=1, x=0, y=0)
+    candidate = _quadrant_layer(key=2, x=0, y=0, sku_index=1)
+    budget = _budget(max_cog_um=354)
+    assert can_add([existing], candidate, budget) is True
+
+
+def test_can_add_balance_b2_no_limit_never_refuses_on_balance():
+    """Spec B2: `max_cog_um=None` (the default) must never refuse on
+    balance, however off-centre the combined stack is."""
+    existing = _quadrant_layer(key=1, x=0, y=0)
+    candidate = _quadrant_layer(key=2, x=0, y=0, sku_index=1)
+    budget = _budget(max_cog_um=None)
+    assert can_add([existing], candidate, budget) is True

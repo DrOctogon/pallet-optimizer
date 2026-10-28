@@ -28,7 +28,14 @@ def _sku(sku_id, length_mm, width_mm, height_mm, weight_kg, qty, **kw):
     )
 
 
-def _inputs(skus, *, max_load_height_mm=1524.0, max_gross_weight_kg=1500.0, min_support_frac=0.75):
+def _inputs(
+    skus,
+    *,
+    max_load_height_mm=1524.0,
+    max_gross_weight_kg=1500.0,
+    min_support_frac=0.75,
+    max_cog_offset_mm=None,
+):
     return MixedPalletInputs(
         schema_version=4,
         mode="mixed_pallet",
@@ -38,6 +45,7 @@ def _inputs(skus, *, max_load_height_mm=1524.0, max_gross_weight_kg=1500.0, min_
             max_load_height_mm=max_load_height_mm,
             max_gross_weight_kg=max_gross_weight_kg,
             min_support_frac=min_support_frac,
+            max_cog_offset_mm=max_cog_offset_mm,
         ),
     )
 
@@ -326,6 +334,136 @@ def test_r18_budget_payload_floors_max_gross_weight_not_rounds():
     inputs = _inputs([sku], max_gross_weight_kg=1500.0000006)
     budget = _budget(inputs)
     assert budget.payload == 1_475_000_000
+
+
+# --------------------------------------------------------------------------
+# Task S9 (B1-B7): load balance -- wire fields, criteria 2, 4
+# --------------------------------------------------------------------------
+
+
+def _order8_skus() -> list[MixedSku]:
+    """`e2e/fixtures/order-8.csv` (spec §1's own motivating example,
+    controller's R36/S8 measurement): 8 SKUs, 54 cases, one top-only
+    SKU (H)."""
+    rows = [
+        ("SKU-A", 300.0, 200.0, 150.0, 5.0, 10, {}),
+        ("SKU-B", 250.0, 250.0, 100.0, 3.0, 8, {}),
+        ("SKU-C", 400.0, 300.0, 200.0, 12.0, 6, {}),
+        ("SKU-D", 350.0, 250.0, 180.0, 8.0, 5, {}),
+        ("SKU-E", 200.0, 150.0, 120.0, 2.0, 12, {}),
+        ("SKU-F", 300.0, 300.0, 250.0, 15.0, 4, {}),
+        ("SKU-G", 450.0, 350.0, 220.0, 18.0, 3, {}),
+        (
+            "SKU-H",
+            250.0,
+            200.0,
+            100.0,
+            4.0,
+            6,
+            {"allowed_upright": ["H", "W", "L"], "max_load_on_top_kg": 10.0, "top_only": True},
+        ),
+    ]
+    return [_sku(*row[:6], **row[6]) for row in rows]
+
+
+def test_criterion_2_order8_no_limit_cog_offsets():
+    """Criterion 2: order-8 at HEAD reports B1 `cog_offset_mm` = 167.9
+    (+/- 0.1) and B2 = 114.6 (+/- 0.1) -- the S8 report numbers,
+    confirmed unchanged by this task (B1-B7 don't touch plan selection
+    or geometry when no limit is set, criterion 1)."""
+    result = build_mixed_pallets(_inputs(_order8_skus()))
+    assert result.summary.pallets == 2
+    b1 = next(b for b in result.builds if b.build_id == "B1")
+    b2 = next(b for b in result.builds if b.build_id == "B2")
+    assert b1.cog_offset_mm == pytest.approx(167.9, abs=0.1)
+    assert b2.cog_offset_mm == pytest.approx(114.6, abs=0.1)
+    assert b1.cog_within_limit is None  # no limit set (spec B6)
+    assert b2.cog_within_limit is None
+    assert result.summary.max_cog_offset_mm == pytest.approx(167.9, abs=0.1)
+
+
+def test_criterion_4_order8_50mm_limit_oracle_clean_and_within_limit():
+    """Criterion 4: order-8 with a 50 mm limit -- every multi-layer
+    build is within 50 mm, the result is oracle-clean, and the pallet
+    count is >= 2 (the no-limit count; a tighter limit never needs
+    fewer pallets)."""
+    from mixed.oracle import check_result
+
+    inputs = _inputs(_order8_skus(), max_cog_offset_mm=50.0)
+    result = build_mixed_pallets(inputs)
+
+    assert result.summary.pallets >= 2
+    for build in result.builds:
+        if len(build.layers) >= 2:
+            assert build.cog_within_limit is True, (
+                f"{build.build_id}: {len(build.layers)}-layer build not within the 50 mm limit "
+                f"(cog_offset_mm={build.cog_offset_mm})"
+            )
+            assert build.cog_offset_mm <= 50.0 + 1e-6
+
+    violations = check_result(inputs, result)
+    assert violations == [], f"oracle violations: {violations}"
+
+
+def test_b5_single_layer_over_limit_still_built_and_flagged():
+    """Spec B5: a one-layer pallet over the limit is still built; its
+    `cog_within_limit` is `False` (never silently omitted or coerced to
+    `None`/`True`). This SKU's own best full layer (5 cases, slice 1's
+    own packing) is genuinely off-centre (measured 74.0 mm) with no
+    second SKU to rebalance it, so a 1 mm limit forces exactly this."""
+    sku = _sku("A", 651.557, 665.422, 297.198, 18.3063, 22, allowed_upright=["L"])
+    inputs = _inputs([sku], max_cog_offset_mm=1.0)
+    result = build_mixed_pallets(inputs)
+    assert len(result.builds) >= 1
+    build = next(b for b in result.builds if len(b.layers) == 1 and b.layers[0].kind == "full")
+    assert build.cog_within_limit is False
+    assert build.cog_offset_mm > 1.0
+
+
+def test_b7_balance_limit_can_force_more_pallets_than_no_limit():
+    """Spec B3/criterion 3: a tight-enough limit can force a SKU that
+    would otherwise stack `k` identical full layers per pallet (R15/
+    §5.4) onto one layer per pallet instead -- more pallets than the
+    no-limit plan, never fewer, and no case lost. Same SKU as the B5
+    test (its full layer stacks `k=2` per pallet with no limit;
+    `_column_k_respecting_balance` must cap that to `k=1` once a
+    single copy already exceeds the limit)."""
+    sku = _sku("A", 651.557, 665.422, 297.198, 18.3063, 22, allowed_upright=["L"])
+    no_limit = build_mixed_pallets(_inputs([sku]))
+    limited = build_mixed_pallets(_inputs([sku], max_cog_offset_mm=1.0))
+
+    assert no_limit.summary.pallets == 3
+    assert limited.summary.pallets > no_limit.summary.pallets
+    assert limited.summary.cases == no_limit.summary.cases == 22
+    for build in limited.builds:
+        if len(build.layers) >= 2:
+            assert build.cog_within_limit is True
+
+
+@pytest.mark.parametrize("limit_mm", [25.0, 50.0, 100.0, 200.0])
+def test_order8_at_each_limit_oracle_clean_and_within_limit(limit_mm):
+    """Task brief: order-8 pallet counts at limits 25/50/100/200 mm --
+    every limit is oracle-clean, pallet count never drops below the
+    no-limit count, and every *multi-layer* build respects the limit
+    (a single-layer build may legitimately exceed it, spec B5). Measured
+    (see task-S9-report.md): no-limit 2 pallets; 25/50/100 mm -> 4
+    pallets each; 200 mm -> 2 pallets (the no-limit plan already clears
+    200 mm, spec B2's "first strict improvement wins" tie convention)."""
+    from mixed.oracle import check_result
+
+    no_limit_result = build_mixed_pallets(_inputs(_order8_skus()))
+    inputs = _inputs(_order8_skus(), max_cog_offset_mm=limit_mm)
+    result = build_mixed_pallets(inputs)
+
+    assert result.summary.pallets >= no_limit_result.summary.pallets
+    violations = check_result(inputs, result)
+    assert violations == [], f"limit={limit_mm}: oracle violations: {violations}"
+    for build in result.builds:
+        if len(build.layers) >= 2:
+            assert build.cog_within_limit is True, (
+                f"limit={limit_mm}: {build.build_id} ({len(build.layers)} layers) "
+                f"offset={build.cog_offset_mm} over the limit"
+            )
 
 
 # --------------------------------------------------------------------------
