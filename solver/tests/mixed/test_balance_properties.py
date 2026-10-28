@@ -53,14 +53,7 @@ def _with_limit(inputs: MixedPalletInputs, limit_mm: float) -> MixedPalletInputs
     )
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason=(
-        "needs S9: MixedConstraints.max_cog_offset_mm / stacking.can_add's B3 "
-        "enforcement not committed on this branch yet (task T2 writes this "
-        "test against the spec per the brief; see task-T2-report.md)"
-    ),
-)
+@pytest.mark.bench  # ~54 s for 300 instances; runs in the bench/gate suite
 def test_property_300_seeded_instances_balance_limit_holds():
     """Criterion 3: for 300 seeded instances, each with a random limit in
     {25, 50, 100, 200} mm -- every build with >= 2 layers is within the
