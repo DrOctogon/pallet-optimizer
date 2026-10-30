@@ -4,7 +4,7 @@
 
 Research: `docs/research/shipping-quotes/` (0 decisions and controller verification, 1 parcel APIs, 2 freight APIs, 3 shipping rules, 4 codebase seams, 5 market, 6–7 wire contracts).
 
-**Clean room:** "TOPS" never appears in code, UI, tests, docs or commit messages.
+**Clean room:** no competitor product name appears in code, UI, tests, docs or commit messages.
 
 ---
 

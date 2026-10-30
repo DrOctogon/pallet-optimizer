@@ -23,7 +23,7 @@
 
 Copy these into `.superpowers/sdd/2026-10-29-shipping-quotes/global-constraints.md`. The Phase 4 rule set in `../pallet-optimizer-phase4/` is gone, so this file restates the standing rules.
 
-- **Clean room:** "TOPS" never appears anywhere (code, UI, tests, docs, commit messages).
+- **Clean room:** no competitor product name appears anywhere (code, UI, tests, docs, commit messages).
 - **Commits:** explicit paths only, `git commit -m '<msg>' -- <paths>`. New files need `git add -- <path>` first. Never use `git add -A/.`, `commit -a`, `stash`, `reset`, `checkout -- <file>` or `clean`. No merge, no push, no nested subagents.
 - **No new dependencies.** The one approved change is that Task 0 moves `httpx>=0.28` into `api/pyproject.toml`.
 - **Python:** run it as `env -u PYTHONPATH uv run …`.
@@ -366,7 +366,7 @@ Each wave's reviews run alongside the next wave. The controller's full gate runs
 
 ## Final gate (controller)
 
-- Lint, `tsc`, full pytest, full vitest, benches (including Task 2's), `gen_contract --check`, the frozen diff vs `150ebd5`, `git grep TOPS` (excluding docs/research), and e2e (all existing tests plus phase 6).
+- Lint, `tsc`, full pytest, full vitest, benches (including Task 2's), `gen_contract --check`, the frozen diff vs `150ebd5`, the clean-room name grep (excluding docs/research), and e2e (all existing tests plus phase 6).
 - An ego lite look at the case designer top-5 compare and the mixed order-8 freight panel.
 - Reconcile every task (commit + report + review).
 - Then the merge question, listing which gates are still open.
