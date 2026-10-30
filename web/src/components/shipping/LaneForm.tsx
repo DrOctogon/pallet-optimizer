@@ -92,8 +92,20 @@ export function LaneForm({
   isSaving = false,
   variant = 'parcel',
 }: LaneFormProps) {
-  const errors = validateLane(lane, undefined, variant)
+  const allErrors = validateLane(lane, undefined, variant)
   const { min, max } = shipDateWindow()
+  // Errors still gate quoting (the owning panel calls validateLane itself), but a field's
+  // message is only SHOWN once the field has a value or the user has left it, so an
+  // untouched empty form doesn't greet the user (and screen readers) with alerts.
+  const [touched, setTouched] = useState<Partial<Record<keyof LaneErrors, boolean>>>({})
+  const dateValue = (variant === 'freight' ? lane.pickup_date : lane.ship_date) ?? ''
+  const fieldValue: Record<keyof LaneErrors, string> = { from_zip: lane.from_zip, to_zip: lane.to_zip, ship_date: dateValue }
+  const errors: LaneErrors = {}
+  for (const key of Object.keys(allErrors) as (keyof LaneErrors)[]) {
+    if (touched[key] || fieldValue[key] !== '') errors[key] = allErrors[key]
+  }
+  const touch = (key: keyof LaneErrors) => () => setTouched((t) => (t[key] ? t : { ...t, [key]: true }))
+  const errId = (key: keyof LaneErrors) => (errors[key] ? `lane-form-${variant}-${key}-error` : undefined)
   const [savingName, setSavingName] = useState<string | null>(null)
   const isFreight = variant === 'freight'
 
@@ -155,8 +167,10 @@ export function LaneForm({
           value={lane.from_zip}
           onChange={(e) => patch({ from_zip: e.target.value })}
           aria-invalid={!!errors.from_zip}
+          aria-describedby={errId('from_zip')}
+          onBlur={touch('from_zip')}
         />
-        {errors.from_zip && <p className="field-error" role="alert">{errors.from_zip}</p>}
+        {errors.from_zip && <p className="field-error" role="alert" id={errId('from_zip')}>{errors.from_zip}</p>}
       </div>
 
       <div className="field">
@@ -167,8 +181,10 @@ export function LaneForm({
           value={lane.to_zip}
           onChange={(e) => patch({ to_zip: e.target.value })}
           aria-invalid={!!errors.to_zip}
+          aria-describedby={errId('to_zip')}
+          onBlur={touch('to_zip')}
         />
-        {errors.to_zip && <p className="field-error" role="alert">{errors.to_zip}</p>}
+        {errors.to_zip && <p className="field-error" role="alert" id={errId('to_zip')}>{errors.to_zip}</p>}
       </div>
 
       {!isFreight && (
@@ -189,8 +205,10 @@ export function LaneForm({
             value={lane.pickup_date ?? ''}
             onChange={(e) => patch({ pickup_date: e.target.value })}
             aria-invalid={!!errors.ship_date}
+          aria-describedby={errId('ship_date')}
+          onBlur={touch('ship_date')}
           />
-          {errors.ship_date && <p className="field-error" role="alert">{errors.ship_date}</p>}
+          {errors.ship_date && <p className="field-error" role="alert" id={errId('ship_date')}>{errors.ship_date}</p>}
         </div>
       ) : (
         <div className="field">
@@ -203,8 +221,10 @@ export function LaneForm({
             value={lane.ship_date ?? ''}
             onChange={(e) => patch({ ship_date: e.target.value })}
             aria-invalid={!!errors.ship_date}
+          aria-describedby={errId('ship_date')}
+          onBlur={touch('ship_date')}
           />
-          {errors.ship_date && <p className="field-error" role="alert">{errors.ship_date}</p>}
+          {errors.ship_date && <p className="field-error" role="alert" id={errId('ship_date')}>{errors.ship_date}</p>}
         </div>
       )}
 

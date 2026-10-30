@@ -72,6 +72,25 @@ describe('LaneForm', () => {
     expect(screen.getByText(/5-digit ZIP/)).toBeInTheDocument()
   })
 
+  it('does not shout errors at an untouched empty form (no alerts on first render)', () => {
+    renderForm({ lane: baseLane({ from_zip: '', to_zip: '' }) })
+    expect(screen.queryByText(/5-digit ZIP/)).not.toBeInTheDocument()
+    expect(screen.queryAllByRole('alert')).toHaveLength(0)
+    expect(screen.getByLabelText('Ship from ZIP')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('shows the error for an empty ZIP once the user leaves the field, linked via aria-describedby', async () => {
+    const user = userEvent.setup()
+    renderForm({ lane: baseLane({ from_zip: '', to_zip: '' }) })
+    await user.click(screen.getByLabelText('Ship from ZIP'))
+    await user.tab()
+    const input = screen.getByLabelText('Ship from ZIP')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    const msg = screen.getByText('Enter a 5-digit ZIP code (e.g. 93101)')
+    expect(input.getAttribute('aria-describedby')).toBe(msg.id)
+    expect(screen.queryByText('Enter a 5-digit ZIP code (e.g. 10001)')).not.toBeInTheDocument()
+  })
+
   it('calls onChange with the updated draft when a field changes', async () => {
     const user = userEvent.setup()
     const { onChange } = renderForm()
@@ -140,6 +159,11 @@ describe('LaneForm — freight variant (spec §1.3)', () => {
   it('rejects a pickup date outside today..+30 (freight uses the same window rule)', () => {
     const errors = validateLane(freightLane({ pickup_date: '2026-12-15' }), TODAY, 'freight')
     expect(errors.ship_date).toBeDefined()
+  })
+
+  it('freight variant: an untouched empty form shows no errors either', () => {
+    renderForm({ lane: freightLane({ from_zip: '', to_zip: '' }), variant: 'freight' })
+    expect(screen.queryAllByRole('alert')).toHaveLength(0)
   })
 
   it('still validates ZIPs the same way in the freight variant', () => {
