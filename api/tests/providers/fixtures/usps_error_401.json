@@ -1,0 +1,11 @@
+{
+  "_source": "doc-derived: https://devs.usps.com/sites/default/files/apidoc_specs/domestic-prices_p_18.yaml (ErrorMessage schema; 401 response, WWW-Authenticate header documented separately)",
+  "apiVersion": "3.4.32",
+  "error": {
+    "code": "401",
+    "message": "Unauthorized request.",
+    "errors": [
+      {"status": "401", "code": "USPS-AUTH-001", "title": "Unauthorized", "detail": "The access token is invalid or expired."}
+    ]
+  }
+}

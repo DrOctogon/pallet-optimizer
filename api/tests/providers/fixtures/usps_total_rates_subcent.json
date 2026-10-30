@@ -1,0 +1,20 @@
+{
+  "_source": "doc-derived: https://devs.usps.com/sites/default/files/apidoc_specs/domestic-prices_p_18.yaml (RateOption/RateDetails schema; the specific sub-cent value is synthetic, chosen to match the provider-guide's parse_float=Decimal proof value 2.675 -> 268 cents)",
+  "rateOptions": [
+    {
+      "totalBasePrice": 2.675,
+      "rates": [
+        {
+          "SKU": "DVPP0XXXUC01080",
+          "description": "Priority Mail",
+          "priceType": "COMMERCIAL",
+          "price": 2.675,
+          "weight": 1.0,
+          "dimWeight": 0,
+          "mailClass": "PRIORITY_MAIL",
+          "zone": "01"
+        }
+      ]
+    }
+  ]
+}

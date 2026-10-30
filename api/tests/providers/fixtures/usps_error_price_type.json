@@ -1,0 +1,17 @@
+{
+  "_source": "doc-derived: https://devs.usps.com/sites/default/files/apidoc_specs/domestic-prices_p_18.yaml (ErrorMessage schema; the docs show the schema shape but not a verbatim example body for a priceType-ineligibility error, open question A-I5)",
+  "apiVersion": "3.4.32",
+  "error": {
+    "code": "400",
+    "message": "Bad Request.  There is an error in the received request.",
+    "errors": [
+      {
+        "status": "400",
+        "code": "USPS-PRICE-002",
+        "title": "Invalid priceType",
+        "detail": "The requested priceType is not available for this account.",
+        "source": {"parameter": "priceType", "example": "RETAIL"}
+      }
+    ]
+  }
+}

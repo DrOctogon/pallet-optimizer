@@ -1,0 +1,13 @@
+{
+  "_source": "doc-derived: https://devs.usps.com/Oauth (OAuth 2.0 client-credentials token response example; access_token replaced with an obvious fake per global-constraints rule 12)",
+  "access_token": "FAKE.USPS.TOKEN-0000000000",
+  "token_type": "Bearer",
+  "issued_at": 1680888985929,
+  "expires_in": 28799,
+  "status": "approved",
+  "scope": "prices",
+  "issuer": "https://api.usps.com/realms/USPS",
+  "client_id": "EZTK_fake_client_0000",
+  "application_name": "pallet-optimizer (test)",
+  "api_products": "[Shipping-Silver]"
+}

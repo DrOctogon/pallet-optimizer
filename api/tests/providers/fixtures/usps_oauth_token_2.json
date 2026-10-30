@@ -1,0 +1,9 @@
+{
+  "_source": "doc-derived: https://devs.usps.com/Oauth (OAuth 2.0 token response example); second token to prove refetch-after-401",
+  "access_token": "FAKE.USPS.TOKEN-1111111111",
+  "token_type": "Bearer",
+  "issued_at": 1680888985930,
+  "expires_in": 28799,
+  "status": "approved",
+  "scope": "prices"
+}

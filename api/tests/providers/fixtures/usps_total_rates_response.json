@@ -1,0 +1,65 @@
+{
+  "_source": "doc-derived: https://devs.usps.com/sites/default/files/apidoc_specs/domestic-prices_p_18.yaml (TotalRatesSearchExample shows only one mail class per response; this fixture adds the other two requested mail classes using the same documented RateDetails/RateOption field names so the adapter's one-call-per-package parsing can be exercised)",
+  "rateOptions": [
+    {
+      "totalBasePrice": 8.65,
+      "rates": [
+        {
+          "SKU": "DUXP0XXXUC01080",
+          "description": "USPS Ground Advantage Nonstandard Single-piece",
+          "priceType": "COMMERCIAL",
+          "price": 4.65,
+          "weight": 26.5,
+          "dimWeight": 0,
+          "fees": [
+            {"name": "Nonstandard Length > 22", "SKU": "D811XUXXXXX0000", "price": 4.0}
+          ],
+          "warnings": [
+            {"warningCode": "001", "warningDescription": "Contract rate not found for request. Published rate returned."}
+          ],
+          "mailClass": "USPS_GROUND_ADVANTAGE",
+          "zone": "01",
+          "processingCategory": "NONSTANDARD",
+          "destinationEntryFacilityType": "NONE",
+          "rateIndicator": "SP"
+        }
+      ]
+    },
+    {
+      "totalBasePrice": 24.70,
+      "rates": [
+        {
+          "SKU": "DVPP0XXXUC01080",
+          "description": "Priority Mail",
+          "priceType": "COMMERCIAL",
+          "price": 24.70,
+          "weight": 26.5,
+          "dimWeight": 0,
+          "productName": "Priority Mail",
+          "mailClass": "PRIORITY_MAIL",
+          "zone": "01",
+          "processingCategory": "NONSTANDARD",
+          "rateIndicator": "SP"
+        }
+      ]
+    },
+    {
+      "totalBasePrice": 41.20,
+      "rates": [
+        {
+          "SKU": "DVEX0XXXUC01080",
+          "description": "Priority Mail Express",
+          "priceType": "COMMERCIAL",
+          "price": 41.20,
+          "weight": 26.5,
+          "dimWeight": 0,
+          "productName": "Priority Mail Express",
+          "mailClass": "PRIORITY_MAIL_EXPRESS",
+          "zone": "01",
+          "processingCategory": "NONSTANDARD",
+          "rateIndicator": "SP"
+        }
+      ]
+    }
+  ]
+}
