@@ -101,6 +101,13 @@ class FileCredentialStore:
             self._atomic_write({})
             return
 
+        if self._path.is_symlink():
+            # Security review M1: never chmod through a symlink (it would
+            # change an unrelated target's mode). The first atomic write
+            # replaces the link with a real 0600 file anyway.
+            logger.warning("credentials path %s is a symlink; not changing its target's mode", self._path)
+            return
+
         mode = stat.S_IMODE(self._path.stat().st_mode)
         if mode & _WORLD_OR_GROUP_BITS:
             os.chmod(self._path, 0o600)

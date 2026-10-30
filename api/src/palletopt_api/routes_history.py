@@ -16,6 +16,7 @@ history rows hold only quote requests/responses, never credentials.
 import csv
 import io
 import json
+import unicodedata
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -57,6 +58,13 @@ _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 def _guard_cell(value: object) -> str:
     text = "" if value is None else str(value)
     if text.startswith(_FORMULA_PREFIXES):
+        return "'" + text
+    # Security review I1: spreadsheets may skip leading whitespace (incl.
+    # NBSP and other Unicode spaces) and fold full-width look-alikes
+    # (＝ ＋ － ＠) to ASCII, so check the NFKC-normalised text after
+    # stripping leading whitespace too.
+    probe = unicodedata.normalize("NFKC", text).lstrip()
+    if probe.startswith(_FORMULA_PREFIXES[:4]):
         return "'" + text
     return text
 
