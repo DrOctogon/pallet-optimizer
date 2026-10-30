@@ -9,15 +9,26 @@ last 4 characters of the hint field, and `PUT`'s response is the same
 shaped row as `GET` -- never an echo of what was submitted.
 """
 
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from .quotes import engine, providers
+from .quotes import http as quote_http
 from .quotes.credentials import FileCredentialStore
-from .quotes.models import CarrierLastTest, CarrierPut, CarrierStatus
+from .quotes.errors import ProviderError
+from .quotes.models import CarrierLastTest, CarrierPut, CarrierStatus, CarrierTestResult
+from .quotes.providers.base import CallContext
 from .quotes.security import DEFAULT_ALLOWED_ORIGINS, get_org_id, origin_guard
-from .quotes.types import ProviderInfo, StoredCredential, provider_infos
+from .quotes.types import LastTest, ProviderInfo, StoredCredential, provider_infos
 
 router = APIRouter(prefix="/api", tags=["carriers"])
+
+TEST_CONNECTION_BUDGET_S = 15.0
 
 
 def _origin_guard_lenient(request: Request) -> None:
@@ -136,6 +147,7 @@ def put_carrier(
         secret_fields=info.secret_fields,
     )
     store.put(org_id, provider, cred)
+    engine._TOKENS.clear(org_id, provider)
     return _carrier_status(org_id, info, store)
 
 
@@ -145,3 +157,59 @@ def delete_carrier(provider: str, request: Request, org_id: str = Depends(get_or
     # is still a 204, never a 404.
     store = _get_credential_store(request)
     store.delete(org_id, provider)
+    engine._TOKENS.clear(org_id, provider)
+
+
+# --- POST /api/carriers/{provider}/test (spec §3.3, ruling R1; task 7) -----
+
+
+def _run_test_connection(provider: str, ctx: CallContext) -> CarrierTestResult:
+    """Runs on the worker thread: builds the adapter, calls its cheapest
+    authenticated check, and classifies the outcome (never a secret in
+    the message -- A-I7). `ctx.client` is closed here, whichever way the
+    call ends.
+    """
+    if not providers.is_available(provider):
+        return CarrierTestResult(ok=False, message="adapter not installed")
+    adapter = providers.load_provider(provider)
+    with ctx.client:
+        try:
+            message = adapter.test_connection(ctx)
+            return CarrierTestResult(ok=True, message=message)
+        except ProviderError as exc:
+            return CarrierTestResult(ok=False, message=exc.message)
+        except Exception as exc:  # noqa: BLE001 - classified safely, never re-raised bare
+            quote_http.safe_log_exception(logging.getLogger("palletopt_api.quotes"), provider, exc)
+            return CarrierTestResult(ok=False, message="the carrier adapter raised an unexpected error")
+
+
+@router.post("/carriers/{provider}/test", dependencies=[Depends(origin_guard)])
+def test_carrier(provider: str, request: Request, org_id: str = Depends(get_org_id)) -> CarrierTestResult:
+    infos = _provider_infos(request)
+    info = infos.get(provider)
+    if info is None:
+        raise HTTPException(status_code=404, detail={"error": "unknown_provider"})
+
+    store = _get_credential_store(request)
+    cred = store.get(org_id, provider)
+    if cred is None:
+        raise HTTPException(status_code=409, detail={"error": "not_connected"})
+
+    transports = getattr(request.app.state, "quote_transports", None)
+    transport = (transports or {}).get(provider)
+    client = quote_http.make_client(info, cred.environment, transport=transport)
+    ctx = CallContext(client=client, cred=cred, org_id=org_id, tokens=engine._TOKENS)
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+        future = executor.submit(_run_test_connection, provider, ctx)
+        try:
+            result = future.result(timeout=TEST_CONNECTION_BUDGET_S)
+        except FutureTimeoutError:
+            result = CarrierTestResult(ok=False, message="carrier call timed out")
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
+
+    now = datetime.now(UTC).isoformat().replace("+00:00", "Z")
+    store.record_test(org_id, provider, LastTest(ok=result.ok, at=now, message=result.message))
+    return result
