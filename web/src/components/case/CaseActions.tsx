@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCaseStore } from '../../state/caseStore.ts'
 import { useAppStore } from '../../state/store.ts'
+import { useShippingStore } from '../../state/shippingStore.ts'
 import type { CaseStoreState } from '../../state/caseStore.ts'
 import { encodeShare, shareTooLong } from '../../lib/share.ts'
 import type { SharePayloadV3 } from '../../lib/share.ts'
@@ -210,6 +211,9 @@ export function CaseActions({ isCurrent = true }: { isCurrent?: boolean } = {}) 
         </button>
         <button type="button" onClick={handlePdf} disabled={shareOrPdfDisabled}>
           PDF
+        </button>
+        <button type="button" onClick={() => useShippingStore.getState().setCarriersOpen(true)}>
+          Carriers
         </button>
         <UnitToggle />
       </div>

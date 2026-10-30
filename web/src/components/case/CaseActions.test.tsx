@@ -7,6 +7,7 @@ import { CaseActions } from './CaseActions.tsx'
 import { CandidateTable } from './CandidateTable.tsx'
 import { useCaseStore } from '../../state/caseStore.ts'
 import { useAppStore } from '../../state/store.ts'
+import { useShippingStore } from '../../state/shippingStore.ts'
 import { makeCandidateV3, makeCaseResultV3 } from '../../test/caseFactories.ts'
 import * as api from '../../lib/api.ts'
 import { ApiError } from '../../lib/api.ts'
@@ -285,5 +286,17 @@ describe('CaseActions — Unit toggle (V1 fix round 2, controller finding 2: cas
     expect(useAppStore.getState().unitSystem).toBe('metric')
     expect(screen.getByRole('button', { name: 'Metric' })).toHaveAttribute('aria-pressed', 'true')
     expect(row).toHaveTextContent('mm') // same row, same mount — no remount needed to pick up the new units
+  })
+})
+
+describe('CaseActions — Carriers button (Phase 6 task 12, spec §1.1)', () => {
+  it('opens the Carriers dialog via the shipping store', async () => {
+    const user = userEvent.setup()
+    useShippingStore.setState(useShippingStore.getInitialState(), true)
+    renderActions()
+
+    await user.click(screen.getByRole('button', { name: 'Carriers' }))
+
+    expect(useShippingStore.getState().carriersOpen).toBe(true)
   })
 })

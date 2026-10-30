@@ -25,6 +25,7 @@ import { useSolve } from './lib/useSolve.ts'
 import { useCaseDesign } from './lib/useCaseDesign.ts'
 import { useMixedPallet } from './lib/useMixedPallet.ts'
 import { MixedTool } from './components/mixed/MixedTool.tsx'
+import { CarriersDialog } from './components/shipping/CarriersDialog.tsx'
 import { useAppStore } from './state/store.ts'
 import { useCaseStore } from './state/caseStore.ts'
 import { useMixedStore } from './state/mixedStore.ts'
@@ -317,6 +318,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AppBody />
+      <CarriersDialog />
     </QueryClientProvider>
   )
 }
