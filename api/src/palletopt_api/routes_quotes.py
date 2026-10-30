@@ -46,13 +46,9 @@ def get_today() -> date:
 
 
 def _get_credential_store(request: Request) -> FileCredentialStore:
-    """Mirrors `routes_carriers._get_credential_store`: one store per
-    app, built lazily and cached on `app.state` so every route reuses it."""
-    store = getattr(request.app.state, "credential_store", None)
-    if store is None:
-        store = FileCredentialStore(request.app.state.credentials_path)
-        request.app.state.credential_store = store
-    return store
+    """The single `FileCredentialStore` built once in `create_app`
+    (R14/A-C1), mirroring `routes_carriers._get_credential_store`."""
+    return request.app.state.credential_store
 
 
 def _date_window_error(loc: list, today: date) -> JSONResponse:

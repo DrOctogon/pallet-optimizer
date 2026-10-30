@@ -2,6 +2,7 @@
 
 import copy
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from palletopt_api.main import create_app
@@ -47,6 +48,23 @@ def _casedesign_workers_env(monkeypatch, request):
     """
     if request.node.name != "test_pool_enabled_smoke":
         monkeypatch.setenv("PALLETOPT_CASEDESIGN_WORKERS", "0")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_network(monkeypatch):
+    """R20: no test may ever reach the real network. `quote_http.make_client`
+    falls back to the real `httpx.HTTPTransport` whenever a caller doesn't
+    inject its own `transport` (tests should always inject an
+    `httpx.MockTransport`, but a mistake here must fail loudly and
+    instantly rather than make an outbound call -- Task 7 hit EasyPost
+    live by accident this way). `TestClient`/`httpx.MockTransport` never
+    go through `HTTPTransport.handle_request`, so they're unaffected.
+    """
+
+    def _blocked(self, request):
+        raise RuntimeError("network disabled in tests")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", _blocked)
 
 
 @pytest.fixture

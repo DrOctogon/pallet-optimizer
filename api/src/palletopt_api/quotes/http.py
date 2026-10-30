@@ -72,6 +72,8 @@ class _AllowListTransport(httpx.BaseTransport):
             raise ProviderError("blocked_host", f"scheme not allowed: {url.scheme!r}")
         if url.host not in self._allowed_hosts:
             raise ProviderError("blocked_host", f"host not allowed: {url.host!r}")
+        if url.port not in (None, 443):
+            raise ProviderError("blocked_host", f"port not allowed: {url.port!r}")
 
     def close(self) -> None:
         self._inner.close()

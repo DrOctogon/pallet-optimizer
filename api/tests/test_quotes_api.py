@@ -45,7 +45,7 @@ def _connect_fedex(client) -> None:
             "environment": "test",
             "fields": {
                 "client_id": "id1",
-                "client_secret": "secret1",
+                "client_secret": "secret12",
                 "account_number": "acct1",
             },
         },
@@ -142,6 +142,32 @@ def test_quote_parcel_not_connected(quotes_client):
     body = r.json()
     assert body["packages"][0]["lines"] == []
     assert any(e["code"] == "not_connected" for e in body["errors"])
+
+
+# --- R18/M2: unknown `providers` names are a validation error, not a ---------
+# --- silent empty-result filter ----------------------------------------------
+
+
+def test_quote_parcel_unknown_provider_name_is_422(quotes_client):
+    r = quotes_client.post(
+        "/api/quotes/parcel",
+        json=_parcel_req(providers=["easy_post"]),
+        headers=JSON_HEADERS,
+    )
+    assert r.status_code == 422
+    locs = [e["loc"] for e in r.json()["detail"]]
+    assert ["body", "providers"] in locs
+
+
+def test_quote_freight_unknown_provider_name_is_422(quotes_client):
+    r = quotes_client.post(
+        "/api/quotes/freight",
+        json=_freight_req(providers=["dhl_express"]),
+        headers=JSON_HEADERS,
+    )
+    assert r.status_code == 422
+    locs = [e["loc"] for e in r.json()["detail"]]
+    assert ["body", "providers"] in locs
 
 
 def test_quote_parcel_hazmat_returns_estimate_and_error(quotes_client):
@@ -347,10 +373,11 @@ def test_quote_freight_gated_provider_not_available(quotes_client):
 
 
 def test_quote_freight_parcel_mode_not_connected(quotes_client):
-    """`parcel_packages` within a freight request uses the un-gated
+    """R19: `parcel_packages` within a freight request uses the un-gated
     parcel providers; with nothing connected, no parcel line is produced
-    (the engine's parcel-mode path adds no error when the candidate list
-    is simply empty -- it only reports `not_connected` for ltl/ftl)."""
+    AND the response now reports one `not_connected` error for the
+    parcel mode (the task-7 report's open gap -- previously this
+    silently returned `parcel: {lines: [], ...}` with no error at all)."""
     req = _freight_req(
         parcel_packages=[
             {
@@ -368,6 +395,36 @@ def test_quote_freight_parcel_mode_not_connected(quotes_client):
     assert r.status_code == 200
     body = r.json()
     assert body["parcel"]["lines"] == []
+    not_connected_parcel_errors = [
+        e
+        for e in body["errors"]
+        if e["mode"] == "parcel" and e["provider"] is None and e["code"] == "not_connected"
+    ]
+    assert len(not_connected_parcel_errors) == 1
+
+
+def test_quote_freight_parcel_mode_connected_has_no_not_connected_error(quotes_client):
+    """R19's error is only added when nothing produced a parcel line --
+    a connected fake provider must not also get a spurious not_connected."""
+    _connect_fake(quotes_client)
+    req = _freight_req(
+        parcel_packages=[
+            {
+                "ref": "p1",
+                "length_mm": 100,
+                "width_mm": 100,
+                "height_mm": 100,
+                "weight_kg": 1,
+                "units_per_case": 1,
+                "count": 1,
+            }
+        ]
+    )
+    r = quotes_client.post("/api/quotes/freight", json=req, headers=JSON_HEADERS)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["parcel"]["lines"] != []
+    assert not any(e["mode"] == "parcel" and e["code"] == "not_connected" for e in body["errors"])
 
 
 # --- freight validation (422) -------------------------------------------------

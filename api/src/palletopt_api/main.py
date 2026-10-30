@@ -15,6 +15,7 @@ from palletopt_solver.casedesign.sweep import solve_job
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import db
+from .quotes.credentials import FileCredentialStore
 from .quotes.security import parse_allowed_origins
 from .routes_carriers import router as carriers_router
 from .routes_casedesign import router as casedesign_router
@@ -98,6 +99,15 @@ def create_app(db_path: str | os.PathLike | None = None) -> FastAPI:
     # Phase 6 (spec §3, C6, C10): read once at construction, like PALLETOPT_DB.
     credentials_env = os.environ.get("PALLETOPT_CREDENTIALS")
     app.state.credentials_path = Path(credentials_env) if credentials_env else _default_credentials_path()
+    # R14 (A-C1): build the ONE `FileCredentialStore` for this app here,
+    # synchronously, instead of lazily memoizing it on the first request.
+    # A lazy "if state.credential_store is None: build it" check-then-act
+    # is a race: two concurrent first requests (plausible right after
+    # startup, or any time two PUTs land close together -- FastAPI runs
+    # sync path functions in a thread pool) can each see `None` and each
+    # build their own store/lock pair, so one's write silently clobbers
+    # the other's. Building it once, here, makes that impossible.
+    app.state.credential_store = FileCredentialStore(app.state.credentials_path)
     app.state.quotes_fake = os.environ.get("PALLETOPT_QUOTES_FAKE") == "1"
     app.state.allowed_origins = parse_allowed_origins(os.environ.get("PALLETOPT_ALLOWED_ORIGINS"))
     # Default until/unless the lifespan runs (e.g. a bare `TestClient(app)`

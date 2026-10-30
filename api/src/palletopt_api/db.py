@@ -356,14 +356,14 @@ def insert_quote_history(conn: sqlite3.Connection, row: dict) -> None:
         conn.execute(
             "DELETE FROM quote_history WHERE org_id = :org_id AND id NOT IN ("
             "  SELECT id FROM quote_history WHERE org_id = :org_id "
-            "  ORDER BY created_at DESC, id DESC LIMIT :keep)",
+            "  ORDER BY created_at DESC, rowid DESC LIMIT :keep)",
             {"org_id": row["org_id"], "keep": QUOTE_HISTORY_KEEP},
         )
 
 
 def list_quote_history(conn: sqlite3.Connection, org_id: str, limit: int, offset: int) -> list[sqlite3.Row]:
     return conn.execute(
-        "SELECT * FROM quote_history WHERE org_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+        "SELECT * FROM quote_history WHERE org_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
         (org_id, limit, offset),
     ).fetchall()
 

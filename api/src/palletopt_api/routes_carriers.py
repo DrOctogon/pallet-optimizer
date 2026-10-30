@@ -30,6 +30,12 @@ router = APIRouter(prefix="/api", tags=["carriers"])
 
 TEST_CONNECTION_BUDGET_S = 15.0
 
+# R15 (A-C2): a secret shorter than this is rejected outright (422); a
+# secret shorter than `HINT_MIN_LENGTH` is accepted and stored, but its
+# `hint` is withheld entirely rather than echoing the whole value back.
+MIN_SECRET_LENGTH = 8
+HINT_MIN_LENGTH = 12
+
 
 def _origin_guard_lenient(request: Request) -> None:
     """A relaxed Origin check for `GET /api/carriers` only.
@@ -38,12 +44,16 @@ def _origin_guard_lenient(request: Request) -> None:
     same-origin `fetch` doesn't always send `Origin` on a simple GET (no
     custom headers, no preflight) -- browsers vary. Rejecting a GET with
     no Origin header at all would break the normal web client. So GET
-    accepts a *missing* Origin, but still rejects a *present* foreign or
-    `null` Origin. `PUT`/`DELETE` always use the strict `origin_guard`
-    from `quotes/security.py` (this file isn't allowed to change that
-    module -- see task-4-report.md for the deviation note).
+    accepts a *missing* Origin, but still rejects a *present* foreign,
+    `null`, or duplicated (R18/M1) Origin. `PUT`/`DELETE` always use the
+    strict `origin_guard` from `quotes/security.py` (this file isn't
+    allowed to change that module -- see task-4-report.md for the
+    deviation note).
     """
-    origin = request.headers.get("origin")
+    origins = request.headers.getlist("origin")
+    if len(origins) > 1:
+        raise HTTPException(status_code=403, detail={"error": "forbidden_origin"})
+    origin = origins[0] if origins else None
     if origin is None:
         return
     allowed = getattr(request.app.state, "allowed_origins", frozenset(DEFAULT_ALLOWED_ORIGINS))
@@ -52,14 +62,11 @@ def _origin_guard_lenient(request: Request) -> None:
 
 
 def _get_credential_store(request: Request) -> FileCredentialStore:
-    """One `FileCredentialStore` per app, built lazily from
-    `app.state.credentials_path` and cached on `app.state` (so every
-    request reuses it instead of re-checking file permissions)."""
-    store = getattr(request.app.state, "credential_store", None)
-    if store is None:
-        store = FileCredentialStore(request.app.state.credentials_path)
-        request.app.state.credential_store = store
-    return store
+    """The single `FileCredentialStore` built once in `create_app`
+    (R14/A-C1), never lazily -- every request reuses the same instance
+    (and its one lock), so concurrent first requests can never each
+    build their own store and silently clobber each other's writes."""
+    return request.app.state.credential_store
 
 
 def _provider_infos(request: Request) -> dict[str, ProviderInfo]:
@@ -76,7 +83,7 @@ def _carrier_status(org_id: str, info: ProviderInfo, store: FileCredentialStore)
         modes=list(info.modes),
         connected=stored is not None,
         environment=stored.environment if stored else None,
-        hint=hint_raw[-4:] if hint_raw else None,
+        hint=hint_raw[-4:] if hint_raw and len(hint_raw) >= HINT_MIN_LENGTH else None,
         fields_set=sorted(stored.fields) if stored else [],
         last_test=CarrierLastTest(ok=last_test.ok, at=last_test.at, message=last_test.message)
         if last_test
@@ -117,6 +124,22 @@ def put_carrier(
                     "type": "value_error",
                 }
                 for name in unknown_fields
+            ]
+        )
+
+    # R15 (A-C2): a non-blank secret shorter than MIN_SECRET_LENGTH is
+    # rejected outright -- blank is the UI's "keep whatever is already
+    # stored" signal (handled below), not a value to length-check.
+    too_short = sorted(
+        name
+        for name, value in body.fields.items()
+        if name in info.secret_fields and value != "" and len(value) < MIN_SECRET_LENGTH
+    )
+    if too_short:
+        return _unprocessable(
+            [
+                {"loc": ["body", "fields", name], "msg": "too short", "type": "value_error"}
+                for name in too_short
             ]
         )
 

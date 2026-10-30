@@ -4,15 +4,21 @@ provider registry, credential repr (spec §3.2, §3.3, §4.4, §6)."""
 import json
 import sqlite3
 import uuid
+from types import SimpleNamespace
 
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from palletopt_api import db
 from palletopt_api.quotes import providers
 from palletopt_api.quotes.errors import ERROR_CODES, ProviderError
 from palletopt_api.quotes.models import QuoteFreightRequest, QuoteParcelRequest
-from palletopt_api.quotes.security import get_org_id, origin_guard, parse_allowed_origins
+from palletopt_api.quotes.security import (
+    DEFAULT_ALLOWED_ORIGINS,
+    get_org_id,
+    origin_guard,
+    parse_allowed_origins,
+)
 from palletopt_api.quotes.types import PROVIDERS, StoredCredential, provider_infos
 from pydantic import ValidationError
 
@@ -51,6 +57,34 @@ def test_history_prunes_to_500_per_org(conn):
     assert db.get_quote_history(conn, "local", "h0005")["id"] == "h0005"
     assert db.clear_quote_history(conn, "local") == 500
     assert db.count_quote_history(conn, "other") == 1
+
+
+# --- R18/M3: same-`created_at` tiebreak is rowid (insertion order), ---------
+# --- not `id` (a UUID, not time-ordered) -------------------------------------
+
+
+def test_history_same_timestamp_tiebreak_is_insertion_order(conn):
+    """IDs are intentionally NOT inserted in alphabetical order, so this
+    only passes under a rowid (true insertion-order) tiebreak -- an
+    `id DESC` tiebreak (the old, wrong behavior) would return them
+    sorted by the UUID-shaped id string instead and fail this assertion."""
+    ts = "2026-10-29T00:00:00Z"
+    for hist_id in ("charlie", "alpha", "bravo"):
+        db.insert_quote_history(conn, {**_hist(0, org="local"), "id": hist_id, "created_at": ts})
+    rows = db.list_quote_history(conn, "local", limit=5, offset=0)
+    assert [r["id"] for r in rows] == ["bravo", "alpha", "charlie"]
+
+
+def test_history_prune_tiebreak_keeps_newest_insertions_for_same_timestamp(conn, monkeypatch):
+    monkeypatch.setattr(db, "QUOTE_HISTORY_KEEP", 2)
+    ts = "2026-10-29T00:00:00Z"
+    for hist_id in ("charlie", "alpha", "bravo"):
+        db.insert_quote_history(conn, {**_hist(0, org="local"), "id": hist_id, "created_at": ts})
+    # Keep 2: the pruned one must be the OLDEST insertion ("charlie"),
+    # never the alphabetically-smallest ("alpha") -- that's what an
+    # `id DESC` tiebreak would have kept/dropped instead.
+    remaining = {r["id"] for r in db.list_quote_history(conn, "local", limit=10, offset=0)}
+    assert remaining == {"alpha", "bravo"}
 
 
 def test_lanes_unique_per_org(conn):
@@ -181,6 +215,34 @@ def test_provider_registry_data():
     assert "fake" not in provider_infos(False) and "fake" in provider_infos(True)
 
 
+def test_quote_parcel_request_rejects_unknown_provider_name():
+    base = {
+        "schema_version": 1,
+        "tool": "case",
+        "lane": {"from_zip": "93101", "to_zip": "10001"},
+        "packages": [
+            {
+                "ref": "c1",
+                "length_mm": 400,
+                "width_mm": 300,
+                "height_mm": 250,
+                "weight_kg": 12,
+                "units_per_case": 24,
+            }
+        ],
+    }
+    QuoteParcelRequest.model_validate({**base, "providers": ["easypost", "fake"]})
+    with pytest.raises(ValidationError) as exc:
+        QuoteParcelRequest.model_validate({**base, "providers": ["easy_post"]})
+    assert exc.value.errors()[0]["loc"] == ("providers",)
+
+
+def test_quote_freight_request_rejects_unknown_provider_name():
+    with pytest.raises(ValidationError) as exc:
+        QuoteFreightRequest.model_validate(_freight(providers=["dhl_express"]))
+    assert exc.value.errors()[0]["loc"] == ("providers",)
+
+
 def test_fake_provider_only_when_enabled(monkeypatch):
     monkeypatch.delenv("PALLETOPT_QUOTES_FAKE", raising=False)
     assert providers.is_available("fake") is False
@@ -221,6 +283,52 @@ def test_origin_guard_default_deny(headers, status):
     assert r.status_code == status
     if status == 200:
         assert r.json() == {"org": "local"}
+
+
+def _request_with_raw_headers(headers: list[tuple[bytes, bytes]], *, method: str = "POST") -> Request:
+    """A bare Starlette `Request` with raw (possibly-duplicate) headers --
+    `TestClient`/httpx can't be made to send two `Origin` headers (a real
+    browser never does either), so R18/M1's repro has to build the ASGI
+    scope by hand, exactly like the review's own `Headers(raw=[...])`."""
+    app_stub = SimpleNamespace(state=SimpleNamespace(allowed_origins=frozenset(DEFAULT_ALLOWED_ORIGINS)))
+    scope = {
+        "type": "http",
+        "method": method,
+        "path": "/x",
+        "query_string": b"",
+        "headers": headers,
+        "app": app_stub,
+    }
+    return Request(scope)
+
+
+def test_origin_guard_rejects_two_origin_headers_even_when_first_is_allowed():
+    request = _request_with_raw_headers(
+        [(b"origin", b"http://localhost:5173"), (b"origin", b"http://evil.example")],
+        method="GET",
+    )
+    with pytest.raises(HTTPException) as exc:
+        origin_guard(request)
+    assert exc.value.status_code == 403
+
+
+def test_origin_guard_lenient_rejects_two_origin_headers():
+    from palletopt_api.routes_carriers import _origin_guard_lenient
+
+    request = _request_with_raw_headers(
+        [(b"origin", b"http://localhost:5173"), (b"origin", b"http://localhost:5173")],
+        method="GET",
+    )
+    with pytest.raises(HTTPException) as exc:
+        _origin_guard_lenient(request)
+    assert exc.value.status_code == 403
+
+
+def test_origin_guard_lenient_allows_single_origin_header():
+    from palletopt_api.routes_carriers import _origin_guard_lenient
+
+    request = _request_with_raw_headers([(b"origin", b"http://localhost:5173")], method="GET")
+    _origin_guard_lenient(request)  # does not raise
 
 
 def test_origin_guard_requires_json_on_post_but_not_delete():

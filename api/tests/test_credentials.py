@@ -40,7 +40,10 @@ def test_existing_world_readable_file_is_fixed_with_warning(tmp_path, caplog):
     assert any("fixed to 0600" in r.message for r in caplog.records)
 
 
-def test_existing_world_readable_dir_is_fixed_with_warning(tmp_path, caplog):
+def test_existing_dir_permissions_are_left_alone(tmp_path, caplog):
+    """R17 (A-I2): an existing parent directory is never chmod'd, no
+    matter its mode, and nothing is logged about it -- only a directory
+    this store itself creates gets tightened to 0700."""
     path = tmp_path / "credentials.json"
     path.write_text(json.dumps({}), encoding="utf-8")
     os.chmod(path, 0o600)
@@ -49,8 +52,32 @@ def test_existing_world_readable_dir_is_fixed_with_warning(tmp_path, caplog):
     with caplog.at_level(logging.WARNING, logger="palletopt_api.quotes"):
         FileCredentialStore(path)
 
-    assert _mode(tmp_path) == 0o700
-    assert any("fixed to 0700" in r.message for r in caplog.records)
+    assert _mode(tmp_path) == 0o755  # untouched
+    assert not any("0700" in r.message for r in caplog.records)
+    # The file itself is still always tightened to 0600.
+    assert _mode(path) == 0o600
+
+
+def test_existing_dir_permission_error_on_chmod_never_blocks_the_store(tmp_path, monkeypatch):
+    """R17 repro (review I2): pointing credentials at a file inside an
+    existing, non-owned directory must never raise `PermissionError` at
+    startup -- that only happened because the old code chmod'd ANY
+    existing parent with group/other bits set. The fix never calls
+    `os.chmod` on an existing directory at all, so even a directory
+    where chmod would raise is never touched."""
+    path = tmp_path / "credentials.json"
+    real_chmod = os.chmod
+
+    def _boom(target, mode, *a, **k):
+        if os.fspath(target) == os.fspath(tmp_path):
+            raise PermissionError(f"simulated: cannot chmod {target}")
+        return real_chmod(target, mode, *a, **k)
+
+    monkeypatch.setattr(os, "chmod", _boom)
+    # tmp_path already exists (pytest created it) -- this is the "existing,
+    # not-ours, possibly-shared directory" case from the review's repro.
+    store = FileCredentialStore(path)
+    assert store.get("local", "anything") is None
 
 
 def test_atomic_write_survives_a_crash_before_replace(tmp_path, monkeypatch):

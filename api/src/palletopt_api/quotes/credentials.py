@@ -63,9 +63,11 @@ class FileCredentialStore:
         parent.mkdir(parents=True, exist_ok=True)
         if parent_is_new:
             os.chmod(parent, 0o700)
-        elif stat.S_IMODE(parent.stat().st_mode) & _WORLD_OR_GROUP_BITS:
-            os.chmod(parent, 0o700)
-            logger.warning("credentials directory %s was group/other-accessible; fixed to 0700", parent)
+        # R17 (A-I2): an existing directory -- whatever its permissions --
+        # is never chmod'd and nothing is logged about it. This app didn't
+        # create it, may not own it, and a shared/operator-managed
+        # directory's mode is not ours to silently tighten (or, worse,
+        # fail startup over if we don't even own it).
 
         if not self._path.exists():
             self._atomic_write({})

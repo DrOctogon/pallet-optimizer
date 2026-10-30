@@ -12,12 +12,31 @@ import pydantic_core
 from palletopt_solver.shipping.models import ByCarrier, HandlingUnitEstimate, ShipmentEstimate
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .types import FAKE_PROVIDER, PROVIDERS
+
 ZIP_PATTERN = r"^\d{5}(-\d{4})?$"
 MAX_PARCEL_PACKAGES = 5
 MAX_FREIGHT_LINES = 20
 MAX_FREIGHT_PALLETS = 2000
 MAX_ORDER_PARCEL_PACKAGES = 10  # controller ruling R1: bounds freight-request fan-out
 MAX_ORDER_PARCEL_CASES = 200
+
+# R18/M2: a request's `providers` filter must name real providers (known
+# to this process; the fake carrier counts even when it isn't currently
+# enabled -- that's an availability question for the engine, not a
+# naming-validity one). A typo'd/unknown name is a 422, not a silent
+# empty-result filter.
+_KNOWN_PROVIDER_NAMES = frozenset(PROVIDERS) | {FAKE_PROVIDER.name}
+
+
+def _check_known_providers(v: list[str] | None) -> list[str] | None:
+    if v is None:
+        return v
+    unknown = sorted(set(v) - _KNOWN_PROVIDER_NAMES)
+    if unknown:
+        raise ValueError(f"unknown provider name(s): {', '.join(unknown)}")
+    return v
+
 
 Tool = Literal["case", "pallet", "mixed"]
 QuoteMode = Literal["parcel", "ltl", "ftl"]
@@ -100,6 +119,11 @@ class QuoteParcelRequest(_Wire):
     providers: list[str] | None = None
     hazmat: bool = False
 
+    @field_validator("providers")
+    @classmethod
+    def _known_providers(cls, v: list[str] | None) -> list[str] | None:
+        return _check_known_providers(v)
+
 
 class FreightHandlingUnitIn(_Wire):
     ref: str = Field(min_length=1, max_length=120)
@@ -123,6 +147,11 @@ class QuoteFreightRequest(_Wire):
         default=None, max_length=MAX_ORDER_PARCEL_PACKAGES
     )
     providers: list[str] | None = None
+
+    @field_validator("providers")
+    @classmethod
+    def _known_providers(cls, v: list[str] | None) -> list[str] | None:
+        return _check_known_providers(v)
 
     @model_validator(mode="after")
     def _totals(self) -> "QuoteFreightRequest":

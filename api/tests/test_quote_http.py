@@ -89,6 +89,18 @@ def test_allow_list_does_not_leak_across_environments():
     assert exc.value.code == "blocked_host"
 
 
+def test_allow_list_blocks_non_default_port():
+    client = make_client(_INFO, "test", transport=httpx.MockTransport(_ok_handler))
+    with pytest.raises(ProviderError) as exc:
+        client.get("https://good.invalid:8443/x")
+    assert exc.value.code == "blocked_host"
+
+
+def test_allow_list_permits_explicit_default_port_443():
+    client = make_client(_INFO, "test", transport=httpx.MockTransport(_ok_handler))
+    assert client.get("https://good.invalid:443/x").status_code == 200
+
+
 def test_allow_list_follows_follow_redirects_false():
     client = make_client(_INFO, "test", transport=httpx.MockTransport(_ok_handler))
     assert client.follow_redirects is False
@@ -150,6 +162,20 @@ def test_decode_json_then_to_cents_matches_the_spec_examples():
     assert to_cents(data["rate"]) == 268
     # Proof the naive float path is wrong (A-C1): Decimal(float(2.675)) rounds to 267.
     assert to_cents(Decimal(float(data["rate"]))) == 267
+
+
+# --- R20: tests can never reach the real network ----------------------------
+
+
+def test_real_transport_is_blocked_by_the_autouse_no_network_fixture():
+    """`make_client` without an injected `transport` uses the real
+    `httpx.HTTPTransport` -- the autouse fixture in conftest.py must make
+    that fail fast with `RuntimeError`, never an actual DNS/socket call,
+    for every test in this suite (R20; task 7 hit EasyPost live by
+    accident)."""
+    client = make_client(_INFO, "test")  # no transport override
+    with pytest.raises(RuntimeError, match="network disabled in tests"):
+        client.get("https://good.invalid/x")
 
 
 # --- token cache ----------------------------------------------------------------

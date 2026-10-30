@@ -29,7 +29,10 @@ def parse_allowed_origins(raw: str | None) -> frozenset[str]:
 
 
 def origin_guard(request: Request) -> None:
-    origin = request.headers.get("origin")
+    origins = request.headers.getlist("origin")
+    if len(origins) > 1:
+        raise HTTPException(status_code=403, detail={"error": "forbidden_origin"})
+    origin = origins[0] if origins else None
     allowed: frozenset[str] = getattr(
         request.app.state, "allowed_origins", frozenset(DEFAULT_ALLOWED_ORIGINS)
     )

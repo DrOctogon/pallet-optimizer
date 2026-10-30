@@ -561,6 +561,22 @@ def _run_freight(
                 )
             )
 
+    # R19 (task 7 concern): a freight request's `parcel_packages` sub-mode
+    # gets the same "nothing connected" treatment as ltl/ftl above -- it
+    # must never silently return `parcel: {lines: [], ...}` with zero
+    # errors, which told the caller nothing about *why* nothing quoted.
+    if req.parcel_packages:
+        parcel_errors = [err for err in errors if err.mode == "parcel"]
+        if not any(parcel_lines_by_ref.values()) and not parcel_errors:
+            errors.append(
+                ProviderErrorOut(
+                    provider=None,
+                    code="not_connected",
+                    message="No carrier is connected for parcel quotes.",
+                    mode="parcel",
+                )
+            )
+
     parcel_mode_result: ParcelModeResult | None = None
     if req.parcel_packages:
         scaled_lines: list[RateLine] = []

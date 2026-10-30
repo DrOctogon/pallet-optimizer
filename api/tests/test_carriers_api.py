@@ -189,13 +189,91 @@ def test_put_required_field_still_missing_after_merge_when_never_set(carriers_cl
         "/api/carriers/fedex",
         json={
             "environment": "test",
-            "fields": {"client_id": "c1", "client_secret": "s1"},
+            "fields": {"client_id": "c1", "client_secret": "secret99"},
         },
         headers=JSON_HEADERS,
     )
     assert r.status_code == 422
     locs = [e["loc"] for e in r.json()["detail"]]
     assert ["body", "fields", "account_number"] in locs
+
+
+# --- R15 (A-C2): hint threshold and minimum secret length -------------------
+
+
+def test_put_short_secret_is_rejected_422(carriers_client):
+    r = carriers_client.put(
+        "/api/carriers/easypost",
+        json={"environment": "test", "fields": {"api_key": "abcd"}},
+        headers=JSON_HEADERS,
+    )
+    assert r.status_code == 422
+    errors = r.json()["detail"]
+    assert {"loc": ["body", "fields", "api_key"], "msg": "too short", "type": "value_error"} in errors
+    # The review's own repro: the secret must never be stored, let alone
+    # echoed back whole.
+    row = _by_provider(_get(carriers_client).json())["easypost"]
+    assert row["connected"] is False
+
+
+def test_put_seven_char_secret_is_rejected_eight_char_is_accepted(carriers_client):
+    r7 = carriers_client.put(
+        "/api/carriers/easypost",
+        json={"environment": "test", "fields": {"api_key": "1234567"}},
+        headers=JSON_HEADERS,
+    )
+    assert r7.status_code == 422
+
+    r8 = carriers_client.put(
+        "/api/carriers/easypost",
+        json={"environment": "test", "fields": {"api_key": "12345678"}},
+        headers=JSON_HEADERS,
+    )
+    assert r8.status_code == 200
+
+
+def test_put_blank_secret_is_not_treated_as_too_short(carriers_client):
+    """A blank secret means 'keep the stored value' (existing rule), not
+    a validation failure -- R15 only rejects a NON-blank value under 8
+    chars."""
+    secret = f"client_secret_fake_{uuid.uuid4().hex}"
+    carriers_client.put(
+        "/api/carriers/usps",
+        json={"environment": "test", "fields": {"client_id": "c1", "client_secret": secret}},
+        headers=JSON_HEADERS,
+    )
+    r = carriers_client.put(
+        "/api/carriers/usps",
+        json={"environment": "test", "fields": {"client_id": "c1", "client_secret": ""}},
+        headers=JSON_HEADERS,
+    )
+    assert r.status_code == 200
+    assert r.json()["hint"] == secret[-4:]
+
+
+def test_hint_is_null_for_secrets_under_twelve_chars(carriers_client):
+    secret = "twelve_min!"  # 11 chars: >= 8 (accepted) but < 12 (no hint)
+    assert len(secret) == 11
+    r = carriers_client.put(
+        "/api/carriers/easypost",
+        json={"environment": "test", "fields": {"api_key": secret}},
+        headers=JSON_HEADERS,
+    )
+    assert r.status_code == 200
+    assert r.json()["hint"] is None
+    assert r.json()["connected"] is True
+
+
+def test_hint_shown_for_exactly_twelve_char_secret(carriers_client):
+    secret = "twelve_chars"  # exactly 12
+    assert len(secret) == 12
+    r = carriers_client.put(
+        "/api/carriers/easypost",
+        json={"environment": "test", "fields": {"api_key": secret}},
+        headers=JSON_HEADERS,
+    )
+    assert r.status_code == 200
+    assert r.json()["hint"] == secret[-4:]
 
 
 # --- DELETE ----------------------------------------------------------------
@@ -219,6 +297,55 @@ def test_delete_is_204_and_idempotent(carriers_client):
 def test_delete_unknown_provider_is_also_204(carriers_client):
     r = carriers_client.delete("/api/carriers/dhl", headers={"Origin": ORIGIN})
     assert r.status_code == 204
+
+
+# --- R14 (A-C1): the store is a singleton, not a per-request lazy memo -------
+
+
+def test_app_builds_credential_store_once_at_create_app(carriers_client):
+    """R14: `app.state.credential_store` exists immediately after
+    `create_app`, before any request is served."""
+    from palletopt_api.quotes.credentials import FileCredentialStore
+
+    store = carriers_client.app.state.credential_store
+    assert isinstance(store, FileCredentialStore)
+
+
+def test_concurrent_first_puts_to_different_providers_both_persist(carriers_client):
+    """Review C1 repro: two concurrent PUTs (different providers, same
+    org) landing close together must not silently drop one of them.
+    With the store built once in `create_app` (not lazily memoized per
+    request), both PUTs use the SAME `FileCredentialStore` instance (one
+    lock), so neither write is lost."""
+    import threading
+
+    def _put_easypost() -> None:
+        carriers_client.put(
+            "/api/carriers/easypost",
+            json={"environment": "test", "fields": {"api_key": "EZTK_fake_0000x"}},
+            headers=JSON_HEADERS,
+        )
+
+    def _put_loadsmart() -> None:
+        carriers_client.put(
+            "/api/carriers/loadsmart",
+            json={
+                "environment": "test",
+                "fields": {"client_id": "id1", "client_secret": "client_secret_fake_0000"},
+            },
+            headers=JSON_HEADERS,
+        )
+
+    t1 = threading.Thread(target=_put_easypost)
+    t2 = threading.Thread(target=_put_loadsmart)
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
+
+    rows = _by_provider(_get(carriers_client).json())
+    assert rows["easypost"]["connected"] is True
+    assert rows["loadsmart"]["connected"] is True
 
 
 # --- Origin guard ------------------------------------------------------------
