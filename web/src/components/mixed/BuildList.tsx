@@ -1,7 +1,7 @@
 import type { MixedSku, PalletBuild } from '../../lib/mixedSchema.ts'
 import type { UnitSystem } from '../../lib/schema.ts'
 import { useMixedStore } from '../../state/mixedStore.ts'
-import { buildCopiesNote, layerLine } from '../../lib/mixedText.ts'
+import { buildCopiesNote, layerLine, loadCentreLine, overLimitNote } from '../../lib/mixedText.ts'
 import type { LayerLineEntry } from '../../lib/mixedText.ts'
 
 /** A layer's placements grouped into per-SKU counts, in the order's own input order (same
@@ -41,6 +41,14 @@ export function BuildList({ build, skus, unitSystem }: BuildListProps) {
   return (
     <div className="build-list" data-testid={`build-list-${build.build_id}`}>
       <p data-testid="build-list-copies">{buildCopiesNote(build.build_id, build.copies)}</p>
+      {/* B8 (task W13): "Load centre: N mm off centre" — one line per build, right under the
+          copies note, independent of whether a limit is configured (cog_offset_mm is always
+          present; the over-limit warning styling itself lives on the build table's own
+          column, not here). */}
+      <p className="build-list-load-centre" data-testid="build-list-load-centre">
+        {loadCentreLine(build.cog_offset_mm, unitSystem)}
+        {build.cog_within_limit === false && ` — ${overLimitNote(build.cog_within_limit, build.layers.length)}`}
+      </p>
       <ul role="list">
         {build.layers.map((layer) => {
           const entries = layerEntries(layer, skuOrder)

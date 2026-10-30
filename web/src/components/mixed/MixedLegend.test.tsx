@@ -66,7 +66,7 @@ describe('MixedLegend — W1 fixture (X, Y, T)', () => {
 function buildWithNSkus(n: number): { build: PalletBuild; skus: MixedSku[] } {
   const ids = Array.from({ length: n }, (_, i) => `S${i}`)
   return {
-    build: { build_id: 'B1', copies: 1, load_height_mm: 10, gross_weight_kg: 1, sku_counts: ids.map((id) => ({ sku_id: id, cases: 1 })), layers: [] },
+    build: { build_id: 'B1', copies: 1, load_height_mm: 10, gross_weight_kg: 1, sku_counts: ids.map((id) => ({ sku_id: id, cases: 1 })), layers: [], cog_offset_mm: 0, cog_within_limit: null },
     skus: ids.map((id) => ({ sku_id: id, name: null, length_mm: 10, width_mm: 10, height_mm: 10, weight_kg: 1, qty: 1, allowed_upright: ['H'], max_load_on_top_kg: null, top_only: false })),
   }
 }

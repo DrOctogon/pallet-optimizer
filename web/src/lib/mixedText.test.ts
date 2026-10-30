@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   EMPTY_ORDER_MESSAGE,
   MAX_CASES_PER_LAYER,
+  OVER_LIMIT_TEXT,
+  SINGLE_LAYER_TEXT,
   SEPARATE_STRATEGY_SENTENCE,
   STALE_RESULTS_MESSAGE,
   buildCopiesNote,
@@ -9,6 +11,7 @@ import {
   footprintTooFineSentence,
   footprintTooLargeSentence,
   layerLine,
+  loadCentreLine,
   orderTotalsLine,
   summaryLine,
   tooHeavySentence,
@@ -180,5 +183,38 @@ describe('topOnlyPalletsNote (§8.1)', () => {
 
   it('singularizes pallet/carries at 1', () => {
     expect(topOnlyPalletsNote(1, ['T1'])).toBe('1 pallet carries only top-only items (SKUs T1). Unmark Top only to let them go lower.')
+  })
+})
+
+// --- loadCentreLine / OVER_LIMIT_TEXT (task W13, B8: build-list header, build-table column) ---
+
+describe('OVER_LIMIT_TEXT', () => {
+  it('is the verbatim wording B8 names for a build over its off-centre limit', () => {
+    expect(OVER_LIMIT_TEXT).toBe('over limit')
+  })
+})
+
+describe('loadCentreLine', () => {
+  it('matches the B8 example verbatim, metric (rounded whole mm, comma convention)', () => {
+    expect(loadCentreLine(167.9, 'metric')).toBe('Load centre: 168 mm off centre')
+  })
+
+  it('converts to inches, rounded, in imperial', () => {
+    // 167.9 / 25.4 = 6.610... -> 7
+    expect(loadCentreLine(167.9, 'imperial')).toBe('Load centre: 7 in off centre')
+  })
+
+  it('shows 0 for a perfectly centred load', () => {
+    expect(loadCentreLine(0, 'metric')).toBe('Load centre: 0 mm off centre')
+  })
+
+  it('adds a thousands separator for a large offset', () => {
+    expect(loadCentreLine(1234, 'metric')).toBe('Load centre: 1,234 mm off centre')
+  })
+})
+
+describe('SINGLE_LAYER_TEXT (B5, W13-C1)', () => {
+  it('matches the PDF wording exactly', () => {
+    expect(SINGLE_LAYER_TEXT).toBe("Single layer — can't be rebalanced by stacking")
   })
 })

@@ -80,6 +80,9 @@ function build13Skus(): PalletBuild {
     gross_weight_kg: 13,
     sku_counts: skuIds.map((sku_id) => ({ sku_id, cases: 1 })),
     layers: [{ index: 0, kind: 'mixed', z_mm: 0, height_mm: 10, weight_kg: 13, placements }],
+    // B6 (task W13): neutral values — this test is about colour-index wraparound, not balance.
+    cog_offset_mm: 0,
+    cog_within_limit: null,
   }
 }
 
@@ -108,6 +111,8 @@ describe('buildMixedScene — instance cap', () => {
       gross_weight_kg: 1,
       sku_counts: [{ sku_id: 'X', cases: MAX_MIXED_INSTANCES_PER_BUILD + 1 }],
       layers: [{ index: 0, kind: 'full', z_mm: 0, height_mm: 10, weight_kg: 1, placements: Array(MAX_MIXED_INSTANCES_PER_BUILD + 1).fill(placement) }],
+      cog_offset_mm: 0,
+      cog_within_limit: null,
     }
     const scene = buildMixedScene(overCap, ['X'], 1)
     expect(scene.meshes).toHaveLength(0)
@@ -124,6 +129,8 @@ describe('buildMixedScene — instance cap', () => {
       gross_weight_kg: 1,
       sku_counts: [{ sku_id: 'X', cases: MAX_MIXED_INSTANCES_PER_BUILD }],
       layers: [{ index: 0, kind: 'full', z_mm: 0, height_mm: 10, weight_kg: 1, placements: Array(MAX_MIXED_INSTANCES_PER_BUILD).fill(placement) }],
+      cog_offset_mm: 0,
+      cog_within_limit: null,
     }
     const scene = buildMixedScene(atCap, ['X'], 1)
     expect(scene.meshes).toHaveLength(1)

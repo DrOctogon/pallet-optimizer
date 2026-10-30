@@ -162,6 +162,71 @@ describe('MixedTool composition (task W6)', () => {
   })
 })
 
+// --- Max off-centre field (task W13, B8, acceptance criterion 6: field validation) -----------
+
+describe('MixedTool — "Max off-centre" limit field (B8/criterion 6)', () => {
+  it('renders blank on the fresh starter state (no limit)', () => {
+    renderMixedTool()
+    expect(screen.getByLabelText('Max off-centre')).toHaveValue('')
+  })
+
+  it('editing it to a positive value writes the canonical mm to mixedStore.constraints', () => {
+    renderMixedTool()
+    const input = screen.getByLabelText('Max off-centre') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '50' } }) // default unit is imperial (store's own default)
+    expect(useMixedStore.getState().constraints.max_cog_offset_mm).toBeCloseTo(50 * 25.4, 1)
+  })
+
+  it('accepts 0 (a limit of exactly centred) without an error', () => {
+    renderMixedTool()
+    const input = screen.getByLabelText('Max off-centre') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '0' } })
+    expect(useMixedStore.getState().constraints.max_cog_offset_mm).toBe(0)
+    expect(input).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('clearing it back to blank sets max_cog_offset_mm to null, with no error', () => {
+    renderMixedTool()
+    const input = screen.getByLabelText('Max off-centre') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '50' } })
+    fireEvent.change(input, { target: { value: '' } })
+    expect(useMixedStore.getState().constraints.max_cog_offset_mm).toBeNull()
+    expect(input).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('shows an inline error for a negative value and does not write to the store', () => {
+    renderMixedTool()
+    const input = screen.getByLabelText('Max off-centre') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '-5' } })
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter 0 or more, or leave blank for no limit.')
+    expect(useMixedStore.getState().constraints.max_cog_offset_mm).toBeNull()
+  })
+
+  it('reformats the displayed value on a unit toggle without changing the canonical mm', () => {
+    renderMixedTool()
+    act(() => {
+      useAppStore.getState().setUnitSystem('metric')
+    })
+    const input = screen.getByLabelText('Max off-centre') as HTMLInputElement
+    fireEvent.change(input, { target: { value: '50' } }) // 50 mm
+    expect(useMixedStore.getState().constraints.max_cog_offset_mm).toBe(50)
+
+    act(() => {
+      useAppStore.getState().setUnitSystem('imperial')
+    })
+    // 50 mm / 25.4 = 1.9685... -> "1.97" (formatInputLength, 2dp)
+    expect(screen.getByLabelText('Max off-centre')).toHaveValue('1.97')
+    expect(useMixedStore.getState().constraints.max_cog_offset_mm).toBe(50)
+  })
+
+  it('a read-only shared view disables the field', () => {
+    useMixedStore.setState({ readOnly: true })
+    renderMixedTool()
+    expect(screen.getByLabelText('Max off-centre')).toBeDisabled()
+  })
+})
+
 /** Sets a single valid row (default SKU X dims) with the given qty, for a R23 large-order test
  * without fighting the three-row starter default's low case count. */
 function setSingleRowWithQty(qty: number) {
@@ -343,7 +408,7 @@ describe('MixedTool against the real v4 contract example result (task W7, criter
   // mismatches between the hand-written fixture and the real solver's output shape/values.
   it('renders the summary line, build table row B1, build list lines and legend entries from the real result', async () => {
     useAppStore.setState({ unitSystem: 'metric' })
-    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue(REAL_CONTRACT_RESULT as MixedPalletResult)
+    vi.mocked(mixedApi.postMixedPallet).mockResolvedValue(REAL_CONTRACT_RESULT as unknown as MixedPalletResult)
     renderMixedTool()
     await settle()
     await vi.waitFor(() => expect(screen.getByTestId('mixed-summary-line')).toBeInTheDocument())

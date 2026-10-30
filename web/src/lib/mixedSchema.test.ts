@@ -122,6 +122,36 @@ describe('mixedPalletInputsSchema', () => {
     const bad = { ...MIXED_FIXTURE_REQUEST, constraints: { ...MIXED_FIXTURE_REQUEST.constraints, min_support_frac: 0.4 } }
     expect(mixedPalletInputsSchema.safeParse(bad).success).toBe(false)
   })
+
+  // --- B2/B6 (task W13): max_cog_offset_mm, optional, defaults to null ----------------------
+  it('defaults constraints.max_cog_offset_mm to null when the field is absent (old v4 requests)', () => {
+    const rest = { ...MIXED_FIXTURE_REQUEST.constraints } as Record<string, unknown>
+    delete rest.max_cog_offset_mm
+    const candidate = { ...MIXED_FIXTURE_REQUEST, constraints: rest }
+    const result = mixedPalletInputsSchema.safeParse(candidate)
+    expect(result.success).toBe(true)
+    if (result.success) expect(result.data.constraints.max_cog_offset_mm).toBeNull()
+  })
+
+  it('accepts an explicit max_cog_offset_mm of 0 (a limit of exactly centred)', () => {
+    const candidate = { ...MIXED_FIXTURE_REQUEST, constraints: { ...MIXED_FIXTURE_REQUEST.constraints, max_cog_offset_mm: 0 } }
+    expect(mixedPalletInputsSchema.safeParse(candidate).success).toBe(true)
+  })
+
+  it('accepts a positive max_cog_offset_mm within 0..5000', () => {
+    const candidate = { ...MIXED_FIXTURE_REQUEST, constraints: { ...MIXED_FIXTURE_REQUEST.constraints, max_cog_offset_mm: 50 } }
+    expect(mixedPalletInputsSchema.safeParse(candidate).success).toBe(true)
+  })
+
+  it('rejects a negative max_cog_offset_mm', () => {
+    const candidate = { ...MIXED_FIXTURE_REQUEST, constraints: { ...MIXED_FIXTURE_REQUEST.constraints, max_cog_offset_mm: -1 } }
+    expect(mixedPalletInputsSchema.safeParse(candidate).success).toBe(false)
+  })
+
+  it('rejects a max_cog_offset_mm over 5000', () => {
+    const candidate = { ...MIXED_FIXTURE_REQUEST, constraints: { ...MIXED_FIXTURE_REQUEST.constraints, max_cog_offset_mm: 5000.1 } }
+    expect(mixedPalletInputsSchema.safeParse(candidate).success).toBe(false)
+  })
 })
 
 describe('mixedPalletResultSchema', () => {
@@ -151,6 +181,43 @@ describe('mixedPalletResultSchema', () => {
   it('rejects a plans_tried entry missing abandoned', () => {
     const bad = structuredClone(MIXED_FIXTURE_RESULT) as unknown as { meta: { plans_tried: Array<Record<string, unknown>> } }
     delete bad.meta.plans_tried[0]!.abandoned
+    expect(mixedPalletResultSchema.safeParse(bad).success).toBe(false)
+  })
+
+  // --- B6 (task W13): PalletBuild.cog_offset_mm/cog_within_limit, MixedSummary.max_cog_offset_mm,
+  // every result field below is required — the server always sends it. ----------------------
+  it('rejects a build missing cog_offset_mm', () => {
+    const bad = structuredClone(MIXED_FIXTURE_RESULT) as unknown as { builds: Array<Record<string, unknown>> }
+    delete bad.builds[0]!.cog_offset_mm
+    expect(mixedPalletResultSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('rejects a build missing cog_within_limit', () => {
+    const bad = structuredClone(MIXED_FIXTURE_RESULT) as unknown as { builds: Array<Record<string, unknown>> }
+    delete bad.builds[0]!.cog_within_limit
+    expect(mixedPalletResultSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('accepts cog_within_limit as true, false or null', () => {
+    // Independent of the real-contract fixture's own regeneration status (S9): this fixture's
+    // build/summary are topped up with the new required fields explicitly, so only
+    // cog_within_limit varies.
+    for (const v of [true, false, null]) {
+      const build = { ...MIXED_FIXTURE_RESULT.builds[0]!, cog_offset_mm: 10, cog_within_limit: v }
+      const candidate = { ...MIXED_FIXTURE_RESULT, summary: { ...MIXED_FIXTURE_RESULT.summary, max_cog_offset_mm: 10 }, builds: [build] }
+      expect(mixedPalletResultSchema.safeParse(candidate).success).toBe(true)
+    }
+  })
+
+  it('rejects a negative cog_offset_mm', () => {
+    const build = { ...MIXED_FIXTURE_RESULT.builds[0]!, cog_offset_mm: -1 }
+    const candidate = { ...MIXED_FIXTURE_RESULT, builds: [build] }
+    expect(mixedPalletResultSchema.safeParse(candidate).success).toBe(false)
+  })
+
+  it('rejects a summary missing max_cog_offset_mm', () => {
+    const bad = structuredClone(MIXED_FIXTURE_RESULT) as unknown as { summary: Record<string, unknown> }
+    delete bad.summary.max_cog_offset_mm
     expect(mixedPalletResultSchema.safeParse(bad).success).toBe(false)
   })
 })

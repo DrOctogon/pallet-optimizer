@@ -23,7 +23,7 @@ describe('initial state', () => {
     })
     expect(s.rows[2]).toMatchObject({ sku_id: 'T', top_only: true, qty: { value: 2 } })
     expect(s.pallet.name).toBe('GMA 48×40 in')
-    expect(s.constraints).toEqual({ max_load_height_mm: 1524, max_gross_weight_kg: 1500, min_support_frac: 0.75 })
+    expect(s.constraints).toEqual({ max_load_height_mm: 1524, max_gross_weight_kg: 1500, min_support_frac: 0.75, max_cog_offset_mm: null })
     expect(s.selectedBuildId).toBeNull()
     expect(s.visibleLayers).toBe(1)
     expect(s.fieldErrors).toEqual({})
@@ -111,7 +111,7 @@ describe('setPallet / setConstraints / setSelectedBuildId / setVisibleLayers', (
     useMixedStore.getState().setPallet(pallet)
     expect(useMixedStore.getState().pallet).toEqual(pallet)
 
-    const constraints = { max_load_height_mm: 1800, max_gross_weight_kg: 900, min_support_frac: 0.6 }
+    const constraints = { max_load_height_mm: 1800, max_gross_weight_kg: 900, min_support_frac: 0.6, max_cog_offset_mm: 50 }
     useMixedStore.getState().setConstraints(constraints)
     expect(useMixedStore.getState().constraints).toEqual(constraints)
 
@@ -276,6 +276,17 @@ describe('project/share state and actions (W6 append)', () => {
       expect(s.visibleLayers).toBe(1)
       expect(s.topView).toBe(false)
       expect(s.rows.map((r) => r.sku_id)).toEqual(candidate.skus.map((sk) => sk.sku_id))
+    })
+
+    // B8/criterion 6 (task W13): a saved max_cog_offset_mm limit round-trips through a loaded project.
+    it('round-trips a saved max_cog_offset_mm limit', () => {
+      const candidate = useMixedStore.getState().toInputs()
+      if ('errors' in candidate) throw new Error('expected valid starter inputs')
+      const inputs = { ...candidate, constraints: { ...candidate.constraints, max_cog_offset_mm: 50 } }
+
+      useMixedStore.getState().loadProject({ id: 'p2', name: 'Limited project', version: 1, inputs, selected_solution_key: null }, 'metric')
+
+      expect(useMixedStore.getState().constraints.max_cog_offset_mm).toBe(50)
     })
   })
 

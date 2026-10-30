@@ -8,6 +8,7 @@ this module); no floats anywhere in the load-bearing math.
 """
 
 import bisect
+import math
 from collections.abc import Sequence
 from fractions import Fraction
 
@@ -35,12 +36,28 @@ _PairCacheEntry = tuple[LayerPlan, LayerPlan, tuple[tuple[int, tuple[tuple[int, 
 _OverlapGroups = tuple[tuple[int, tuple[tuple[int, int], ...]], ...]
 _PAIR_CACHE: dict[tuple[int, int], _PairCacheEntry] = {}
 
+# Task S9 (B7): a `LayerPlan`'s load-balance moments `(W, Mx, My)` --
+# see `_layer_moments` -- are, like the R21 overlap-pair lists above,
+# a pure function of that one (frozen, slotted) object's own
+# placements, so they are memoized by identity with exactly the same
+# guard (store the object alongside its cached value; a lookup only
+# trusts a hit when `is` confirms it's for this exact object, not a
+# stale hit from a collected object's reused `id()`). Cleared by the
+# same `clear_overlap_cache()` call, for the same reason.
+_MomentCacheEntry = tuple[LayerPlan, int, int, int]
+_MOMENT_CACHE: dict[int, _MomentCacheEntry] = {}
+
 
 def clear_overlap_cache() -> None:
-    """R21 perf: drop every cached flush-overlap pair list. Called once
-    at the start of each plan attempt (never mid-plan), bounding the
-    cache to one plan's own layer objects."""
+    """R21 perf: drop every cached flush-overlap pair list, and (task
+    S9, B7) every cached per-layer load-balance moment. Called once at
+    the start of each plan attempt (never mid-plan), bounding both
+    caches to one plan's own layer objects -- the same lifecycle the
+    moment cache below needs for exactly the same reason (fresh
+    `LayerPlan` objects per plan attempt, `id()` reuse across attempts
+    once the old objects are collected)."""
     _PAIR_CACHE.clear()
+    _MOMENT_CACHE.clear()
 
 
 def _flush_overlap_groups(lower: LayerPlan, upper: LayerPlan) -> _OverlapGroups:
@@ -181,13 +198,98 @@ def density(layer: LayerPlan) -> Fraction:
     return Fraction(layer.weight(), layer.footprint_area())
 
 
+def _layer_moments(layer: LayerPlan) -> tuple[int, int, int]:
+    """Task S9 (B4/B7): one layer's own contribution to the load's
+    centre-of-gravity moments, integer mg and mg*µm: `(W, Mx, My)` with
+    `W = Σ wᵢ`, `Mx = Σ wᵢ·(2xᵢ + dxᵢ)`, `My = Σ wᵢ·(2yᵢ + dyᵢ)` over this
+    layer's own placements (the `2x + dx` form is twice the case centre,
+    kept as an integer rather than dividing by 2 early — see
+    `cog_within_limit`'s docstring for how the doubling cancels out
+    exactly in the limit comparison). Memoized by identity (B7), the
+    same guard `_flush_overlap_groups` uses above."""
+    key = id(layer)
+    cached = _MOMENT_CACHE.get(key)
+    if cached is not None and cached[0] is layer:
+        return cached[1], cached[2], cached[3]
+
+    w = mx = my = 0
+    for placed in layer.placements:
+        weight = placed.item.weight
+        w += weight
+        mx += weight * (2 * placed.rect.x + placed.rect.dx)
+        my += weight * (2 * placed.rect.y + placed.rect.dy)
+    _MOMENT_CACHE[key] = (layer, w, mx, my)
+    return w, mx, my
+
+
+def stack_moments(stack: Sequence[LayerPlan]) -> tuple[int, int, int]:
+    """Task S9 (B1/B4): the whole stack's `(W, Mx, My)` — each layer's
+    own memoized moments (`_layer_moments`), summed. The pallet's own
+    weight is excluded (spec B1: it is centred and doesn't move the
+    offset), so this is deliberately just the layers, not the pallet."""
+    w = mx = my = 0
+    for layer in stack:
+        lw, lmx, lmy = _layer_moments(layer)
+        w += lw
+        mx += lmx
+        my += lmy
+    return w, mx, my
+
+
+def cog_within_limit(stack: Sequence[LayerPlan], limit_um: int, budget: Budget) -> bool:
+    """Task S9 (B4): exact integer test, no floats, no square root. With
+    `W, Mx, My = stack_moments(stack)` and `Lx = budget.deck_l`, `Ly =
+    budget.deck_w` (the deck's full length/width in µm — "the deck
+    centre doubled", spec B4's own phrasing, since `Mx`/`My` above are
+    themselves already twice the weighted centroid):
+
+        (Mx - W·Lx)² + (My - W·Ly)² <= (2·W·L)²
+
+    Algebraically, `Mx - W·Lx = 2·W·(mean_x - Lx/2)` is twice the load's
+    x-offset from the deck centre times `W`, so squaring and summing
+    both axes gives `4·W²·offset²` on the left against `4·W²·L²` on the
+    right — the inequality is exactly `offset <= L`, computed without
+    ever representing `offset` itself (which is generally irrational in
+    µm) as anything but a provably-equivalent integer comparison. A
+    stack with zero total weight (no placements at all) is vacuously
+    within any limit.
+    """
+    w, mx, my = stack_moments(stack)
+    if w == 0:
+        return True
+    dx = mx - w * budget.deck_l
+    dy = my - w * budget.deck_w
+    return dx * dx + dy * dy <= (2 * w * limit_um) ** 2
+
+
+def cog_offset_mm(stack: Sequence[LayerPlan], budget: Budget) -> float:
+    """Task S9 (B1/B6): the load's centre-of-gravity horizontal offset
+    from the deck centre, in mm, for display (`PalletBuild.cog_offset_mm`).
+    Unlike `cog_within_limit`, this needs the actual distance (a square
+    root), so it is the one place in this module that isn't pure integer
+    arithmetic — the admission check above never calls this, and never
+    needs to. A stack with zero total weight has offset 0 (spec B1: "a
+    build with no placements has offset 0")."""
+    w, mx, my = stack_moments(stack)
+    if w == 0:
+        return 0.0
+    dx = mx - w * budget.deck_l
+    dy = my - w * budget.deck_w
+    offset_um = math.sqrt(dx * dx + dy * dy) / (2 * w)
+    return offset_um / 1000
+
+
 def can_add(pallet: Sequence[LayerPlan], layer: LayerPlan, budget: Budget) -> bool:
     """Combined admission check for adding `layer` on top of `pallet`
     (bottom-to-top so far): cumulative height within `usable_h`, total
     weight within `payload`, support against the current top (the deck
     supports layer 0 fully), crush within every placed case's SKU limit
-    on the would-be stack, and refusal once the pallet's top is a
-    top-only layer (closed pallet)."""
+    on the would-be stack, refusal once the pallet's top is a top-only
+    layer (closed pallet), and (task S9, B2/B3) the load-balance limit
+    when one is set — checked only once the pallet is non-empty (spec
+    B3: a single layer on an empty pallet is always accepted, so the
+    R15 "layer can't start a fresh pallet" guard never fires because of
+    balance)."""
     if pallet and pallet[-1].kind == "top":
         return False
 
@@ -203,6 +305,10 @@ def can_add(pallet: Sequence[LayerPlan], layer: LayerPlan, budget: Budget) -> bo
         if not support_ok(pallet[-1], layer, budget.min_support_ppm):
             return False
     # else: pallet is empty, layer is layer 0 — the deck supports it fully.
+
+    if pallet and budget.max_cog_um is not None:
+        if not cog_within_limit([*pallet, layer], budget.max_cog_um, budget):
+            return False
 
     stack = [*pallet, layer]
     stack_loads = crush_loads(stack)

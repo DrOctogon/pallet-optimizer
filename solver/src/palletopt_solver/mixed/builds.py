@@ -30,6 +30,8 @@ from palletopt_solver.mixed.models import (
     SkuTotal,
     UnplaceableSku,
 )
+from palletopt_solver.mixed.stacking import cog_offset_mm as _cog_offset_mm
+from palletopt_solver.mixed.stacking import cog_within_limit as _cog_within_limit
 from palletopt_solver.units import kg, mm, q, qw
 
 
@@ -158,12 +160,23 @@ def _build_to_wire(
     uprights: dict[int, str],
     pallet_h_um: int,
     pallet_weight_mg: int,
+    budget: Budget,
 ) -> PalletBuild:
     layers_wire, load_height_um, gross_weight_mg = _pallet_layers_wire(pallet, sku_ids, uprights)
     sku_counts = [
         SkuCount(sku_id=sku_ids[sku_index], cases=cases)
         for sku_index, cases in sorted(_sku_case_counts(pallet).items())
     ]
+    # Phase 4.1 (task S9, spec B1/B5/B6): the offset is always computed
+    # (0 for a build with no placements); `cog_within_limit` is `None`
+    # when no limit is set, else the same exact-integer B4 test applied
+    # to this build's own finished stack (so a single-layer build that
+    # `can_add` never balance-checked while building -- spec B3 -- can
+    # still correctly report `False` here, spec B5).
+    offset_mm = _cog_offset_mm(pallet, budget)
+    within_limit = (
+        _cog_within_limit(pallet, budget.max_cog_um, budget) if budget.max_cog_um is not None else None
+    )
     return PalletBuild(
         build_id=build_id,
         copies=copies,
@@ -171,6 +184,8 @@ def _build_to_wire(
         gross_weight_kg=kg(pallet_weight_mg + gross_weight_mg),
         sku_counts=sku_counts,
         layers=layers_wire,
+        cog_offset_mm=offset_mm,
+        cog_within_limit=within_limit,
     )
 
 
@@ -240,7 +255,7 @@ def assemble_result(
     cases_total = 0
     for i, (pallet, copies, _first_index) in enumerate(groups, start=1):
         builds_wire.append(
-            _build_to_wire(pallet, copies, f"B{i}", sku_ids, uprights, pallet_h_um, pallet_weight_mg)
+            _build_to_wire(pallet, copies, f"B{i}", sku_ids, uprights, pallet_h_um, pallet_weight_mg, budget)
         )
         full_layers += copies * sum(1 for layer in pallet if layer.kind == "full")
         mixed_layers += copies * sum(1 for layer in pallet if layer.kind == "mixed")
@@ -267,6 +282,7 @@ def assemble_result(
         )
 
     strategy = "separate" if plan_name == "separate" else "mixed"
+    max_cog_offset_mm = max((b.cog_offset_mm for b in builds_wire), default=0.0)
     summary = MixedSummary(
         pallets=len(pallets),
         builds=len(builds_wire),
@@ -278,6 +294,7 @@ def assemble_result(
         strategy=strategy,
         plan=plan_name,
         top_only_pallets=top_only_pallets,
+        max_cog_offset_mm=max_cog_offset_mm,
     )
     meta = MixedMeta(
         timings_ms={},

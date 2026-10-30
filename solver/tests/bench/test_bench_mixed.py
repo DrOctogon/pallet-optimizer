@@ -67,7 +67,7 @@ from concurrent.futures import ProcessPoolExecutor
 import pytest
 from palletopt_solver.mixed.build import build_mixed_pallets
 from palletopt_solver.mixed.limits import MAX_PALLETS, MAX_TOTAL_CASES, POOL_MIN_SKUS, raw_lower_bound
-from palletopt_solver.mixed.models import MixedPalletInputs, MixedPalletResult, MixedSku
+from palletopt_solver.mixed.models import MixedConstraints, MixedPalletInputs, MixedPalletResult, MixedSku
 from palletopt_solver.mixed.skulayer import _sku_payload, harvest_job
 
 from .mixed_instances import (
@@ -343,4 +343,47 @@ def test_bench_mixed_worst_legal_request(mixed_pool: ProcessPoolExecutor) -> Non
     print(f"  meta.timings_ms={result.meta.timings_ms}")
     assert pool_elapsed <= STRESS_TARGET_S, (
         f"worst-legal target ({STRESS_TARGET_S}s) missed: {pool_elapsed:.4f}s (R21, task S6-perf)"
+    )
+
+
+def _with_cog_limit(inputs: MixedPalletInputs, limit_mm: float) -> MixedPalletInputs:
+    """Task S9 (B2): re-request `inputs` with `constraints.max_cog_offset_mm`
+    set, ordinary pydantic construction against the public wire model."""
+    constraints = MixedConstraints(
+        max_load_height_mm=inputs.constraints.max_load_height_mm,
+        max_gross_weight_kg=inputs.constraints.max_gross_weight_kg,
+        min_support_frac=inputs.constraints.min_support_frac,
+        max_cog_offset_mm=limit_mm,
+    )
+    return MixedPalletInputs(
+        schema_version=inputs.schema_version,
+        mode=inputs.mode,
+        skus=inputs.skus,
+        pallet=inputs.pallet,
+        constraints=constraints,
+    )
+
+
+@pytest.mark.bench
+def test_bench_mixed_worst_legal_request_with_cog_limit(mixed_pool: ProcessPoolExecutor) -> None:
+    """Task S9 criterion 5: with a 100 mm `max_cog_offset_mm` limit on
+    the worst legal instance, <= 5.0s pooled -- the same target as the
+    no-limit case above, confirming B7's memoized per-layer moments
+    (and the B7-adjacent `_column_k_respecting_balance` single-layer
+    probe in `plans.separate_plan`) keep the limited path just as fast,
+    not a separate, slower code path."""
+    base_inputs = many_small_150(5, [100, 110, 120])
+    inputs = _with_cog_limit(base_inputs, 100.0)
+
+    pool_elapsed, result = _min_timing(inputs, executor=mixed_pool)
+    serial_elapsed, _serial_result = _min_timing(inputs, executor=None)
+    assert result.summary.pallets <= MAX_PALLETS
+    mark = "OK" if pool_elapsed <= STRESS_TARGET_S else "MISS"
+    print()
+    print(
+        f"worst-legal + 100mm cog limit: pallets={result.summary.pallets} "
+        f"pool={pool_elapsed:.4f}s target={STRESS_TARGET_S:.2f}s serial(info)={serial_elapsed:.4f}s  {mark}"
+    )
+    assert pool_elapsed <= STRESS_TARGET_S, (
+        f"worst-legal-with-100mm-limit target ({STRESS_TARGET_S}s) missed: {pool_elapsed:.4f}s (task S9)"
     )

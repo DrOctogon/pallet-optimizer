@@ -21,16 +21,34 @@ The oracle also recomputes the vertical stack (R13): each layer's
 cumulative `z_mm` and `height_mm`, and every placement's `z_mm`/`dz_mm`
 against them, so a cross-layer 3-D collision from a mis-stacked cumulative
 z cannot pass even though the overlap check itself is only within a layer.
+
+Phase 4.1 (task T2, spec §2 B1-B6) extends this with the load balance
+checks, written from the design spec alone, without reading `stacking.py`,
+`builds.py`, `build.py`, `plans.py`, `stack.py` or `layers.py`: the load's
+centre-of-gravity offset (B1) is recomputed from the placements and
+compared to the wire `cog_offset_mm` within 0.1 mm; when a limit is set
+(`constraints.max_cog_offset_mm`, B2), every bottom-up prefix stack of a
+multi-layer build is checked with B4's exact-integer within-limit test
+(no floats, no square root); `cog_within_limit` (B5) and
+`MixedSummary.max_cog_offset_mm` (B6) are checked against the independent
+recomputation. Until `PalletBuild.cog_offset_mm`/`.cog_within_limit` and
+`MixedSummary.max_cog_offset_mm` exist on the wire models (task S9), these
+checks are a no-op (the fields are simply absent), so every oracle call
+already exercised by task T1's self-check and the criterion-5 property
+test keeps passing unaffected.
 """
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 from fractions import Fraction
 
 from palletopt_solver import units
 from palletopt_solver.mixed.models import MixedPalletInputs, MixedPalletResult, PalletBuild
+
+_MISSING = object()  # sentinel: a Phase 4.1 balance field not yet on the wire model (pre-S9)
 
 
 @dataclass(frozen=True)
@@ -81,6 +99,10 @@ def check_result(inputs: MixedPalletInputs, result: MixedPalletResult) -> list[s
     max_load_height_um = units.q_floor(inputs.constraints.max_load_height_mm)
     max_gross_mg = units.qw_floor(inputs.constraints.max_gross_weight_kg)
     min_support_ppm = round(inputs.constraints.min_support_frac * 1_000_000)
+    # B2: additive, optional constraint -- `getattr` so every call made
+    # before task S9 lands `MixedConstraints.max_cog_offset_mm` still
+    # behaves as "no limit" instead of raising.
+    max_cog_offset_mm = getattr(inputs.constraints, "max_cog_offset_mm", None)
 
     placed_per_sku: dict[str, int] = defaultdict(int)
 
@@ -95,6 +117,7 @@ def check_result(inputs: MixedPalletInputs, result: MixedPalletResult) -> list[s
             max_load_height_um=max_load_height_um,
             max_gross_mg=max_gross_mg,
             min_support_ppm=min_support_ppm,
+            max_cog_offset_mm=max_cog_offset_mm,
         )
         violations.extend(build_violations)
         for sku_id, count in build_placed.items():
@@ -131,6 +154,21 @@ def check_result(inputs: MixedPalletInputs, result: MixedPalletResult) -> list[s
                 f"unplaceable {total.unplaceable} != requested {total.requested}"
             )
 
+    # B6: `MixedSummary.max_cog_offset_mm` is the maximum over builds (0
+    # for no builds). Checked only once every build in the result carries
+    # `cog_offset_mm` (pre-S9, the field is simply absent everywhere).
+    wire_max_cog = getattr(result.summary, "max_cog_offset_mm", _MISSING)
+    if wire_max_cog is not _MISSING:
+        raw_offsets = [getattr(b, "cog_offset_mm", _MISSING) for b in result.builds]
+        if all(offset is not _MISSING for offset in raw_offsets):
+            build_offsets: list[float] = [offset for offset in raw_offsets if isinstance(offset, float)]
+            expected_max_cog = max(build_offsets, default=0.0)
+            if abs(expected_max_cog - wire_max_cog) > 0.1:
+                violations.append(
+                    f"summary: max_cog_offset_mm {wire_max_cog:.3f} mm does not match the "
+                    f"maximum build cog_offset_mm {expected_max_cog:.3f} mm"
+                )
+
     return violations
 
 
@@ -145,6 +183,7 @@ def _check_build(
     max_load_height_um: int,
     max_gross_mg: int,
     min_support_ppm: int,
+    max_cog_offset_mm: float | None,
 ) -> tuple[list[str], dict[str, int]]:
     """Criterion-5 checks for one build's layer sequence (once; `copies` is
     not a factor here -- every physical copy shares the same geometry)."""
@@ -192,6 +231,7 @@ def _check_build(
     )
     violations.extend(_check_build_order(tag, layers))
     violations.extend(_check_vertical_stack(tag, build, layers, pallet_h_um))
+    violations.extend(_check_balance(tag, build, layers, deck_l, deck_w, max_cog_offset_mm))
 
     return violations, dict(placed)
 
@@ -436,5 +476,128 @@ def _check_vertical_stack(
         violations.append(
             f"{tag}: wire load_height_mm {units.mm(wire_load_height_um)} mm does not match "
             f"pallet height + the sum of layer heights ({units.mm(total_load_height_um)} mm)"
+        )
+    return violations
+
+
+def _layer_moments(cases: list[_CaseView]) -> tuple[int, int, int]:
+    """B1/B4: one layer's weight `W` (mg) and `(Mx, My)` moments about the
+    deck origin -- `wi * (2*xi + dxi)` and `wi * (2*yi + dyi)`, µm·mg,
+    exact integers. Doubling the case centre instead of halving it keeps
+    every term an integer (B4)."""
+    w = sum(c.weight_mg for c in cases)
+    mx = sum(c.weight_mg * (2 * c.rect.x + c.rect.dx) for c in cases)
+    my = sum(c.weight_mg * (2 * c.rect.y + c.rect.dy) for c in cases)
+    return w, mx, my
+
+
+def _within_cog_limit(w: int, mx: int, my: int, deck_l: int, deck_w: int, limit_um: int) -> bool:
+    """B4: exact-integer within-limit test for one stack (a build or a
+    bottom-up prefix of one). `deck_l`/`deck_w` are the full deck
+    length/width in µm -- B4's `Lx`/`Ly`, "the deck centre doubled". No
+    floats and no square root appear in this comparison; `w == 0` (an
+    empty stack, or one with zero recorded weight) always passes because
+    both sides of the inequality collapse to 0."""
+    lhs = (mx - w * deck_l) ** 2 + (my - w * deck_w) ** 2
+    rhs = (2 * w * limit_um) ** 2
+    return lhs <= rhs
+
+
+def _recompute_cog_offset_mm(w: int, mx: int, my: int, deck_l: int, deck_w: int) -> float:
+    """B1: the load's centre-of-gravity offset in mm from the deck centre
+    for one stack. A stack with no weight has offset 0 (B1: "a build with
+    no placements has offset 0" -- the same degenerate case applies to
+    any zero-weight prefix)."""
+    if w == 0:
+        return 0.0
+    cog_x_um = mx / (2 * w)
+    cog_y_um = my / (2 * w)
+    dx_um = cog_x_um - deck_l / 2
+    dy_um = cog_y_um - deck_w / 2
+    return math.hypot(dx_um, dy_um) / 1000.0
+
+
+def _check_balance(
+    tag: str,
+    build: PalletBuild,
+    layers: list[list[_CaseView]],
+    deck_l: int,
+    deck_w: int,
+    max_cog_offset_mm: float | None,
+) -> list[str]:
+    """Phase 4.1 (B1-B6): recompute the load's centre-of-gravity offset
+    and, when a limit is set, the exact-integer within-limit test (B4) at
+    every bottom-up prefix stack -- independent of `stacking.can_add`'s
+    own enforcement (B3). A no-op until `PalletBuild.cog_offset_mm` and
+    `.cog_within_limit` exist on the wire model (task S9).
+
+    B3: a single layer on an empty pallet is always accepted regardless
+    of the limit, so only prefixes of >= 2 layers are checked here -- the
+    first layer's own prefix is exempt by rule, not by omission.
+    """
+    cog_offset_mm = getattr(build, "cog_offset_mm", _MISSING)
+    cog_within_limit = getattr(build, "cog_within_limit", _MISSING)
+    if cog_offset_mm is _MISSING or cog_within_limit is _MISSING:
+        return []
+    assert isinstance(cog_offset_mm, float)
+
+    violations: list[str] = []
+
+    prefix_moments: list[tuple[int, int, int]] = []
+    cum_w = cum_mx = cum_my = 0
+    for cases in layers:
+        dw, dmx, dmy = _layer_moments(cases)
+        cum_w += dw
+        cum_mx += dmx
+        cum_my += dmy
+        prefix_moments.append((cum_w, cum_mx, cum_my))
+
+    final_w, final_mx, final_my = prefix_moments[-1] if prefix_moments else (0, 0, 0)
+    recomputed_offset_mm = _recompute_cog_offset_mm(final_w, final_mx, final_my, deck_l, deck_w)
+    if abs(recomputed_offset_mm - cog_offset_mm) > 0.1:
+        violations.append(
+            f"{tag}: cog_offset_mm {cog_offset_mm:.3f} mm does not match the recomputed "
+            f"load CoG offset {recomputed_offset_mm:.3f} mm"
+        )
+
+    if max_cog_offset_mm is None:
+        if cog_within_limit is not None:
+            violations.append(
+                f"{tag}: cog_within_limit is {cog_within_limit!r}, expected null (B5: no limit is set)"
+            )
+        return violations
+
+    limit_um = units.q_floor(max_cog_offset_mm)
+    n_layers = len(layers)
+
+    if n_layers <= 1:
+        # B5: a one-layer build is always built, limit or not; its own
+        # `cog_within_limit` just reports whether its single layer
+        # happens to be within the limit.
+        w1, mx1, my1 = prefix_moments[0] if prefix_moments else (0, 0, 0)
+        within = _within_cog_limit(w1, mx1, my1, deck_l, deck_w, limit_um)
+        if cog_within_limit != within:
+            violations.append(
+                f"{tag}: cog_within_limit is {cog_within_limit!r}, expected {within!r} "
+                f"for its single layer (B5)"
+            )
+        return violations
+
+    all_prefixes_within = True
+    for k in range(1, n_layers):  # bottom-up prefixes of 2..n_layers layers (B3)
+        wk, mxk, myk = prefix_moments[k]
+        if not _within_cog_limit(wk, mxk, myk, deck_l, deck_w, limit_um):
+            all_prefixes_within = False
+            prefix_offset_mm = _recompute_cog_offset_mm(wk, mxk, myk, deck_l, deck_w)
+            violations.append(
+                f"{tag}: the stack through layer {k} (of {n_layers} layers, 0-indexed) has "
+                f"load CoG offset {prefix_offset_mm:.3f} mm, over the {max_cog_offset_mm:.3f} mm "
+                "limit (B3)"
+            )
+
+    if cog_within_limit != all_prefixes_within:
+        violations.append(
+            f"{tag}: cog_within_limit is {cog_within_limit!r}, expected {all_prefixes_within!r} "
+            f"across its {n_layers} bottom-up prefixes against the {max_cog_offset_mm:.3f} mm limit"
         )
     return violations
