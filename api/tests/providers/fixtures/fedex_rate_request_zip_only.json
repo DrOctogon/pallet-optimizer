@@ -1,0 +1,15 @@
+{
+  "accountNumber": {"value": "acct_fake_123"},
+  "requestedShipment": {
+    "shipper": {"address": {"postalCode": "93101", "countryCode": "US"}},
+    "recipient": {"address": {"postalCode": "10001", "countryCode": "US"}},
+    "pickupType": "DROPOFF_AT_FEDEX_LOCATION",
+    "rateRequestType": ["ACCOUNT", "LIST"],
+    "requestedPackageLineItems": [
+      {
+        "weight": {"units": "LB", "value": 26.5},
+        "dimensions": {"length": 16, "width": 12, "height": 10, "units": "IN"}
+      }
+    ]
+  }
+}

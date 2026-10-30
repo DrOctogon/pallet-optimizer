@@ -1,0 +1,7 @@
+{
+  "_source": "doc-derived: https://developer.fedex.com/api/en-us/catalog/rate/v1/docs.html (errors[] envelope unconfirmed)",
+  "transactionId": "fake-txn-err-2",
+  "errors": [
+    {"code": "RATE.INVALID.PACKAGE", "message": "Package dimensions are invalid"}
+  ]
+}

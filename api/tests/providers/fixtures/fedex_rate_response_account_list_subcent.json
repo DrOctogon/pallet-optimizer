@@ -1,0 +1,15 @@
+{
+  "transactionId": "fake-txn-0001",
+  "output": {
+    "rateReplyDetails": [
+      {
+        "serviceType": "FEDEX_GROUND",
+        "serviceName": "FedEx Ground",
+        "ratedShipmentDetails": [
+          {"rateType": "ACCOUNT", "totalNetCharge": 2.675},
+          {"rateType": "LIST", "totalNetCharge": 3.50}
+        ]
+      }
+    ]
+  }
+}

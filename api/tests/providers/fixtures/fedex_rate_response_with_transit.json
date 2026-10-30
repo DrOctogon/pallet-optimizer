@@ -1,0 +1,15 @@
+{
+  "_source": "doc-derived: https://developer.fedex.com/api/en-us/catalog/rate/v1/docs.html (commit/transit field names unconfirmed)",
+  "output": {
+    "rateReplyDetails": [
+      {
+        "serviceType": "FEDEX_GROUND",
+        "serviceName": "FedEx Ground",
+        "commit": {"transitDays": 3, "dateDetail": {"deliveryDate": "2026-11-10"}},
+        "ratedShipmentDetails": [
+          {"rateType": "ACCOUNT", "totalNetCharge": 12.00}
+        ]
+      }
+    ]
+  }
+}
