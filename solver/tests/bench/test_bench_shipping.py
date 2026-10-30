@@ -18,7 +18,14 @@ from palletopt_solver.shipping.freight import shipment_estimate
 from palletopt_solver.shipping.models import HandlingUnitIn
 from palletopt_solver.shipping.rules import RULES_2026
 
-LOAD_VEHICLE_TARGET_S = 0.5
+# Spec §5.1 as revised by controller ruling R7 (measured 2026-10-29): the
+# load_vehicle path's cost is per footprint and spikes on small odd
+# footprints (a single 903x680 mm unit took 507 ms), so a footprint-count
+# gate can't bound the worst case -- 2 awkward footprints already hit
+# 624 ms. The worst case is budgeted at 1.0 s instead (measured 0.87 s at 8),
+# and standard pallet sizes must stay fast.
+LOAD_VEHICLE_TARGET_S = 1.0
+STANDARD_PALLETS_TARGET_S = 0.1
 CLOSED_FORM_TARGET_S = 0.02
 
 _WARMUP_RUNS = 1
@@ -79,7 +86,35 @@ def test_bench_load_vehicle_path_8_awkward_footprints() -> None:
     _print_row("load_vehicle: 8 awkward footprints, 20 units each", elapsed, LOAD_VEHICLE_TARGET_S)
     assert elapsed <= LOAD_VEHICLE_TARGET_S, (
         f"load_vehicle path took {elapsed:.4f}s for 8 footprints, over the {LOAD_VEHICLE_TARGET_S}s "
-        "budget (spec §5.1) -- report NEEDS_CONTEXT with this number rather than changing the cut-off"
+        "budget (spec §5.1, ruling R7)"
+    )
+
+
+@pytest.mark.bench
+def test_bench_load_vehicle_path_8_standard_pallets() -> None:
+    # The common case: 8 distinct real-world pallet footprints (GMA, EUR,
+    # ISO 1200x1000, square and US variants) on the load_vehicle path.
+    sizes = [
+        (1219.2, 1016.0),
+        (1200.0, 800.0),
+        (1200.0, 1000.0),
+        (1016.0, 1016.0),
+        (1219.2, 1219.2),
+        (1140.0, 1140.0),
+        (1066.8, 1066.8),
+        (1219.2, 1066.8),
+    ]
+    hus = [
+        HandlingUnitIn(
+            ref=f"P{i}", length_mm=length, width_mm=width, height_mm=1500.0, weight_kg=500.0, count=10
+        )
+        for i, (length, width) in enumerate(sizes)
+    ]
+    elapsed = _min_timing(hus)
+    _print_row("load_vehicle: 8 standard pallet footprints", elapsed, STANDARD_PALLETS_TARGET_S)
+    assert elapsed <= STANDARD_PALLETS_TARGET_S, (
+        f"load_vehicle path took {elapsed:.4f}s for 8 standard pallet footprints, over the "
+        f"{STANDARD_PALLETS_TARGET_S}s budget (spec §5.1, ruling R7)"
     )
 
 

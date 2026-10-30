@@ -257,7 +257,7 @@ class CredentialStore(Protocol):
   - EasyPost: `GET /v2/carrier_accounts` (it also lists the carriers on the account);
   - USPS, FedEx and Loadsmart: obtain an OAuth token;
   - FedEx with `freight_account_number`: after Gate G-FX ships, also one minimal LTL rate call in the test environment only. Before it ships, the response says "parcel OK; LTL check after FedEx Freight setup" (A-I4).
-- **Origin check (A-I1):** the carriers routes and both quote routes reject (403) any request whose `Origin` header is **missing, `null`, or not exactly the app's own origin**. Default-deny matters most for the simple `POST .../test` and the quote POSTs, which a browser sends cross-origin without a preflight. `PUT`/`DELETE` are already blocked by the preflight (no CORS middleware), so the check there is defence in depth. The allowed origins come from config: the dev server and e2e origins, and the same-origin production host later. Every POST also requires `Content-Type: application/json`.
+- **Origin check (A-I1):** the carriers routes and both quote routes reject (403) any request whose `Origin` header is **missing, `null`, or not exactly the app's own origin**. The single exception (ruling R5) is `GET /api/carriers`: it accepts a *missing* Origin, because browsers omit Origin on same-origin GETs, the response holds no secrets, and without CORS a cross-origin page can't read it. A present `null` or foreign Origin is still a 403. Default-deny matters most for the simple `POST .../test` and the quote POSTs, which a browser sends cross-origin without a preflight. `PUT`/`DELETE` are already blocked by the preflight (no CORS middleware), so the check there is defence in depth. The allowed origins come from config: the dev server and e2e origins, and the same-origin production host later. Every POST also requires `Content-Type: application/json`.
 
 ### 3.4 HTTP client
 
@@ -345,7 +345,11 @@ The HTTP status of our endpoint is 200 whenever validation passes; provider fail
 
 ## 5. Limits and performance
 
-1. `/api/shipping/estimate`: ≤ 20 ms for 200 packages plus 60 handling units, excluding `load_vehicle`. With `trucks_53ft`, ≤ 500 ms at 8 distinct footprints (the `load_vehicle` path), serial, in-process, measured by a bench test. Above 8 footprints the closed-form path (§2.5) keeps the whole call ≤ 20 ms. The plan's first estimate task measures `load_vehicle` at 8 awkward footprints. If it misses 500 ms, the cut-off drops (to 4) rather than the budget rising, and the measured numbers go into this section.
+1. `/api/shipping/estimate`: ≤ 20 ms for 200 packages plus 60 handling units, excluding `load_vehicle`. Above 8 distinct footprints the closed-form path (§2.5) keeps the whole call ≤ 20 ms (measured 0.1 ms at 60 lines). **Revised by ruling R7 after measurement (2026-10-29):** the `load_vehicle` path's cost is per footprint, not per count. It spikes on small odd footprints: a single 903 × 680 mm unit took 507 ms, 2 awkward footprints 624 ms worst case, and 8 awkward footprints 0.87 s. Lowering the 8-footprint cut-off to 4 would not meet the original 500 ms (698 ms worst at 4), so the cut-off stays at 8 and the budget is restated, with bench tests for both:
+   - 8 **standard** pallet footprints (GMA, EUR, ISO and US squares) take **≤ 100 ms** (measured 23 ms);
+   - the worst case at 8 **awkward** footprints takes **≤ 1.0 s** (measured 0.87 s).
+
+   The estimate runs only from the freight panel, never on every keystroke of the case designer (which sends packages only), so a rare 1 s estimate is acceptable.
 2. Quote endpoints: ≤ 15 s wall-clock by construction (§4.3). Each adapter's own overhead (parsing and normalising) is ≤ 5 ms for a 30-service response, measured against the fixtures.
 3. Calls per request: parcel ≤ 5 packages × 3 providers = 15 carrier calls; freight ≤ 2 (LTL plus FTL) plus parcel ≤ 5 × 3.
 4. No automatic quoting (C4). The web never fires a quote request without a button press.
@@ -484,3 +488,5 @@ Reviews: `docs/superpowers/specs/reviews/p6-{architect,product,math}-review.md`.
 | P-I6, P-I7, P-M2, P-M4 untested UI | Accepted. Criterion 10a | §8 |
 | P-M1 "Cheapest to ship" overclaims | Accepted. "Cheapest of these 5" | §1.2 |
 | P-M3 "stackable" effect | Accepted. Informational, passed to LTL when supported | §2.3 |
+| R5 (build) `GET /api/carriers` with no Origin | Accepted. Missing Origin allowed on that GET only | §3.3 |
+| R7 (build) `load_vehicle` bench missed 500 ms | Measured. The count gate can't bound per-footprint cost, so the cut-off stays 8; budget restated (standard ≤ 100 ms, awkward worst ≤ 1.0 s) | §5.1 |
