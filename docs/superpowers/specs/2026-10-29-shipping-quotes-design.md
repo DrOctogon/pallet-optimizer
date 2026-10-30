@@ -1,0 +1,403 @@
+# Phase 6 — Shipping estimates and live quotes (design)
+
+**Status:** draft for review (2026-10-29). Tyler approved the design in chat on 2026-10-29: "Approve: write the spec and plan as designed". He chose Loadsmart for truckload and allowed a live check with his EasyPost test key. This phase builds on the merged Phases 1–4.1 (`main` at `150ebd5`). Everything in the earlier specs holds unless this file changes it.
+
+Research: `docs/research/shipping-quotes/` (0 decisions and controller verification, 1 parcel APIs, 2 freight APIs, 3 shipping rules, 4 codebase seams, 5 market, 6–7 wire contracts).
+
+**Clean room:** "TOPS" never appears in code, UI, tests, docs or commit messages.
+
+---
+
+## 0. Decisions
+
+### 0.1 Owner decisions (Tyler, 2026-10-29)
+
+| # | Decision |
+|---|---|
+| D1 | **Quotes only.** Nothing is bought: no labels, no freight booking, no bills of lading. |
+| D2 | **Each user connects their own carrier accounts** and sees their own negotiated rates. This is also the SaaS model, so nothing assumes one global key. |
+| D3 | **Freight scope is domestic US**: less-than-truckload (LTL) pallets and full truckload (FTL, 53'/48' dry van). No ocean or air. |
+| D4 | **Providers:** EasyPost (Tyler has an account), USPS (direct), FedEx (direct; the same developer project covers parcel rates and FedEx Freight LTL), and **Loadsmart ShipperGuide** for truckload. |
+| D5 | **Build in the local app now.** Keep it SaaS-ready: credentials sit behind a store keyed by organisation, and the local app uses one organisation, `local`. |
+| D6 | **Live check:** the controller may run one live EasyPost check with Tyler's **test** key, which is stored only on the API side. |
+
+### 0.2 Controller defaults (reasoned; Tyler may override)
+
+| # | Default | Why |
+|---|---|---|
+| C1 | **Every rule is US units on the wire to carriers; the app's wire stays mm/kg.** The API converts. Dimensions are rounded **up** to the whole inch for every carrier. Weights are converted exactly and then rounded up: to 0.1 oz for EasyPost, to 0.1 lb for the others. | USPS's 2026 rule is "round up" (Federal Register 2026-09785). FedEx and UPS consumer pages say "nearest" while secondary sources report round-up. Round-up never under-quotes. The research flags this disagreement. |
+| C2 | **The shipping rules are dated data, not logic.** One Python module holds a `RuleSet` with `effective_from`, a source URL per value, and the 2026 values (§2.4). | Carriers change divisors and thresholds every year. USPS went from 166 to 139 on 2026-07-12. |
+| C3 | **Estimates run without any account** (§2): DIM weight, billable weight, surcharge and limit flags, NMFC density class, linear feet, and trucks needed. | They're useful before anyone connects a carrier, and they're the inputs a quote needs anyway. |
+| C4 | **Quotes run only when the user asks**, never automatically. Each request is capped (§5.3), and results carry a "quoted at" time. | Carrier calls are slow (100–1,000+ ms), metered and rate-limited, while the geometry solves take 2–800 ms (research 4, measured). |
+| C5 | **Quotes are kept out of share links, projects and PDFs** in this phase. Saved lanes and quote history are local data (§6). | Prices expire. Lanes are private addresses. It also avoids a new share/project schema version. A PDF quote section is listed as a next step. |
+| C6 | **Credentials live in a local file the API owns** (`PALLETOPT_CREDENTIALS`, default `api/data/credentials.json`, file mode 0600, written atomically). They are never stored in the SQLite DB, never returned by any endpoint, and never logged. | It keeps the DB free of secrets and needs no new dependency. The SaaS phase swaps in an encrypted per-org store behind the same interface (§3.2). |
+| C7 | **`httpx` moves from the dev group to the API's runtime dependencies.** It's already in `uv.lock` at 0.28.1, so no new package is added. Calls are synchronous inside the threadpool routes FastAPI already uses. Providers run in parallel on a dedicated I/O thread pool (8 workers), never on the geometry `case_executor`. | Research 4 §3 and §7. |
+| C8 | **Money is integer cents plus an ISO currency** on our wire (`amount_cents`, `currency`). Carrier decimal strings are parsed with `Decimal` and rounded half-up to cents. | No floats for money. |
+| C9 | **Outbound hosts are allow-listed per provider and environment** (§3.4). No URL ever comes from user input. | Prevents SSRF. Test and production keys can't be mixed up. |
+| C10 | **A deterministic `fake` provider** exists only when `PALLETOPT_QUOTES_FAKE=1`. It is used by e2e and the visual checks. It is never listed or callable otherwise, and its rates are labelled `test`. | The e2e suite needs quotes without the network. |
+
+### 0.3 Not in this phase
+
+Buying labels, freight booking, BOLs, pickups and tracking (D1). International shipments, ocean and air (D3). PDF quote sections. Quotes in share links or projects. UPS direct (EasyPost covers UPS when a user connects a UPS account there). uShip, which is invite-only (research 0). Uber Freight, which needs staff approval. Market-rate overlays (DAT, Greenscreens). Fuel-surcharge tables (carriers include fuel in their quoted totals). CO2 estimates. Multi-user and multi-org (Phase 5).
+
+---
+
+## 1. User-visible behaviour
+
+### 1.1 Carriers dialog (top bar → **Carriers**)
+
+- **One row per provider** (EasyPost, USPS, FedEx, Loadsmart), each with a status: *Not connected* / *Connected · Test* / *Connected · Production* / *Error: …*.
+- **Connect / Edit** opens a form with that provider's fields (§3.1) and an environment choice (Test / Production). Secret fields are write-only: after saving, they show `••••1234` (the last 4 characters) and can't be read back.
+- **Test connection** makes the cheapest authenticated call for that provider (§3.3) and shows *OK* or the error.
+- **Disconnect** deletes the stored credentials.
+- **Help link:** each row links to the vendor's sign-up page, with one line saying what to request (e.g. "Loadsmart: create a ShipperGuide shipper account, then ask your Account Manager for API access").
+
+### 1.2 Case designer: parcel estimates and quotes
+
+- **New columns in the candidate table:** **Billable wt** (the FedEx/UPS value, per C1) and **Parcel flags**. The flags are compact badges, each with a tooltip naming the rule (§2.2): `AH` (additional handling), `Large`, `Over max`, `USPS nonstd`, `USPS oversize`, `USPS over max`. They're computed for every candidate from `outside_mm` and `gross_weight_kg` by one `/api/shipping/estimate` call per result set. A result has ≤ 200 candidates (casedesign limits), and the call is cheap.
+- **Shipping panel** for the selected candidate:
+  - **Parcel check:** dimensions in inches, actual and billable weight per carrier, USPS DIM shown as "not applied" when the case is ≤ 1 ft³, and each flag explained in a sentence.
+  - **Quote this case:** a lane form (ship-from ZIP, ship-to ZIP, residential destination, ship date; a saved lane can be picked). Pressing **Get parcel quotes** quotes **1 case**. The rate table shows carrier, service, price, transit days, rate kind and **cost per unit** (price ÷ `units_per_case`).
+  - **Compare top 5 by cost per unit:** quotes the first five candidates in the current table order in one request. The table shows each candidate's cheapest service and its cost per unit, and badges the lowest as "Cheapest to ship". This is the differentiator: case designs ranked by real shipping cost per unit.
+
+### 1.3 Pallet tool and Mixed pallet: freight estimates and quotes
+
+- **Freight panel** under the results:
+  - **Handling units.** Pallet tool: one line for the selected solution, with the pallet count set by the user (default 1). Mixed pallet: one line per build × copies. Each line shows the handling-unit dimensions (§2.3), weight, density (lb/ft³) and NMFC class.
+  - **Shipment summary:** total pallets, total weight, **linear feet** of trailer floor (§2.3), and **trucks needed** for a 53' dry van (§2.3, via the existing vehicle solver).
+  - **Get freight quotes:** a lane form (ZIPs, pickup date, the accessorials liftgate pickup / liftgate delivery / residential delivery / limited-access pickup / limited-access delivery / inside delivery / appointment, and "stackable" per line, default off). It returns:
+    - an **LTL** table (FedEx Freight services: price, transit days, quote number, expiry);
+    - a **Truckload** table (Loadsmart: equipment, price, quote id, expiry). Truckload is requested only when the shipment is ≥ 6 pallets or ≥ 10,000 lb, or when the user ticks "Also quote truckload". Below those thresholds a truckload quote is rarely sensible; the thresholds are controller defaults stored in the RuleSet;
+    - a **Compare modes** strip with the cheapest parcel / LTL / truckload option, each with total and cost per unit, and the cheapest highlighted.
+  - **Parcel mode** is available when the order has ≤ 200 cases and every case passes the parcel limits (§2.2). The order is quoted as identical parcels (each distinct case quoted once and multiplied by its quantity), labelled "N × single-parcel rate (estimate)".
+- **Units:** the panel follows the app's unit toggle for dimensions and weight. Money is always USD with two decimals.
+
+### 1.4 Result states (all quote tables)
+
+- *Not connected:* no provider is connected for this mode. The table says so and links to Carriers.
+- *Loading:* per provider, so a fast provider's rows can arrive while a slower one is still running (the response is one JSON document; the UI shows a spinner per provider row until the response arrives).
+- *Partial:* each provider succeeds or fails on its own. A failed provider shows one row with its error code and message (§4.4). The others still show.
+- *Test rates:* rows from a test-environment key carry a **TEST** badge, and the panel header says "Test rates are not real prices".
+- *Stale:* once the inputs that fed a quote change, the quote table is dimmed with "Inputs changed — quote again". Quotes are never refreshed automatically.
+- **Footer on every quote table:** "Quotes are estimates from your carrier accounts at {time}. Final charges are set by the carrier."
+
+### 1.5 Quote history and saved lanes
+
+- **History** (top bar → Carriers dialog → **History** tab): the last 500 quotes (time, tool, lane, cheapest price, providers). Each can be expanded to its full lines. **Export CSV** (one row per rate line) and **Clear history** are available.
+- **Saved lanes:** the lane form has **Save lane** (name, from, to, residential, accessorials) and a picker.
+
+---
+
+## 2. Shipping estimates (no account needed)
+
+**Where:** a new pure package `solver/src/palletopt_solver/shipping/` (no I/O, like the rest of `solver/`):
+- `rules.py` holds the RuleSet data;
+- `parcel.py` holds `parcel_estimate`;
+- `freight.py` holds `nmfc_class`, `handling_unit_estimate` and `shipment_estimate`;
+- `models.py` holds the wire models, `_Wire`-style: frozen, `extra="forbid"`.
+
+### 2.1 Units
+
+- `inch_up(mm) = ceil(mm / 25.4 − 1e-9)`. The epsilon keeps exact inch values (e.g. 1219.2 mm = 48 in) from rounding to 49.
+- `lb(kg) = kg / 0.45359237`.
+- `girth(L, W, H)`: sort the three dimensions so L is the longest; girth = 2·(W + H); "length + girth" = L + 2·(W + H).
+
+### 2.2 Parcel estimate (per package)
+
+Input: `length_mm`, `width_mm`, `height_mm`, `weight_kg`. Output, per carrier family (`fedex`, `ups`, `usps`):
+
+- `dims_in` (sorted, rounded up), `cube_in3`, `actual_lb` (to 3 dp), `actual_lb_up` (= ceil(actual_lb − 1e-9)), `dim_lb` (null when not applied), `billable_lb` = max(`actual_lb_up`, `dim_lb` or 0).
+- **DIM:**
+  - FedEx and UPS: always `ceil(cube / 139)`, divisor from the RuleSet;
+  - USPS: `ceil(cube / 139)` only when `cube > 1728`, otherwise null; DIM above 70 lb is billed at 70 (a flag notes it).
+- **Flags** (each a code plus the rule text and source):
+  - **FedEx `AH`:** longest > 48 in, or second-longest > 30 in, or `actual_lb` > 50, or L+girth > 105 in.
+  - **UPS `AH`:** longest > 48, or second-longest > 30, or `actual_lb` > 50, or cube > 10,368 in³.
+  - **UPS `Large`:** L+girth > 130, or longest > 96, or cube > 17,280, or `actual_lb` > 110. When `Large` applies, UPS `AH` is suppressed (UPS rule) and billable becomes max(billable, 90).
+  - **FedEx and UPS `Over max`:** `actual_lb` > 150, or longest > 108, or L+girth > 165. FedEx Ground's limits; UPS daily rates. The 157 vs 165 in UPS disagreement in research 3 resolves to 165 for daily-rate accounts.
+  - **USPS `USPS over max`:** `actual_lb` > 70, or L+girth > 130.
+  - **USPS `USPS oversize`:** 108 < L+girth ≤ 130.
+  - **USPS `USPS nonstd`**, with sub-codes:
+    - `length_22_30`: 22 < longest ≤ 30;
+    - `length_over_30`: longest > 30;
+    - `volume_over_2ft3`: cube > 3,456 in³.
+- **Worked examples** (computed with the shipping math by `p6-research/spec_numbers.py`; they become tests):
+
+| # | Case (mm, kg) | dims_in | cube | actual→up | DIM FX/UPS | USPS DIM | Billable FX/UPS / USPS | Flags |
+|---|---|---|---|---|---|---|---|---|
+| E1 | 400×300×250, 12 | 16,12,10 | 1,920 | 26.455→27 | 14 | 14 | 27 / 27 | none |
+| E2 | 600×500×400, 5 | 24,20,16 | 7,680 | 11.023→12 | 56 | 56 | 56 / 56 | USPS nonstd length_22_30, volume_over_2ft3 |
+| E3 | 1250×400×300, 20 | 50,16,12 | 9,600 | 44.092→45 | 70 | 70 | 70 / 70 | FedEx AH (longest 50 > 48; L+girth 106 > 105); UPS AH (longest > 48); USPS nonstd length_over_30, volume_over_2ft3 |
+| E4 | 300×200×150, 2 | 12,8,6 | 576 | 4.409→5 | 5 | null (≤ 1 ft³) | 5 / 5 | none |
+
+### 2.3 Freight estimate (per handling unit and per shipment)
+
+- **Handling unit** = one pallet as tendered. Its dimensions are the maximum of the pallet deck and the load's bounding box, by the load height *including the deck*:
+  - Pallet tool: `max(pallet.length_mm, load_length_mm)` × `max(pallet.width_mm, load_width_mm)` × `load_height_mm`.
+  - Mixed pallet: the deck, or the bounding box of every placement in the build if larger, × `load_height_mm`.
+  - The web sends these numbers; the server doesn't re-solve, because an estimate is about the stated dimensions. Weight is `gross_weight_kg` (load plus pallet).
+- **Density** = `lb(weight) / (L_in × W_in × H_in / 1728)`, with dimensions from `inch_up`, matching the NMFTA rule: the greatest dimensions including projections and the pallet, weight including the pallet.
+- **NMFC class** from the 13-band scale (NMFTA FCDC Procedures 2026, effective 2025-07-19). Each band is lower ≤ d < upper:
+
+  | Density (lb/ft³) | <1 | 1–<2 | 2–<4 | 4–<6 | 6–<8 | 8–<10 | 10–<12 | 12–<15 | 15–<22.5 | 22.5–<30 | 30–<35 | 35–<50 | ≥50 |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | Class | 400 | 300 | 250 | 175 | 125 | 100 | 92.5 | 85 | 70 | 65 | 60 | 55 | 50 |
+
+  The result is labelled "density-based class (estimate); commodities with handling, stowability or liability factors may classify differently" (NMFTA).
+- **Worked examples:**
+  - F1: the v4 contract example build B1 (`docs/contract/mixed-pallet-request.v4.example.json`). Handling unit 1219.2 × 1016 × 550 mm → 48 × 40 × 22 in = 24.4444 ft³. 218.258 lb gives density 8.9287 → **class 100**.
+  - F2: 48 × 40 × 48 in at 500 lb gives 9.3750 → **class 100** (NMFTA-consistent example).
+  - F3, a band edge: density exactly 10.0 → class 92.5; density 9.999 → 100.
+- **Linear feet:**
+  - Floor-loaded, single-high. Pallets per row across a 98 in van (the `us-53-van` preset inside width) = max(⌊98 / W_in⌋, ⌊98 / L_in⌋), using whichever orientation fits more across; the row depth is the other side. On a tie in pallets across, the orientation with the shorter row depth wins (48 × 40 GMA: 2 across either way → 40 in rows, the "turned" loading that gives 30 per 53' van).
+  - Linear ft = ⌈pallets / per_row⌉ × row_depth_in / 12, to 1 dp. Where lines differ, each line's pallets are placed in their own rows and the line totals summed.
+  - This is an estimate. Carriers apply their own volume rules: the RuleSet holds a `volume_ltl_linear_ft` = 12 advisory, and the shipment shows "May be rated as volume LTL" above it.
+- **Trucks needed (53' dry van):**
+  - Run the existing `load_vehicle` with the `us-53-van` preset. Each distinct line is a `UnitLoad` (handling-unit dims, weight, `units` = its count).
+  - Trucks = max over lines of ⌈line pallets / `units_per_vehicle`⌉ when there is a single line. With several lines it's a sum-of-fractions bound: ⌈Σ (line pallets / units_per_vehicle)⌉.
+  - It is labelled an estimate and is never shown as a load plan.
+  - Measured: GMA 1219.2 × 1016 × 1500 mm pallets fit **30 per van** at 600 kg (floor-limited) and **20 per van** at 900 kg (payload-limited at 40,000 lb), via the real solver.
+- **Truckload suggestion:** "Truckload may be cheaper" when total pallets ≥ `ftl_suggest_pallets` (6) or total lb ≥ `ftl_suggest_lb` (10,000). Both are RuleSet values.
+
+### 2.4 RuleSet (C2)
+
+A frozen dataclass, `RULES_2026`, with `effective_from = 2026-07-12` (the latest source change), holding:
+- the DIM divisors (fedex 139, ups 139, usps 139) and the USPS DIM threshold of 1,728 in³;
+- every §2.2 threshold;
+- the NMFC bands;
+- the van width of 98 in (from the preset);
+- `volume_ltl_linear_ft` 12, `ftl_suggest_pallets` 6, `ftl_suggest_lb` 10,000;
+- a `sources` dict mapping each field name to its URL and date, copied from research 3's constants table.
+
+`current_rules(today)` returns the newest RuleSet with `effective_from ≤ today`. Only one exists in this phase. A test pins that every field has a source.
+
+### 2.5 Endpoint
+
+`POST /api/shipping/estimate`, with no credentials needed:
+
+```json
+{"schema_version": 1,
+ "packages": [{"ref": "c1", "length_mm": 400, "width_mm": 300, "height_mm": 250, "weight_kg": 12}],
+ "handling_units": [{"ref": "B1", "length_mm": 1219.2, "width_mm": 1016, "height_mm": 550, "weight_kg": 99.0, "count": 1}]}
+```
+
+- **Response:** `{schema_version: 1, rules_effective_from, packages: [{ref, by_carrier: {fedex|ups|usps: {dims_in, cube_in3, actual_lb, actual_lb_up, dim_lb, billable_lb, flags: [{code, sub?, text}]}}}], handling_units: [{ref, dims_in, cube_ft3, weight_lb, density_lb_ft3, nmfc_class}], shipment: {pallets, weight_lb, linear_ft, volume_ltl_advisory, trucks_53ft, ftl_suggested}}`.
+  - `shipment` is null when there are no handling units.
+  - `nmfc_class` is a string ("92.5", "100") so the half-class can't be floated.
+- **Limits** (422 when exceeded, pydantic-style `loc`): packages ≤ 200, handling units ≤ 60, `count` 1..2,000 (the Phase 4 `MAX_PALLETS`), all dimensions 1..20,000 mm, weights 0 < w ≤ 50,000 kg.
+- Either list may be empty, but not both.
+
+---
+
+## 3. Carrier connections and credentials
+
+### 3.1 Providers and fields
+
+| Provider | Modes | Fields (secret ones marked *) | Environments → base hosts (allow-list, C9) |
+|---|---|---|---|
+| `easypost` | parcel | `api_key`* | Test and production share `api.easypost.com`; the key decides the mode, so the stored `environment` must match what EasyPost reports in `mode` or a `env_mismatch` error is raised |
+| `usps` | parcel | `client_id`, `client_secret`* | test `apis-tem.usps.com`, prod `apis.usps.com` |
+| `fedex` | parcel, ltl | `client_id`, `client_secret`*, `account_number`, `freight_account_number` (optional; required for LTL) | test `apis-sandbox.fedex.com`, prod `apis.fedex.com` |
+| `loadsmart` | ftl | `client_id`, `client_secret`* | test `api.sandbox.loadsmart.com`, prod `api.loadsmart.com` |
+
+Exact paths and payloads: `docs/research/shipping-quotes/6-parcel-contracts.md` and `7-freight-contracts.md`. Any field marked `?` there must be confirmed against the vendor docs by the implementer before coding. If it can't be confirmed, they return NEEDS_CONTEXT.
+
+### 3.2 Credential store
+
+- **Interface** (`api/src/palletopt_api/quotes/credentials.py`), with `org_id` everywhere:
+
+```python
+class CredentialStore(Protocol):
+    def get(self, org_id: str, provider: str) -> StoredCredential | None: ...
+    def put(self, org_id: str, provider: str, cred: StoredCredential) -> None: ...
+    def delete(self, org_id: str, provider: str) -> None: ...
+    def list(self, org_id: str) -> list[CredentialStatus]: ...  # never secrets
+```
+
+- **`FileCredentialStore(path)`:**
+  - The JSON is keyed `{org_id: {provider: {...}}}`.
+  - Writes go to a temp file in the same directory, then `os.replace`. The file is created with `0o600`, and the directory with `0o700` if it is new.
+  - A world- or group-readable file at start-up is fixed to `0o600` with a logged warning.
+- **Local org id:** `"local"`.
+- **Redaction:** `StoredCredential.__repr__` masks secrets. A logging filter on the `palletopt_api.quotes` loggers masks `Authorization` and `api_key`/`client_secret`/`access_token` values. A test asserts that no secret value appears in captured logs, error bodies, or any GET response.
+
+### 3.3 Endpoints
+
+- `GET /api/carriers` returns `[{provider, modes, connected, environment, hint, fields_set: [...], last_test: {ok, at, message} | null}]`. `hint` is the last 4 characters of the main secret.
+- `PUT /api/carriers/{provider}` takes `{environment, fields: {...}}`. A `fields` key that is omitted keeps the stored value, so a secret can be left untouched while editing the account number. Unknown provider or field → 422. Returns the GET row.
+- `DELETE /api/carriers/{provider}` returns 204.
+- `POST /api/carriers/{provider}/test` returns `{ok, message, mode_reported?}`. The cheapest call per provider:
+  - EasyPost: `GET /v2/carrier_accounts` (it also lists the carriers on the account);
+  - USPS, FedEx and Loadsmart: obtain an OAuth token;
+  - FedEx with `freight_account_number`: also one minimal LTL rate call in the test environment only.
+- These routes reject any request whose `Origin` header doesn't match the app's origin (same-origin only), because they handle secrets.
+
+### 3.4 HTTP client
+
+- **One `httpx.Client` per provider call**, with timeouts of 5 s connect and 10 s read, and `follow_redirects=False`.
+- **Allow-list:** a `transport` wrapper rejects any host outside that provider and environment's allow-list (a `blocked_host` error).
+- **OAuth tokens** are cached in memory per (org, provider, environment) until 60 s before expiry. The cache is cleared by PUT and DELETE on that provider.
+- **No retries**, except one retry on a 401 after refreshing the token.
+- **Rate limiting is surfaced, not hidden:** a carrier 429 becomes a `rate_limited` error with `Retry-After` when given.
+
+---
+
+## 4. Quote engine
+
+### 4.1 Adapters
+
+`api/src/palletopt_api/quotes/providers/{easypost,usps,fedex,loadsmart,fake}.py`, each implementing:
+
+```python
+class ParcelProvider(Protocol):
+    name: str
+    def parcel_rates(self, client: httpx.Client, cred: StoredCredential, req: ParcelQuoteRequest) -> list[RateLine]: ...
+
+class FreightProvider(Protocol):
+    name: str
+    def ltl_rates(self, client, cred, req: FreightQuoteRequest) -> list[RateLine]: ...   # fedex
+    def ftl_rates(self, client, cred, req: FreightQuoteRequest) -> list[RateLine]: ...   # loadsmart
+```
+
+Adapters raise `ProviderError(code, message, http_status?)`. They never raise bare exceptions to the engine; anything unexpected is wrapped as `carrier_error`.
+
+### 4.2 Normalised rate line (our wire)
+
+```json
+{"provider": "easypost", "carrier": "USPS", "service_code": "GroundAdvantage", "service_name": "USPS Ground Advantage",
+ "amount_cents": 820, "currency": "USD", "transit_days": 3, "delivery_date": null,
+ "rate_kind": "account", "environment": "test", "billable_weight_lb": null,
+ "quote_id": null, "expires_at": null, "package_ref": "c1", "notes": []}
+```
+
+- `rate_kind` is one of `account` | `list` | `retail`. `environment` is `test` | `production`, and the UI's TEST badge reads `environment`.
+- **EasyPost** returns `rate`, `list_rate` and `retail_rate`. The line uses `rate` (the user's own account or Wallet price) as `account`. `list` and `retail`, when different, go into `notes` as "List $x / Retail $y".
+- **FedEx** parcel requests `rateRequestType: ["ACCOUNT", "LIST"]` and keeps ACCOUNT as the line, with LIST in `notes`.
+- **USPS** prices are commercial when the account has them, otherwise retail. The kind is reported as given.
+- `package_ref` ties a line to the request package (parcel) or is null (freight).
+
+### 4.3 Endpoints
+
+- `POST /api/quotes/parcel` takes `{schema_version: 1, lane: {from_zip, to_zip, residential, ship_date?}, packages: [{ref, length_mm, width_mm, height_mm, weight_kg, units_per_package}], providers?: [...]}`. It requires 1..5 packages and returns:
+
+  `{schema_version: 1, quoted_at, lane, packages: [{ref, units_per_package, estimate (§2.2 by_carrier), lines: [RateLine], cheapest: {line_index, cost_per_unit_cents} | null}], errors: [{provider, code, message, retry_after_s?}], meta: {timings_ms: {provider: ms}}}`.
+
+- `POST /api/quotes/freight` takes `{schema_version: 1, lane: {from_zip, to_zip, pickup_date, accessorials: [...]}, handling_units: [{ref, length_mm, width_mm, height_mm, weight_kg, count, stackable}], modes: ["ltl", "ftl"], total_units?: int, parcel_packages?: [... as parcel, with "count"]}`. It returns:
+
+  `{schema_version: 1, quoted_at, lane, estimate (§2.3 shipment + handling units), ltl: [RateLine], ftl: [RateLine], parcel: {lines, total_cents, count_note} | null, compare: [{mode, total_cents, cost_per_unit_cents | null, provider, service_name}], errors, meta}`.
+
+  - `ftl` is attempted only when `"ftl"` is in `modes`. The web adds it per §1.3.
+  - `parcel` appears only when `parcel_packages` is given and passes §1.3's limits.
+  - `compare` has one entry per mode with at least one line: the cheapest line in that mode. `cost_per_unit_cents` = ⌈total / total_units⌉ when `total_units` is given.
+- **Validation (422):**
+  - ZIP `^\d{5}(-\d{4})?$` (US only, D3);
+  - `ship_date`/`pickup_date` from today to today + 30 days (server-local date);
+  - accessorials from the enum `liftgate_pickup, liftgate_delivery, residential_delivery, limited_access_pickup, limited_access_delivery, inside_delivery, appointment`;
+  - handling units ≤ 20 lines and Σ count ≤ 2,000;
+  - packages and handling units obey §2.5's ranges.
+- **Provider selection:** connected providers that support the mode; `providers` narrows it.
+  - No connected provider for a requested mode adds one `{provider: null, code: "not_connected"}` error per mode.
+  - A request where no mode can run at all still returns 200, with an empty `lines`/`ltl`/`ftl` and the errors. The estimate is still useful.
+- **Execution:**
+  - All (provider × package) and (provider × mode) calls are submitted to the I/O pool (C7) at once.
+  - The engine waits at most **15 s** in total. Anything still running is reported as `timeout` and abandoned; the thread finishes on its own.
+  - Results are sorted by `amount_cents`, then provider, then service_code.
+
+### 4.4 Error codes
+
+`not_connected`, `auth_failed` (401/403 after the refresh), `env_mismatch`, `invalid_request` (the carrier rejected our payload; its message is passed through, trimmed to 300 characters), `no_rates` (the call succeeded with zero services), `rate_limited`, `timeout`, `blocked_host`, `carrier_unavailable` (5xx or a connection error), `carrier_error` (anything else).
+
+The HTTP status of our endpoint is 200 whenever validation passes; provider failures live in `errors`.
+
+---
+
+## 5. Limits and performance
+
+1. `/api/shipping/estimate`: ≤ 20 ms for 200 packages plus 60 handling units, excluding `load_vehicle`. With `trucks_53ft`, ≤ 300 ms at 60 lines, measured in-process with the serial pool. If the vehicle solver exceeds this at 60 distinct footprints, `trucks_53ft` falls back to the sum-of-fractions bound computed from a single-footprint solve per distinct footprint, and the plan task measures it.
+2. Quote endpoints: ≤ 15 s wall-clock by construction (§4.3). Each adapter's own overhead (parsing and normalising) is ≤ 5 ms for a 30-service response, measured against the fixtures.
+3. Calls per request: parcel ≤ 5 packages × 3 providers = 15 carrier calls; freight ≤ 2 (LTL plus FTL) plus parcel ≤ 5 × 3.
+4. No automatic quoting (C4). The web never fires a quote request without a button press.
+
+---
+
+## 6. Persistence
+
+New tables in `db.py`'s `_SCHEMA_SQL` (the `CREATE TABLE IF NOT EXISTS` convention):
+
+- `saved_lanes(id TEXT PRIMARY KEY, org_id TEXT NOT NULL DEFAULT 'local', name TEXT NOT NULL, lane_json TEXT NOT NULL, created_at TEXT NOT NULL)`, with name unique per org.
+- `quote_history(id TEXT PRIMARY KEY, org_id TEXT NOT NULL DEFAULT 'local', created_at TEXT NOT NULL, tool TEXT NOT NULL, kind TEXT NOT NULL, request_json TEXT NOT NULL, response_json TEXT NOT NULL)`, keeping the newest 500 per org (pruned on insert). Neither JSON contains credentials, which a test asserts.
+
+**Endpoints:**
+- `GET /api/lanes`, `POST /api/lanes`, `DELETE /api/lanes/{id}`.
+- `GET /api/quotes/history?limit=50&offset=0` (summaries) and `GET /api/quotes/history/{id}` (full).
+- `DELETE /api/quotes/history`.
+- `GET /api/quotes/history.csv`, with columns `quoted_at, tool, kind, from_zip, to_zip, provider, carrier, service_name, amount, currency, transit_days, rate_kind, environment, package_ref, quote_id`. CSV cells starting with `= + - @` are prefixed with `'` (formula-injection guard).
+
+Quote endpoints write history automatically. `tool` comes from a required `tool` field in both quote requests: `case` | `pallet` | `mixed`.
+
+---
+
+## 7. Web
+
+- **New:**
+  - `web/src/lib/shippingSchema.ts` (zod for every new wire shape);
+  - `web/src/lib/shippingApi.ts` (fetch wrappers; quote calls are TanStack `useMutation`, never `useQuery`, so they don't auto-refetch);
+  - `web/src/state/shippingStore.ts` (zustand: the last lane per tool, the last quote result per tool plus a fingerprint of its inputs for the stale state, and the Carriers dialog state);
+  - `web/src/components/shipping/`: `CarriersDialog`, `LaneForm`, `RateTable`, `CompareModes`, `ParcelCheck`, `ParcelFlags`, `FreightPanel`, `ShippingPanel` (the case designer panel), `QuoteHistory`.
+- **Touch points** (one owner task each): `TopBar.tsx` (Carriers button), `CandidateTable.tsx` (two columns), the case designer result area that mounts `ShippingPanel`, the pallet tool result area that mounts `FreightPanel`, and `MixedTool.tsx` (mounts `FreightPanel`).
+- **No change** to the share-link or project schemas, `SCHEMA_VERSION_MODE`, or any PDF.
+- **Never** let a credential value enter web state: the Carriers form posts and clears its secret inputs, and GET returns hints only.
+- **Accessibility:** tables have header cells, and badges have text equivalents (a "TEST rate" sr-only label). Errors are announced through the existing live region.
+- **Visual checks** run in ego lite at 1024/1440/1920 with the `fake` provider.
+
+---
+
+## 8. Acceptance criteria
+
+1. **Parcel estimates:** E1–E4 (§2.2) exactly, every flag code included; a property test over 2,000 random packages checks billable ≥ actual_lb_up, DIM null iff (USPS and cube ≤ 1,728), and the flags agree with an independent oracle written from this spec only.
+2. **Freight estimates:** F1–F3 exactly. All 13 band edges, both sides.
+   - Trucks: 40 GMA 1219.2 × 1016 × 1500 mm pallets → `trucks_53ft` = 2 at 600 kg (30 per van, floor-limited) and also 2 at 900 kg (20 per van, payload-limited).
+   - Linear feet: 12 such pallets (48 × 40 in) → 2 across either way (⌊98/40⌋ = ⌊98/48⌋ = 2). The tie takes the 40 in row depth, so 6 rows × 40 in = **20.0 ft**.
+   - 13 pallets → 7 rows → 23.3 ft.
+3. **Credentials never leak:** for every provider, after PUT, no secret appears in any GET body, error body, log line, history row, CSV or web state (the App test inspects the store). The file mode is 0600. A world-readable file is fixed at start-up.
+4. **Allow-list:** each adapter's requests go only to its host for the environment. A redirect or foreign host gives `blocked_host`.
+5. **Adapters against fixtures:**
+   - each provider's request JSON equals its fixture (field names from research 6/7);
+   - its response fixture normalises to the expected `RateLine`s, cents included;
+   - an error fixture maps to the right §4.4 code;
+   - a 401 triggers exactly one token refresh and one retry;
+   - a 429 maps to `rate_limited` with `retry_after_s`.
+6. **Engine:** with 3 fake providers, one slow (sleeps past 15 s, simulated with an injected clock or a short test timeout) and one failing, the response has the good lines, one `timeout` and one error, and returns within the budget. Ordering is deterministic.
+7. **Endpoints:** every §4.3 and §2.5 validation rule gives a 422 with the right `loc`. A request with no connected providers returns 200 with `not_connected` errors and estimates.
+8. **Persistence:** lanes CRUD; history pruning at 500; CSV columns and the formula-injection guard.
+9. **Live check (controller, D6):** with Tyler's EasyPost test key stored through `PUT /api/carriers/easypost`, quoting E1 from 93101 to 10001 returns ≥ 1 USPS line with `environment: "test"`. The run is recorded in the progress log. The key is then left stored, or deleted, as Tyler prefers.
+10. **Web:**
+    - candidate columns and flags render for a real case-design result;
+    - the case designer panel quotes 1 and compares 5 with the fake provider and shows cost per unit;
+    - the freight panel shows class, linear feet and trucks for a mixed result and quotes LTL, FTL and parcel with the fake provider, and the compare strip highlights the cheapest;
+    - the stale state appears after editing the inputs;
+    - the TEST badge shows;
+    - the Carriers dialog connects, tests and disconnects the fake provider;
+    - history lists and exports.
+    - Checked in ego lite at 1024/1440/1920, with the numbers in the screenshots read against the fixtures.
+11. **e2e (Playwright, `PALLETOPT_QUOTES_FAKE=1`):** case design → compare top 5 → the cheapest badge shows; mixed order-8 → freight quotes → compare modes. The existing 6 e2e tests are unchanged and pass.
+12. **No regressions:** v1–v4 contracts, share/project schemas, PDFs and all existing tests unchanged; `gen_contract.py --check` passes, with new example files for `shipping-estimate.v1` and `parcel-quote.v1`/`freight-quote.v1` (generated with the fake provider).
+
+---
+
+## 9. Owner steps (they don't block the build)
+
+1. **EasyPost:** paste the **test** API key into Carriers → EasyPost (for criterion 9).
+2. **USPS:** register a free developer app at the USPS developer portal and request the Domestic Prices API. Production prices need a USPS business account linked to it.
+3. **FedEx:** create a free developer project (Rate API and Freight LTL API), which issues sandbox keys. Production needs a FedEx account number, and for LTL a FedEx Freight account.
+4. **Loadsmart:** create a ShipperGuide shipper account and ask the Account Manager for API access (they issue a Client ID and Secret).
+
+---
+
+## 10. Risks
+
+1. **Carrier payloads drift or differ from the docs.** Mitigation: adapters are built from fixtures copied from the docs, plus the live EasyPost check; each other provider's first live call is an owner step with a "Test connection" button.
+2. **Loadsmart and FedEx Freight access may take days.** Mitigation: the estimates and the parcel quotes stand alone, and freight shows `not_connected` cleanly.
+3. **Rules change yearly.** Mitigation: the RuleSet (C2), source URLs, and a test that fails when `today` passes `effective_from` plus 400 days, telling the developer to review the rules.
+4. **The density class isn't the legal class for every commodity.** Mitigation: the label text (§2.3) and the user-visible "estimate" wording.
+5. **Secrets in a local file.** This is acceptable for the single-user local app (the same trust boundary as the SQLite DB). The SaaS replaces it with encrypted per-org storage (Phase 5).
