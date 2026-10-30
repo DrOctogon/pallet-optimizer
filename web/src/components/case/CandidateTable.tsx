@@ -9,6 +9,9 @@ import { createCase } from '../../lib/casesApi.ts'
 import type { NewCustomCase } from '../../lib/casesApi.ts'
 import { rankVehicleRows, VehicleRankCells } from '../vehicle/VehicleRankCells.tsx'
 import type { VehicleRankProps } from '../vehicle/VehicleRankCells.tsx'
+import { useEstimate } from '../../lib/shippingApi.ts'
+import type { ByCarrier, EstimateRequest, PackageEstimate } from '../../lib/shippingSchema.ts'
+import { ParcelFlags } from '../shipping/ParcelFlags.tsx'
 
 /** The slice of `CaseDesignResultV3` this table reads (task W5, §9); deliberately omits
  * `excluded` so a `CaseNotices`-style widened result (see that component's `reason` note)
@@ -61,6 +64,49 @@ function formatBoardAreaPerUnit(m2: number, u: UnitSystem): string {
 function formatBoardWeightPerUnit(g: number, u: UnitSystem): string {
   return u === 'imperial' ? `${gToOz(g).toFixed(2)} oz` : `${g.toFixed(1)} g`
 }
+
+// --- Phase 6: Billable wt / Parcel flags columns (spec §1.2) ---------------------------
+
+const KG_PER_LB = 0.45359237
+
+/** Billable weight for the "Billable wt" column (spec §1.2: "the FedEx/UPS value, per
+ * C1"). FedEx and UPS can disagree (e.g. the §2.2 worked example E6: FedEx 58 lb, UPS 90
+ * lb, because UPS's `Large` rule forces a 90 lb floor) — shown as a single value when they
+ * agree, or "FX x / UPS y" when they don't, so a real disagreement is never silently
+ * collapsed into one (possibly wrong) number. Metric shows kg (converted exactly from the
+ * wire's `billable_lb`, 1 dp) with the lb value in the tooltip, per the app's unit-system
+ * convention elsewhere in this table (`formatWeight`). */
+function formatBillableWeight(estimate: ByCarrier, u: UnitSystem): { text: string; title: string } {
+  const fx = estimate.fedex.billable_lb
+  const ups = estimate.ups.billable_lb
+  const same = fx === ups
+  if (u === 'imperial') {
+    const text = same ? `${fx} lb` : `FX ${fx} / UPS ${ups} lb`
+    return { text, title: text }
+  }
+  const toKg = (lb: number) => (lb * KG_PER_LB).toFixed(1)
+  const text = same ? `${toKg(fx)} kg` : `FX ${toKg(fx)} / UPS ${toKg(ups)} kg`
+  const title = same ? `${fx} lb` : `FX ${fx} / UPS ${ups} lb`
+  return { text, title }
+}
+
+/** Builds the one `/api/shipping/estimate` request for every candidate in the result set
+ * (spec §1.2: "computed for every candidate ... by one call per result set"), keyed by
+ * `candidate_key` so the response maps straight back onto rows regardless of sort order. */
+function buildEstimateRequest(candidates: CandidateV3[]): EstimateRequest {
+  return {
+    schema_version: 1,
+    packages: candidates.map((c) => ({
+      ref: c.candidate_key,
+      length_mm: c.outside_mm.length,
+      width_mm: c.outside_mm.width,
+      height_mm: c.outside_mm.height,
+      weight_kg: c.gross_weight_kg,
+    })),
+    handling_units: [],
+  }
+}
+
 
 /** Renders a header label with an explicit `<wbr />` after every `/` (V1 fix round 2,
  * controller finding 3: "Board/unit" and "Board weight/unit" touched at 1440). Round 1's
@@ -247,7 +293,12 @@ function buildNewCustomCase(candidate: CandidateV3): NewCustomCase {
  * `SolutionTable`. Renders nothing when there are no candidates (`CaseNotices` carries that
  * message). Selection and compare live in `useCaseStore`, not `useAppStore`.
  */
-export function CandidateTable({ result, isCurrent = true, ...vehicle }: { result: CaseResultForTable; isCurrent?: boolean } & VehicleRankProps) {
+export function CandidateTable({
+  result,
+  isCurrent = true,
+  onVisibleChange,
+  ...vehicle
+}: { result: CaseResultForTable; isCurrent?: boolean; onVisibleChange?: (visible: CandidateV3[], sortLabel: string) => void } & VehicleRankProps) {
   const unitSystem = useAppStore((s) => s.unitSystem)
   const selectedKey = useCaseStore((s) => s.selectedKey)
   const select = useCaseStore((s) => s.select)
@@ -256,6 +307,7 @@ export function CandidateTable({ result, isCurrent = true, ...vehicle }: { resul
   const [sort, setSort] = useState<{ key: ColumnKey; direction: 'asc' | 'desc' } | null>(null)
   const [savedKeys, setSavedKeys] = useState<Set<string>>(new Set())
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
+  const lastReportRef = useRef<string>('')
 
   const byRank = useMemo(() => [...result.candidates].sort((a, b) => a.rank - b.rank), [result.candidates])
   const hasInner = useMemo(() => byRank.some((c) => c.inner !== null), [byRank])
@@ -268,6 +320,30 @@ export function CandidateTable({ result, isCurrent = true, ...vehicle }: { resul
     if (sort.direction === 'desc') sorted.reverse()
     return rankVehicleRows(sorted, c => c.candidate_key, vehicle.vehicleRanking)
   }, [byRank, sort, columns, vehicle.vehicleRanking])
+
+  // Phase 6 (spec §1.2): one `/api/shipping/estimate` call for every candidate in the
+  // result set, keyed by `candidate_key`, backing both the "Billable wt"/"Parcel flags"
+  // columns below and (via `onVisibleChange`) the case designer's ShippingPanel.
+  const estimateRequest = useMemo(() => buildEstimateRequest(byRank), [byRank])
+  const { data: estimateData } = useEstimate(estimateRequest.packages.length > 0 ? estimateRequest : null)
+  const estimateByRef = useMemo(() => {
+    const map = new Map<string, PackageEstimate>()
+    estimateData?.packages.forEach((p) => map.set(p.ref, p))
+    return map
+  }, [estimateData])
+
+  // "sorted by {active sort}" for ShippingPanel's "Quote shipping for top 5" line (spec
+  // §1.2 P-C1) — the unsorted default order is by rank (see `visible` above), so that's
+  // the label when no column has been clicked yet.
+  const activeSortLabel = sort ? columns.find((c) => c.key === sort.key)?.label ?? sort.key : 'Rank'
+
+  useEffect(() => {
+    if (!onVisibleChange) return
+    const report = JSON.stringify({ keys: visible.map((c) => c.candidate_key), activeSortLabel })
+    if (report === lastReportRef.current) return
+    lastReportRef.current = report
+    onVisibleChange(visible, activeSortLabel)
+  }, [visible, activeSortLabel, onVisibleChange])
 
   useEffect(() => {
     if (!isCurrent) return
@@ -359,6 +435,8 @@ export function CandidateTable({ result, isCurrent = true, ...vehicle }: { resul
               </th>
             ))}
             {vehicle.vehicleSettings?.rank_by_vehicle && <><th scope="col" className="col-pallets_per_vehicle">Pallets/vehicle</th><th scope="col" className="col-units_per_vehicle" aria-sort="descending">Units/vehicle</th></>}
+            <th scope="col" className="col-billable_wt">Billable wt</th>
+            <th scope="col" className="col-parcel_flags">Parcel flags</th>
             <th scope="col" className="col-badges">Badges</th>
             <th scope="col" className="col-actions">Actions</th>
           </tr>
@@ -401,6 +479,28 @@ export function CandidateTable({ result, isCurrent = true, ...vehicle }: { resul
                   </td>
                 ))}
                 <VehicleRankCells {...vehicle} rowKey={c.candidate_key} unitSystem={unitSystem} />
+                {(() => {
+                  const pkgEstimate = estimateByRef.get(c.candidate_key)
+                  if (!pkgEstimate) {
+                    return (
+                      <>
+                        <td data-testid="cell-billable_wt" className="col-billable_wt">—</td>
+                        <td data-testid="cell-parcel_flags" className="col-parcel_flags">—</td>
+                      </>
+                    )
+                  }
+                  const billable = formatBillableWeight(pkgEstimate.by_carrier, unitSystem)
+                  return (
+                    <>
+                      <td data-testid="cell-billable_wt" className="col-billable_wt" title={billable.title}>
+                        {billable.text}
+                      </td>
+                      <td data-testid="cell-parcel_flags" className="col-parcel_flags">
+                        <ParcelFlags estimate={pkgEstimate.by_carrier} />
+                      </td>
+                    </>
+                  )
+                })()}
                 <td data-testid="cell-badges" className="badges-cell col-badges">
                   <span className="badges-cell-inner">
                     {badges.map((b) => (

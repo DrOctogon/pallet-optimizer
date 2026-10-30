@@ -26,11 +26,13 @@ import { useCaseDesign } from './lib/useCaseDesign.ts'
 import { useMixedPallet } from './lib/useMixedPallet.ts'
 import { MixedTool } from './components/mixed/MixedTool.tsx'
 import { CarriersDialog } from './components/shipping/CarriersDialog.tsx'
+import { ShippingPanel } from './components/shipping/ShippingPanel.tsx'
 import { useAppStore } from './state/store.ts'
 import { useCaseStore } from './state/caseStore.ts'
 import { useMixedStore } from './state/mixedStore.ts'
 import { decodeShare } from './lib/share.ts'
 import type { SharePayload, SharePayloadV1, SharePayloadV2, SharePayloadV3, SharePayloadV4 } from './lib/share.ts'
+import type { CandidateV3 } from './lib/caseSchemaV3.ts'
 import './App.css'
 
 /**
@@ -70,6 +72,11 @@ function CaseAppBody() {
   const setSettings = useCaseStore(s => s.setVehicleLoad)
   const palletSolutionKey = useCaseStore(s => s.palletSolutionKey)
   const unitSystem = useAppStore(s => s.unitSystem)
+  // Phase 6 (spec §1.2 P-C1): the candidate table's current top-5 rows and active-sort
+  // label, reported up via `CandidateTable`'s `onVisibleChange` so `ShippingPanel`'s "Quote
+  // shipping for top 5" quotes exactly what's at the top of the table right now.
+  const [topShippingCandidates, setTopShippingCandidates] = useState<CandidateV3[]>([])
+  const [shippingSortLabel, setShippingSortLabel] = useState('Rank')
   // Candidate summaries omit footprint dimensions. Resolve real slice-1 solutions;
   // share the exact W6 cache keys rather than guessing an envelope from the summary.
   const candidates = useMemo(() => {
@@ -116,7 +123,20 @@ function CaseAppBody() {
       </main>
       <footer className="app-bottom">
         <RankByVehicleSwitch settings={settings} onChange={setSettings} error={vehicle.rankError} />
-        {data && <CandidateTable result={data} isCurrent={isCurrent} vehicleRanking={settings?.rank_by_vehicle && vehicle.query.isCurrent ? vehicle.query.data : undefined} vehicleLoads={loads} vehicleSettings={settings} />}
+        {data && (
+          <CandidateTable
+            result={data}
+            isCurrent={isCurrent}
+            vehicleRanking={settings?.rank_by_vehicle && vehicle.query.isCurrent ? vehicle.query.data : undefined}
+            vehicleLoads={loads}
+            vehicleSettings={settings}
+            onVisibleChange={(visible, sortLabel) => {
+              setTopShippingCandidates(visible.slice(0, 5))
+              setShippingSortLabel(sortLabel)
+            }}
+          />
+        )}
+        {data && <ShippingPanel candidate={selectedCandidate} topCandidates={topShippingCandidates} sortLabel={shippingSortLabel} />}
       </footer>
     </div>
   )
