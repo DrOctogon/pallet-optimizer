@@ -265,6 +265,14 @@ export const rateLineSchema = z
   .strict()
 export type RateLine = z.infer<typeof rateLineSchema>
 
+// R24 (W-I1): the known §4.4 error vocabulary, exported for UI copy (choosing display text per
+// code) — NOT used to validate the wire `code` field below. The Python wire model
+// (`ProviderErrorOut.code: str`, api/src/palletopt_api/quotes/models.py) has no `Literal`;
+// only `quotes/errors.py`'s `ProviderError.__init__` enforces membership in `ERROR_CODES` at
+// construction time, before serialization. A closed zod enum on the wire field would throw on
+// the *whole* response the day the API adds a 15th code before the web redeploys, which would
+// take down the successful lines along with the one unrecognized error — exactly what
+// `errors: []` exists to avoid for partial degradation (spec §1.4 "Partial").
 export const errorCodeEnum = z.enum([
   'not_connected',
   'provider_not_available',
@@ -280,12 +288,12 @@ export const errorCodeEnum = z.enum([
   'carrier_unavailable',
   'carrier_error',
 ])
-export type ErrorCode = z.infer<typeof errorCodeEnum>
+export type KnownErrorCode = z.infer<typeof errorCodeEnum>
 
 export const providerErrorOutSchema = z
   .object({
     provider: z.string().nullable(),
-    code: errorCodeEnum,
+    code: z.string(),
     message: z.string(),
     mode: quoteModeEnum.nullable().optional(),
     package_ref: z.string().nullable().optional(),
@@ -441,14 +449,19 @@ export const savedLaneSchema = savedLaneInSchema.safeExtend({
 })
 export type SavedLane = z.infer<typeof savedLaneSchema>
 
+// R24 (W-I2): plain `z.string()`, matching the Python response model exactly
+// (`HistorySummary.from_zip`/`to_zip: str`, no `Field(pattern=...)`, unlike
+// Lane/FreightLane/SavedLaneIn which do pattern-validate at write time). This is a read path —
+// a row written by something that bypasses the request-time validator (migration, manual DB
+// fix, future bulk import) must not take down the whole listHistory() page over one odd ZIP.
 export const historySummarySchema = z
   .object({
     id: z.string(),
     created_at: z.string(),
     tool: toolEnum,
     kind: z.enum(['parcel', 'freight']),
-    from_zip: z.string().regex(ZIP_PATTERN),
-    to_zip: z.string().regex(ZIP_PATTERN),
+    from_zip: z.string(),
+    to_zip: z.string(),
     cheapest_cents: z.number().int().nullable(),
     providers: z.array(z.string()),
   })

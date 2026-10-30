@@ -230,6 +230,13 @@ export function useCarriers(): UseCarriersResult {
   const putMutation = useMutation({
     mutationFn: ({ provider, body }: { provider: string; body: CarrierPut }) => putCarrier(provider, body),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: CARRIERS_KEY }),
+    // R23 (W-C1, spec §7 "Never" let a credential value enter web state): `body.fields`
+    // carries the raw secret the user just typed. TanStack keeps a finished mutation's
+    // `state.variables` in the mutation cache until `gcTime` elapses — default 5 minutes,
+    // reachable by anything holding the QueryClient (devtools, a crash reporter, a future
+    // debug panel). `gcTime: 0` evicts it as soon as the mutation has no observer, instead of
+    // lingering. (No mutationKey/meta is set here either, so no secret can leak through those.)
+    gcTime: 0,
   })
   const deleteMutation = useMutation({
     mutationFn: (provider: string) => deleteCarrier(provider),

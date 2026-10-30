@@ -222,14 +222,29 @@ describe('rateLineSchema', () => {
 })
 
 describe('providerErrorOutSchema / errorCodeEnum', () => {
-  it('rejects an unknown error code', () => {
-    expect(providerErrorOutSchema.safeParse({ provider: 'fedex', code: 'bogus_code', message: 'x' }).success).toBe(false)
+  // R24 (W-I1): the Python wire model's `code` is an open `str` (no Literal) — only
+  // `quotes/errors.py`'s constructor enforces the known vocabulary before serializing out.
+  // A closed zod enum here would throw on the *entire* response (lines included) the day the
+  // API adds a 14th code before the web redeploys, defeating the whole point of `errors: []`
+  // existing for partial degradation (spec §1.4). So `code` must accept any non-empty string.
+  it('accepts an unrecognized/future error code (open string, not a closed enum)', () => {
+    expect(providerErrorOutSchema.safeParse({ provider: 'fedex', code: 'some_future_code', message: 'x' }).success).toBe(true)
   })
 
-  it('accepts every §4.4 error code', () => {
+  it('still requires code to be a string', () => {
+    expect(providerErrorOutSchema.safeParse({ provider: 'fedex', code: 123, message: 'x' }).success).toBe(false)
+    expect(providerErrorOutSchema.safeParse({ provider: 'fedex', code: null, message: 'x' }).success).toBe(false)
+  })
+
+  it('accepts every known §4.4 error code', () => {
     for (const code of errorCodeEnum.options) {
       expect(providerErrorOutSchema.safeParse({ provider: null, code, message: 'x' }).success).toBe(true)
     }
+  })
+
+  it('exports the known-code vocabulary separately for UI copy, unused for wire validation', () => {
+    expect(errorCodeEnum.options).toContain('not_connected')
+    expect(errorCodeEnum.options).toContain('carrier_error')
   })
 })
 
@@ -296,5 +311,24 @@ describe('historyPageSchema / historySummarySchema / historyEntrySchema', () => 
     expect(
       historyEntrySchema.safeParse({ id, created_at, tool, kind, request: { tool: 'case' }, response: { packages: [] } }).success,
     ).toBe(true)
+  })
+
+  // R24 (W-I2): the Python response model (`HistorySummary.from_zip`/`to_zip`) is a plain
+  // `str` with no `Field(pattern=...)`, unlike Lane/FreightLane/SavedLaneIn which do
+  // pattern-validate at write time. A row written by a path that bypasses that request-time
+  // validator (migration, manual DB fix, future bulk import) must not take down the *entire*
+  // listHistory() page just because one row's ZIP looks odd.
+  it('does not enforce a ZIP pattern on from_zip/to_zip (matches the open Python response model)', () => {
+    const summary = {
+      id: 'h2',
+      created_at: '2026-01-01T00:00:00Z',
+      tool: 'pallet' as const,
+      kind: 'freight' as const,
+      from_zip: 'not-a-zip',
+      to_zip: '',
+      cheapest_cents: null,
+      providers: [],
+    }
+    expect(historySummarySchema.safeParse(summary).success).toBe(true)
   })
 })

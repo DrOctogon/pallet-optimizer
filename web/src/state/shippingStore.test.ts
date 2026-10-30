@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { renderHook, waitFor } from '@testing-library/react'
+import { createElement } from 'react'
+import type { ReactNode } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useShippingStore, isStale } from './shippingStore.ts'
+import { useCarriers } from '../lib/shippingApi.ts'
 import { PARCEL_QUOTE_RESULT, FREIGHT_QUOTE_RESULT } from '../test/shippingFixtures.ts'
 
 beforeEach(() => {
@@ -96,5 +101,54 @@ describe('credential safety', () => {
     expect(serialized.includes(secret)).toBe(false)
     expect(Object.keys(useShippingStore.getState())).not.toContain('fields')
     expect(Object.keys(useShippingStore.getState())).not.toContain('credentials')
+  })
+
+  // M2: the test above never calls putCarrier/useCarriers.put at all, so it can't actually
+  // catch a regression where a credential value is threaded into the store. It only proves
+  // (by construction, since no store action accepts carrier fields) that nothing *currently
+  // reachable* leaks — it says nothing about the real end-to-end path a user's Carriers form
+  // submit takes. The real leak surface for that path is the TanStack mutation cache, not the
+  // store (see shippingApi.test.ts's R23 tests) — this test exercises the actual
+  // useCarriers().put() call through the real hook and proves the STORE side of that path
+  // specifically stays clean, closing the gap the plan's acceptance line asked for.
+  it('putCarrier called through the real useCarriers hook never leaves a secret in the store', async () => {
+    const SECRET = 'EZTK_fake_0000'
+    const fedexStatus = {
+      provider: 'fedex',
+      label: 'FedEx',
+      modes: ['parcel', 'ltl'] as const,
+      connected: true,
+      environment: 'test' as const,
+      hint: '0000',
+      fields_set: ['client_id', 'client_secret', 'account_number'],
+      last_test: { ok: true, at: '2026-10-29T17:05:00Z', message: 'OK' },
+      gates: {},
+      help_text: 'help',
+      signup_url: 'https://developer.fedex.com',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PUT') return Promise.resolve({ ok: true, status: 200, json: async () => fedexStatus })
+        return Promise.resolve({ ok: true, status: 200, json: async () => [fedexStatus] })
+      }),
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+    const { result } = renderHook(() => useCarriers(), { wrapper })
+    await waitFor(() => expect(result.current.data).toEqual([fedexStatus]))
+
+    // Also drive a real store write in parallel, as a real Carriers dialog session would
+    // (opening the dialog), so the assertion below is checking actual mixed state, not an
+    // empty store.
+    useShippingStore.getState().setCarriersOpen(true)
+
+    await result.current.put('fedex', { environment: 'test', fields: { client_secret: SECRET } })
+    await waitFor(() => expect(result.current.isPutPending).toBe(false))
+
+    const serialized = JSON.stringify(useShippingStore.getState())
+    expect(serialized.includes(SECRET)).toBe(false)
+
+    vi.unstubAllGlobals()
   })
 })

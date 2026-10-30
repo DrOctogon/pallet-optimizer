@@ -95,6 +95,95 @@ describe('putCarrier', () => {
   })
 })
 
+// R23 (W-C1): TanStack Query v5 keeps a finished mutation's `state.variables` in
+// `queryClient.getMutationCache()` until `gcTime` elapses (default 5 minutes). `putCarrier`'s
+// body carries the user's raw secret (`fields.client_secret`/`fields.api_key`); without
+// `gcTime: 0` on that mutation it sits in memory, reachable by anything holding the
+// QueryClient (devtools, a crash reporter, a future debug panel). Fixed via `gcTime: 0` on
+// `useCarriers`'s putMutation (shippingApi.ts).
+//
+// A mutation only schedules its GC timeout once it has no observer left (TanStack's
+// `Mutation.removeObserver` → `scheduleGc` → `setTimeout(fn, gcTime)`) — the `useCarriers()`
+// hook itself is an observer for as long as it's mounted, exactly like the real Carriers
+// dialog. So each test unmounts the hook (closing the dialog) and lets the scheduled 0ms
+// timeout actually fire before reading the cache — with the default 5-minute gcTime the
+// timeout is still pending at that point and the secret would still be found.
+describe('useCarriers — R23 credential retention in the mutation cache', () => {
+  const SECRET = 'EZTK_fake_0000'
+
+  function mutationCacheSerialized(client: QueryClient): string {
+    const mutations = client.getMutationCache().getAll()
+    return JSON.stringify(mutations.map((m) => ({ variables: m.state.variables, data: m.state.data })))
+  }
+
+  it('leaves no secret in the mutation cache shortly after a successful put resolves and the dialog closes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PUT') return Promise.resolve(mockResponse({ body: CARRIERS_LIST.find((c) => c.provider === 'fedex') }))
+        return Promise.resolve(mockResponse({ body: CARRIERS_LIST }))
+      }),
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+    const { result, unmount } = renderHook(() => useCarriers(), { wrapper })
+    await waitFor(() => expect(result.current.data).toEqual(CARRIERS_LIST))
+
+    await result.current.put('fedex', { environment: 'test', fields: { client_secret: SECRET } })
+    await waitFor(() => expect(result.current.isPutPending).toBe(false))
+
+    unmount() // the Carriers dialog unmounts useCarriers() on close — the observer detaches
+    await new Promise((resolve) => setTimeout(resolve, 10)) // let the scheduled 0ms GC fire
+
+    expect(mutationCacheSerialized(client).includes(SECRET)).toBe(false)
+  })
+
+  it('leaves no secret in the mutation cache after a FAILED put, once the dialog closes', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PUT') return Promise.resolve(mockResponse({ status: 422, body: { error: 'auth_failed' } }))
+        return Promise.resolve(mockResponse({ body: CARRIERS_LIST }))
+      }),
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+    const { result, unmount } = renderHook(() => useCarriers(), { wrapper })
+    await waitFor(() => expect(result.current.data).toEqual(CARRIERS_LIST))
+
+    await expect(result.current.put('fedex', { environment: 'test', fields: { client_secret: SECRET } })).rejects.toBeInstanceOf(
+      ApiError,
+    )
+    await waitFor(() => expect(result.current.isPutPending).toBe(false))
+
+    unmount()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    expect(mutationCacheSerialized(client).includes(SECRET)).toBe(false)
+  })
+
+  it('no mutation carries a secret in its mutationKey or meta', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_url: string, init?: RequestInit) => {
+        if (init?.method === 'PUT') return Promise.resolve(mockResponse({ body: CARRIERS_LIST.find((c) => c.provider === 'fedex') }))
+        return Promise.resolve(mockResponse({ body: CARRIERS_LIST }))
+      }),
+    )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+    const { result } = renderHook(() => useCarriers(), { wrapper })
+    await waitFor(() => expect(result.current.data).toEqual(CARRIERS_LIST))
+    await result.current.put('fedex', { environment: 'test', fields: { client_secret: SECRET } })
+
+    const mutations = client.getMutationCache().getAll()
+    for (const m of mutations) {
+      expect(JSON.stringify(m.options.mutationKey ?? null).includes(SECRET)).toBe(false)
+      expect(JSON.stringify(m.meta ?? null).includes(SECRET)).toBe(false)
+    }
+  })
+})
+
 describe('deleteCarrier', () => {
   it('DELETEs /api/carriers/{provider}', async () => {
     const fetchMock = vi.fn().mockResolvedValue(mockResponse({ status: 204 }))
@@ -148,6 +237,24 @@ describe('quoteParcel', () => {
     const body = { detail: [{ loc: ['body', 'lane', 'from_zip'], msg: 'Value error, bad ZIP', type: 'value_error' }] }
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockResponse({ status: 422, body })))
     await expect(quoteParcel(req)).rejects.toMatchObject({ status: 422, message: 'bad ZIP' })
+  })
+
+  // R24 (W-I3): the brief's checklist also asks for 404/409/415, which the original suite
+  // never exercised — a future change to either side's error-body shape could silently
+  // regress to showing `res.statusText` instead of the `{error: ...}` message.
+  it('maps a 404 not_found error body', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockResponse({ status: 404, body: { error: 'not_found' } })))
+    await expect(quoteParcel(req)).rejects.toMatchObject({ status: 404, message: 'not_found' })
+  })
+
+  it('maps a 409 duplicate_lane_name error body', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockResponse({ status: 409, body: { error: 'duplicate_lane_name' } })))
+    await expect(quoteParcel(req)).rejects.toMatchObject({ status: 409, message: 'duplicate_lane_name' })
+  })
+
+  it('maps a 415 json_required error body', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(mockResponse({ status: 415, body: { error: 'json_required' } })))
+    await expect(quoteParcel(req)).rejects.toMatchObject({ status: 415, message: 'json_required' })
   })
 })
 
@@ -253,6 +360,40 @@ describe('useEstimate', () => {
     rerender({ req: { ...ESTIMATE_REQUEST, packages: [...ESTIMATE_REQUEST.packages] } })
     await waitFor(() => expect(result.current.data).toEqual(E1_ESTIMATE))
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  // M1: the test above only proves collapse, never discrimination — a regression in
+  // `stableKey` that silently drops a field from the hash (so two genuinely different
+  // requests collapse to one fingerprint) would serve stale data for the second request and
+  // go uncaught. This proves a *changed* request produces a new fingerprint and a real refetch.
+  it('fires a second fetch with the new body when the request actually changes', async () => {
+    const changedEstimate = { ...E1_ESTIMATE, packages: [{ ...E1_ESTIMATE.packages[0]!, ref: 'E1-changed' }] }
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(mockResponse({ body: E1_ESTIMATE }))
+      .mockResolvedValueOnce(mockResponse({ body: changedEstimate }))
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = makeWrapper()
+
+    const { result, rerender } = renderHook(({ req }: { req: EstimateRequest | null }) => useEstimate(req), {
+      wrapper,
+      initialProps: { req: ESTIMATE_REQUEST },
+    })
+    await waitFor(() => expect(result.current.data).toEqual(E1_ESTIMATE))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const firstFingerprint = result.current.fingerprint
+
+    const changedRequest: EstimateRequest = {
+      ...ESTIMATE_REQUEST,
+      packages: [{ ...ESTIMATE_REQUEST.packages[0]!, weight_kg: ESTIMATE_REQUEST.packages[0]!.weight_kg + 1 }],
+    }
+    rerender({ req: changedRequest })
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current.data).toEqual(changedEstimate))
+    expect(result.current.fingerprint).not.toBe(firstFingerprint)
+    const [, secondInit] = fetchMock.mock.calls[1]
+    expect(JSON.parse(secondInit.body)).toEqual(changedRequest)
   })
 })
 
