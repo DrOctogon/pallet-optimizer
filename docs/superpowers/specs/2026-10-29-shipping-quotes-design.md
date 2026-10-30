@@ -106,7 +106,7 @@ Buying labels, freight booking, BOLs, pickups and tracking (D1). Declared value,
 
 Input: `length_mm`, `width_mm`, `height_mm`, `weight_kg`. Output, per carrier family (`fedex`, `ups`, `usps`):
 
-- `dims_in` (sorted, rounded up), `cube_in3`, `actual_lb` (to 3 dp), `actual_lb_up` (= ceil(actual_lb − 1e-9)), `dim_lb` (null when not applied), and `billable_lb`, which is carrier-specific (M-C1):
+- `dims_in` (sorted, rounded up), `cube_in3`, `actual_lb` (display only: 3 dp half-up), `actual_lb_up` (= ceil of the **exact** pound value − 1e-9; every weight threshold also compares the exact value, R10), `dim_lb` (null when not applied), and `billable_lb`, which is carrier-specific (M-C1):
   - FedEx: `max(actual_lb_up, dim_lb)`.
   - UPS: `max(actual_lb_up, dim_lb)`, and then, when `Large` applies, `max(that, 90)`.
   - USPS: `max(actual_lb_up, min(dim_lb, 70))` when DIM applies, otherwise `actual_lb_up`. DIM above 70 adds the flag `usps_dim_capped`.
@@ -488,5 +488,12 @@ Reviews: `docs/superpowers/specs/reviews/p6-{architect,product,math}-review.md`.
 | P-I6, P-I7, P-M2, P-M4 untested UI | Accepted. Criterion 10a | §8 |
 | P-M1 "Cheapest to ship" overclaims | Accepted. "Cheapest of these 5" | §1.2 |
 | P-M3 "stackable" effect | Accepted. Informational, passed to LTL when supported | §2.3 |
+| R10 (build) `actual_lb_up` taken from the 3-dp display value under-quoted (1,299.0003 lb billed 1,299) | Accepted. Billing and every weight threshold use the exact pound value; display is 3 dp half-up | §2.2 |
+| R12 (build) a unit heavier than the van payload was clamped to 1 per van silently | Accepted. 1 truck per such unit, basis "rough" | §2.3 |
+| R14–R18 (build, security review) store race, short-secret hint, port allow-list, directory chmod, duplicate Origin, unknown providers | Accepted. Store built once at start-up; hint only for secrets ≥ 12 chars and PUT rejects secrets < 8; port must be 443; only directories we create are chmod'd; duplicate Origin → 403; unknown `providers` → 422 | §3.2–3.4 |
+| R20 (build) a test reached EasyPost's live API | Accepted. API tests run with real-network transport disabled | §8 |
+| R21 (build) EasyPost carrier-accounts call needs a production key | Accepted. Test keys are checked with one minimal `/beta/rates` call | §3.3 |
+| R22 (build) USPS prices only up to 7 days ahead | Accepted. The mailing date is clamped, with a note on the line | §3.1a |
+| R23 (build, web review) secrets kept in the TanStack mutation cache | Accepted. The carrier save mutation is not cached (gcTime 0), with a test | §7 |
 | R5 (build) `GET /api/carriers` with no Origin | Accepted. Missing Origin allowed on that GET only | §3.3 |
 | R7 (build) `load_vehicle` bench missed 500 ms | Measured. The count gate can't bound per-footprint cost, so the cut-off stays 8; budget restated (standard ≤ 100 ms, awkward worst ≤ 1.0 s) | §5.1 |
