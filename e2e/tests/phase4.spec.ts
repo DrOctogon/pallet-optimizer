@@ -189,7 +189,7 @@ test('Mixed pallet end-to-end flow: paste, build list selects a layer, CSV impor
   // --- Save project, reload it ----------------------------------------------------------------
   await page.getByLabel('Project name').fill('Phase4 E2E mixed order')
   const saveResponse = page.waitForResponse((res) => res.url().includes('/api/projects') && res.request().method() === 'POST')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await saveResponse
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
 
