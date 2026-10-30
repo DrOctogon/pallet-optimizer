@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ShippingPanel } from './ShippingPanel.tsx'
 import { useShippingStore } from '../../state/shippingStore.ts'
@@ -299,5 +299,78 @@ describe('ShippingPanel — top 5', () => {
 
     await waitFor(() => expect(screen.getByTestId('shipping-top5-results')).toBeInTheDocument())
     expect(screen.getByTestId('top5-row-0')).toHaveTextContent('c2')
+  })
+
+  // R28 (W2-I1): the top-5 TEST badge gets the same sr-only text as RateTable's own badge
+  // (review-wave2-web.md I1) — without it, a screen-reader user hears only "TEST" with no
+  // context in this view, unlike the single-package rate table.
+  it('gives the top-5 TEST badge the same sr-only text as RateTable (R28, W2-I1)', async () => {
+    const mutateAsync = vi.fn().mockResolvedValue(TOP5_RESULT)
+    mockParcelQuote(mutateAsync)
+    const user = userEvent.setup()
+    render(<ShippingPanel candidate={C1} topCandidates={[C1, C2]} sortLabel="Rank" />)
+    await user.clear(screen.getByLabelText('Ship from ZIP'))
+    await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
+    await user.clear(screen.getByLabelText('Ship to ZIP'))
+    await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    await user.click(screen.getByRole('button', { name: 'Quote shipping for top 5' }))
+
+    await waitFor(() => expect(screen.getByTestId('shipping-top5-results')).toBeInTheDocument())
+    const row0 = screen.getByTestId('top5-row-0')
+    expect(row0).toHaveTextContent('TEST')
+    expect(within(row0).getByText('rate (not a real price)', { exact: false })).toBeInTheDocument()
+  })
+
+  // M1 (review-wave2-web.md M1): re-sorting the candidate table — even when the same five
+  // candidates remain on top, just reordered — changes `top5Fingerprint` (it's built from
+  // `topCandidates.slice(0, 5)` in display order via `stableKey`, which sorts object keys
+  // but preserves array order) and immediately marks a just-shown top-5 result stale. This
+  // documents that behaviour as intended, not accidental, so a future refactor of
+  // `stableKey`/`buildParcelPackage` that silently drops array-order sensitivity is caught.
+  it('marks a top-5 result stale on a pure re-sort of the same five candidates (M1)', async () => {
+    const mutateAsync = vi.fn().mockResolvedValue(TOP5_RESULT)
+    mockParcelQuote(mutateAsync)
+    const user = userEvent.setup()
+    const { rerender } = render(<ShippingPanel candidate={C1} topCandidates={[C1, C2]} sortLabel="Rank" />)
+    await user.clear(screen.getByLabelText('Ship from ZIP'))
+    await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
+    await user.clear(screen.getByLabelText('Ship to ZIP'))
+    await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    await user.click(screen.getByRole('button', { name: 'Quote shipping for top 5' }))
+    await waitFor(() => expect(screen.getByTestId('shipping-top5-results')).toBeInTheDocument())
+    expect(screen.queryByText('Inputs changed — quote again')).not.toBeInTheDocument()
+
+    // Same two candidates, same selected candidate, reversed display order only.
+    rerender(<ShippingPanel candidate={C1} topCandidates={[C2, C1]} sortLabel="Rank" />)
+
+    expect(screen.getByText('Inputs changed — quote again')).toBeInTheDocument()
+  })
+})
+
+describe('ShippingPanel — accessible names and keyboard reach (self-check)', () => {
+  it('every lane/hazmat input has an accessible name', () => {
+    mockParcelQuote(vi.fn())
+    render(<ShippingPanel candidate={CANDIDATE} topCandidates={[CANDIDATE]} sortLabel="Rank" />)
+    for (const name of ['Ship from ZIP', 'Ship to ZIP', 'Ship date', 'Hazmat contents']) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument()
+    }
+  })
+
+  it('Tab order reaches the "Quote shipping for top 5" button', async () => {
+    mockParcelQuote(vi.fn())
+    const user = userEvent.setup()
+    render(<ShippingPanel candidate={CANDIDATE} topCandidates={[CANDIDATE]} sortLabel="Rank" />)
+    await user.clear(screen.getByLabelText('Ship from ZIP'))
+    await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
+    await user.clear(screen.getByLabelText('Ship to ZIP'))
+    await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    screen.getByLabelText('Ship from ZIP').focus()
+    for (let i = 0; i < 25 && document.activeElement?.textContent !== 'Quote shipping for top 5'; i++) {
+      await user.tab()
+    }
+    expect(screen.getByRole('button', { name: 'Quote shipping for top 5' })).toHaveFocus()
   })
 })

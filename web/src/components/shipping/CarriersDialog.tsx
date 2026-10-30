@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ChangeEvent } from 'react'
+import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useCarriers } from '../../lib/shippingApi.ts'
 import { useShippingStore } from '../../state/shippingStore.ts'
 import type { CarrierStatus } from '../../lib/shippingSchema.ts'
@@ -229,29 +229,55 @@ function CarrierRow({ status, put, remove, test }: CarrierRowProps) {
   )
 }
 
+const TABS: Tab[] = ['carriers', 'history']
+const TAB_LABEL: Record<Tab, string> = { carriers: 'Carriers', history: 'History' }
+
+function tabId(t: Tab): string {
+  return `carriers-dialog-tab-${t}`
+}
+function panelId(t: Tab): string {
+  return `carriers-dialog-panel-${t}`
+}
+
 /**
- * Carriers dialog (spec §1.1, §1.5): mounted once at the app root and gated entirely on
- * `useShippingStore().carriersOpen` — the TopBar buttons just call `setCarriersOpen(true)`,
- * so there's exactly one mount point rather than one dialog instance per tool. Reuses
- * `ProjectsDialog`/`MyCasesDialog`'s `role="dialog"` + focus-trap + Escape pattern. Two
- * tabs: Carriers (connect/edit/test/disconnect) and History (`QuoteHistory`).
+ * The Carriers dialog's actual content (spec §1.1, §1.5): status/connect/edit/test/
+ * disconnect per provider, plus the History tab (`QuoteHistory`). Split out from
+ * `CarriersDialog` (R27, W2-C1) so it only exists in the React tree — and so its
+ * `useCarriers()` mutation observer only exists — while the dialog is open: the parent
+ * mounts this component on open and unmounts it on close (Escape, the × button or the
+ * backdrop all just flip the store flag, which the parent turns into a mount/unmount).
+ * Before this split, `CarriersDialog` called `useCarriers()` unconditionally and only
+ * hid its JSX behind `if (!open) return null` — the component itself, and the credential
+ * PUT mutation's observer, kept running for the rest of the session, so the mutation's
+ * `gcTime: 0` (R23) never actually got to fire: `Mutation.removeObserver` (which schedules
+ * the GC timeout) only runs once a mutation has no observer left, and the hook itself was
+ * always exactly one. A real unmount here is what finally gives it one.
  */
-export function CarriersDialog() {
-  const open = useShippingStore((s) => s.carriersOpen)
-  const setOpen = useShippingStore((s) => s.setCarriersOpen)
+function CarriersDialogBody({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('carriers')
   const { data, isLoading, error, put, remove, test } = useCarriers()
   const dialogRef = useRef<HTMLDivElement>(null)
+  const tabRefs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({})
+  // Spec M2 / W2-I2: focus returns to whatever had it right before this body mounted —
+  // the button that opened the dialog, since opening always happens via a click that
+  // still holds focus at the moment `open` flips true and this component mounts. Every
+  // close path (Escape, ×, backdrop) unmounts this component via the same `onClose` ->
+  // store flip -> parent stops rendering it, so one cleanup here covers all three.
+  const openerRef = useRef<Element | null>(null)
 
   useEffect(() => {
-    if (open) dialogRef.current?.focus()
-  }, [open])
+    openerRef.current = document.activeElement
+    dialogRef.current?.focus()
+    return () => {
+      const opener = openerRef.current
+      if (opener instanceof HTMLElement && document.body.contains(opener)) opener.focus()
+    }
+  }, [])
 
   useEffect(() => {
-    if (!open) return
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        setOpen(false)
+        onClose()
         return
       }
       if (e.key !== 'Tab') return
@@ -277,31 +303,66 @@ export function CarriersDialog() {
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [open, setOpen])
+  }, [onClose])
 
-  if (!open) return null
+  /** Roving tabindex + Left/Right/Home/End (spec R28, W2-I2): the tablist follows the
+   * WAI-ARIA tabs pattern — only the active tab is in the Tab sequence (`tabIndex 0`),
+   * the others are `-1` and reachable with the arrow keys instead, matching the real
+   * keyboard affordance a `role="tab"` promises a screen-reader user. */
+  function onTablistKeyDown(e: ReactKeyboardEvent<HTMLDivElement>) {
+    const idx = TABS.indexOf(tab)
+    let nextIdx: number | null = null
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % TABS.length
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + TABS.length) % TABS.length
+    else if (e.key === 'Home') nextIdx = 0
+    else if (e.key === 'End') nextIdx = TABS.length - 1
+    if (nextIdx === null) return
+    e.preventDefault()
+    const next = TABS[nextIdx]!
+    setTab(next)
+    tabRefs.current[next]?.focus()
+  }
 
   return (
-    <div className="dialog-backdrop">
-      <div role="dialog" aria-modal="true" aria-label="Carriers" ref={dialogRef} tabIndex={-1} className="carriers-dialog">
+    <div className="dialog-backdrop" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Carriers"
+        ref={dialogRef}
+        tabIndex={-1}
+        className="carriers-dialog"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="carriers-dialog-header">
           <h2>Carriers</h2>
-          <button type="button" aria-label="Close" onClick={() => setOpen(false)}>
+          <button type="button" aria-label="Close" onClick={onClose}>
             ×
           </button>
         </div>
 
-        <div className="carriers-dialog-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'carriers'} onClick={() => setTab('carriers')}>
-            Carriers
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'history'} onClick={() => setTab('history')}>
-            History
-          </button>
+        <div className="carriers-dialog-tabs" role="tablist" aria-label="Carriers dialog sections" onKeyDown={onTablistKeyDown}>
+          {TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              id={tabId(t)}
+              aria-selected={tab === t}
+              aria-controls={panelId(t)}
+              tabIndex={tab === t ? 0 : -1}
+              ref={(el) => {
+                tabRefs.current[t] = el
+              }}
+              onClick={() => setTab(t)}
+            >
+              {TAB_LABEL[t]}
+            </button>
+          ))}
         </div>
 
         {tab === 'carriers' && (
-          <div role="tabpanel">
+          <div role="tabpanel" id={panelId('carriers')} aria-labelledby={tabId('carriers')}>
             {error && <p role="alert">{error.message}</p>}
             {!error && isLoading && <p>Loading…</p>}
             {data && (
@@ -315,11 +376,28 @@ export function CarriersDialog() {
         )}
 
         {tab === 'history' && (
-          <div role="tabpanel">
+          <div role="tabpanel" id={panelId('history')} aria-labelledby={tabId('history')}>
             <QuoteHistory />
           </div>
         )}
       </div>
     </div>
   )
+}
+
+/**
+ * Carriers dialog shell (spec §1.1, §1.5): mounted once at the app root, gated entirely on
+ * `useShippingStore().carriersOpen` — the TopBar buttons just call `setCarriersOpen(true)`.
+ * This component itself calls no hook besides the one store read (R27, W2-C1): it renders
+ * `null` when closed and `CarriersDialogBody` when open, so the body — and every hook it
+ * owns, including `useCarriers()`'s credential-PUT mutation — genuinely mounts/unmounts
+ * with the dialog instead of running for the whole SPA session behind a hidden `null` JSX
+ * return. That real unmount is what lets `gcTime: 0` (R23) actually evict the mutation's
+ * secret-carrying `variables` on close, not just in theory.
+ */
+export function CarriersDialog() {
+  const open = useShippingStore((s) => s.carriersOpen)
+  const setOpen = useShippingStore((s) => s.setCarriersOpen)
+  if (!open) return null
+  return <CarriersDialogBody onClose={() => setOpen(false)} />
 }

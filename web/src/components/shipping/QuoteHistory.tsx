@@ -6,16 +6,19 @@ import type { HistoryEntry, HistorySummary, RateLine } from '../../lib/shippingS
 
 const HISTORY_LIMIT = 50
 
-/** Integer-cents -> "$X.XX" (spec C8: never float for money). `cents` is always a whole
- * number on the wire, so plain integer division/remainder is exact — no float rounding
- * bug to guard against here (unlike a `(cents / 100).toFixed(2)` that would round the IEEE
- * double rather than the integer). */
+/** Integer-cents -> "$X,XXX.XX" (spec C8: never float for money; R30e: en-US thousands
+ * grouping everywhere a dollar amount is shown). `cents` is always a whole number on the
+ * wire, so plain integer division/remainder is exact — no float rounding bug to guard
+ * against here (unlike a `(cents / 100).toFixed(2)` that would round the IEEE double
+ * rather than the integer). `dollars` is already an integer by the time it reaches
+ * `toLocaleString`, which only inserts separators — it never re-does the division, so the
+ * "never a float for money" guarantee holds through the grouping too. */
 export function formatCents(cents: number): string {
   const sign = cents < 0 ? '-' : ''
   const abs = Math.abs(cents)
   const dollars = Math.floor(abs / 100)
   const remainder = abs % 100
-  return `${sign}$${dollars}.${String(remainder).padStart(2, '0')}`
+  return `${sign}$${dollars.toLocaleString('en-US')}.${String(remainder).padStart(2, '0')}`
 }
 
 /** A history entry's `response` is `Record<string, unknown>` on the wire (it's stored and
@@ -64,7 +67,11 @@ function ExpandedEntry({ id }: { id: string }) {
             <td>{line.service_name}</td>
             <td>
               {formatCents(line.amount_cents)}
-              {line.environment === 'test' && <span className="test-badge">TEST</span>}
+              {line.environment === 'test' && (
+                <span className="test-badge">
+                  TEST<span className="visually-hidden"> rate (not a real price)</span>
+                </span>
+              )}
             </td>
             <td>{line.transit_days ?? '—'}</td>
             <td>{line.environment}</td>

@@ -196,6 +196,48 @@ describe('FreightPanel — LTL/FTL result tables and gated placeholders (spec §
     expect(screen.getByText('FedEx Freight: available after connection setup')).toBeInTheDocument()
     expect(screen.getByText('Live truckload quotes: available after Loadsmart API access')).toBeInTheDocument()
   })
+
+  // R30b: the gated placeholder above is the ONLY place `provider_not_available` shows —
+  // it must not also render as a red error bullet, duplicating the same information with
+  // alarming styling for a state that isn't actually an error (spec §3.1a: "the row still
+  // saves credentials ... quote requests return provider_not_available").
+  it('does not duplicate provider_not_available as a red error bullet alongside the gated placeholder (R30b)', async () => {
+    const gatedResult: QuoteFreightResult = {
+      ...FREIGHT_QUOTE_RESULT,
+      ltl: [],
+      ftl: [],
+      errors: [
+        { provider: 'fedex', code: 'provider_not_available', message: 'FedEx Freight: available after connection setup', mode: 'ltl', package_ref: null, retry_after_s: null },
+        { provider: 'loadsmart', code: 'provider_not_available', message: 'Live truckload quotes: available after Loadsmart API access', mode: 'ftl', package_ref: null, retry_after_s: null },
+      ],
+    }
+    const mutateAsync = vi.fn().mockResolvedValue(gatedResult)
+    mockFreightQuote(mutateAsync)
+    const user = userEvent.setup()
+    render(<FreightPanel tool="pallet" handlingUnits={[{ ...HU[0]!, count: 8 }]} />)
+    await fillLane(user)
+    await user.click(screen.getByRole('button', { name: 'Get freight quotes' }))
+    await waitFor(() => expect(screen.getByTestId('freight-result')).toBeInTheDocument())
+    expect(screen.queryByTestId('freight-errors')).not.toBeInTheDocument()
+    // The neutral placeholder text is still shown exactly once, via the gated-provider path.
+    expect(screen.getAllByText('FedEx Freight: available after connection setup')).toHaveLength(1)
+    expect(screen.getAllByText('Live truckload quotes: available after Loadsmart API access')).toHaveLength(1)
+  })
+
+  // A real (non-gated) error must still render as an error bullet.
+  it('still shows a real (non-gated) error as a red error bullet', async () => {
+    const mixedResult: QuoteFreightResult = {
+      ...FREIGHT_QUOTE_RESULT,
+      errors: [{ provider: 'fedex', code: 'auth_failed', message: 'FedEx credentials rejected', mode: 'ltl', package_ref: null, retry_after_s: null }],
+    }
+    const mutateAsync = vi.fn().mockResolvedValue(mixedResult)
+    mockFreightQuote(mutateAsync)
+    const user = userEvent.setup()
+    render(<FreightPanel tool="pallet" handlingUnits={HU} />)
+    await fillLane(user)
+    await user.click(screen.getByRole('button', { name: 'Get freight quotes' }))
+    await waitFor(() => expect(screen.getByTestId('freight-errors')).toHaveTextContent('fedex — auth_failed: FedEx credentials rejected'))
+  })
 })
 
 describe('FreightPanel — parcel mode availability (spec §1.3)', () => {
@@ -297,5 +339,110 @@ describe('FreightPanel — hazmat, 429, stale, footer', () => {
     expect(footer.textContent).toMatch(
       /^Quotes are estimates from your carrier accounts at .+\. They exclude insurance, signature and other options not shown\. Final charges are set by the carrier\.$/,
     )
+  })
+})
+
+describe('FreightPanel — as-quoted request, not the live form (R29, T15 concern)', () => {
+  it('keeps showing the Truckload section after unticking "Also quote truckload" post-quote (marks stale instead of hiding it)', async () => {
+    const mutateAsync = vi.fn().mockResolvedValue(FREIGHT_QUOTE_RESULT)
+    mockFreightQuote(mutateAsync)
+    const user = userEvent.setup()
+    // Below both FTL thresholds on its own — only "Also quote truckload" requests it.
+    render(<FreightPanel tool="pallet" handlingUnits={HU} />)
+    await user.click(screen.getByLabelText('Also quote truckload'))
+    await fillLane(user)
+    await user.click(screen.getByRole('button', { name: 'Get freight quotes' }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled())
+    expect(mutateAsync.mock.calls[0]![0].modes).toEqual(['ltl', 'ftl'])
+    await waitFor(() => expect(screen.getByText('Full truckload, dry van')).toBeInTheDocument())
+
+    // Untick it now that the quote already included FTL.
+    await user.click(screen.getByLabelText('Also quote truckload'))
+
+    // The section stays visible — the result still has real FTL lines from the as-quoted
+    // request — and the input change is reflected as staleness, not as a vanished section.
+    expect(screen.getByText('Full truckload, dry van')).toBeInTheDocument()
+    expect(screen.getByText('Inputs changed — quote again')).toBeInTheDocument()
+  })
+
+  it('does not show a Truckload section for a quote that never requested ftl, even if the checkbox is later ticked', async () => {
+    const ltlOnlyResult: QuoteFreightResult = { ...FREIGHT_QUOTE_RESULT, ftl: [], compare: FREIGHT_QUOTE_RESULT.compare.filter((c) => c.mode !== 'ftl') }
+    const mutateAsync = vi.fn().mockResolvedValue(ltlOnlyResult)
+    mockFreightQuote(mutateAsync)
+    const user = userEvent.setup()
+    render(<FreightPanel tool="pallet" handlingUnits={HU} />)
+    await fillLane(user)
+    await user.click(screen.getByRole('button', { name: 'Get freight quotes' }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled())
+    expect(mutateAsync.mock.calls[0]![0].modes).toEqual(['ltl'])
+    await waitFor(() => expect(screen.getByTestId('freight-result')).toBeInTheDocument())
+    expect(screen.queryByText('Truckload')).not.toBeInTheDocument()
+
+    // Ticking it now only affects the *next* request — the current (as-quoted) result
+    // genuinely never asked for FTL, so there's nothing to show; staleness still fires.
+    await user.click(screen.getByLabelText('Also quote truckload'))
+    expect(screen.queryByText('Truckload')).not.toBeInTheDocument()
+    expect(screen.getByText('Inputs changed — quote again')).toBeInTheDocument()
+  })
+})
+
+describe('FreightPanel — Parcel table per-SKU cost-per-unit (R30a)', () => {
+  it('divides each Parcel line by its own as-quoted package count x units_per_case, not a flat divisor', async () => {
+    const twoSkuParcel: OrderParcelPackageIn[] = [
+      { ref: 'sku-a', length_mm: 300, width_mm: 200, height_mm: 150, weight_kg: 5, units_per_case: 1, count: 10 },
+      { ref: 'sku-b', length_mm: 400, width_mm: 300, height_mm: 250, weight_kg: 12, units_per_case: 1, count: 5 },
+    ]
+    const twoSkuResult: QuoteFreightResult = {
+      ...FREIGHT_QUOTE_RESULT,
+      parcel: {
+        lines: [
+          { ...FREIGHT_QUOTE_RESULT.parcel!.lines[0]!, package_ref: 'sku-a', amount_cents: 2000 },
+          { ...FREIGHT_QUOTE_RESULT.parcel!.lines[0]!, package_ref: 'sku-b', amount_cents: 1500 },
+        ],
+        total_cents: 3500,
+        count_note: '15 x single-parcel rate (estimate)',
+      },
+    }
+    const mutateAsync = vi.fn().mockResolvedValue(twoSkuResult)
+    mockFreightQuote(mutateAsync)
+    const user = userEvent.setup()
+    render(<FreightPanel tool="mixed" handlingUnits={HU} parcelPackages={twoSkuParcel} totalUnits={15} />)
+    await fillLane(user)
+    await user.click(screen.getByRole('button', { name: 'Get freight quotes' }))
+    await waitFor(() => expect(screen.getByTestId('freight-result')).toBeInTheDocument())
+
+    const rows = screen.getAllByTestId(/^rate-line-\d+$/)
+    const parcelRows = rows.filter((r) => within(r).queryByText(/sku-a|sku-b/))
+    expect(parcelRows).toHaveLength(2)
+    const skuARow = parcelRows.find((r) => within(r).queryByText('sku-a'))!
+    const skuBRow = parcelRows.find((r) => within(r).queryByText('sku-b'))!
+    expect(within(skuARow).getByText(/\/unit$/)).toHaveTextContent('$2.00/unit') // 2000 / (10*1)
+    expect(within(skuBRow).getByText(/\/unit$/)).toHaveTextContent('$3.00/unit') // 1500 / (5*1)
+
+    // R30c: the count note is the table's caption, not a stray paragraph above it.
+    expect(screen.queryByText('15 x single-parcel rate (estimate)', { selector: 'p' })).not.toBeInTheDocument()
+    expect(screen.getByText('15 x single-parcel rate (estimate)').tagName).toBe('CAPTION')
+  })
+})
+
+describe('FreightPanel — accessible names on every input (self-check)', () => {
+  it('every lane/accessorial/hazmat/truckload input has an accessible name', () => {
+    mockFreightQuote(vi.fn())
+    render(<FreightPanel tool="pallet" handlingUnits={HU} />)
+    for (const name of ['Ship from ZIP', 'Ship to ZIP', 'Pickup date', 'Hazmat contents', 'Also quote truckload', 'Liftgate pickup', 'Appointment']) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument()
+    }
+  })
+
+  it('Tab order reaches the "Get freight quotes" button', async () => {
+    mockFreightQuote(vi.fn())
+    const user = userEvent.setup()
+    render(<FreightPanel tool="pallet" handlingUnits={HU} />)
+    await fillLane(user) // a disabled button is skipped from the Tab sequence entirely
+    screen.getByLabelText('Ship from ZIP').focus()
+    for (let i = 0; i < 25 && document.activeElement?.textContent !== 'Get freight quotes'; i++) {
+      await user.tab()
+    }
+    expect(screen.getByRole('button', { name: 'Get freight quotes' })).toHaveFocus()
   })
 })

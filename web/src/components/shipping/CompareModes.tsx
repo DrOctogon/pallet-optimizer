@@ -3,6 +3,23 @@ import { formatCents } from './QuoteHistory.tsx'
 
 const MODE_LABEL: Record<CompareEntry['mode'], string> = { ltl: 'LTL', ftl: 'FTL', parcel: 'Parcel' }
 
+// R30d: a display label for the raw wire `provider` id (e.g. "fake", "fedex") — shown
+// once alongside `service_name` instead of the raw lowercase id next to a Title-Case
+// service name (e.g. the fixed bug: "fake Fake LTL"). Known providers get their short
+// carrier code in caps; an unrecognized future provider id falls back to its own
+// uppercased form rather than ever surfacing the raw lowercase id verbatim.
+const PROVIDER_LABEL: Record<string, string> = {
+  easypost: 'EASYPOST',
+  usps: 'USPS',
+  fedex: 'FEDEX',
+  loadsmart: 'LOADSMART',
+  fake: 'FAKE',
+}
+
+function providerLabel(provider: string): string {
+  return PROVIDER_LABEL[provider] ?? provider.toUpperCase()
+}
+
 /** The cheapest-comparison key (spec §1.3: "the cheapest highlighted"): cost per unit when
  * every mode shares a common `totalUnits` basis, falling back to the raw total otherwise (a
  * `cost_per_unit_cents` of `null` happens when the caller has no `total_units` to divide by,
@@ -18,7 +35,7 @@ function chipLabel(entry: CompareEntry, totalUnits: number | null | undefined): 
     return `Parcel — ${formatCents(perUnit)}/unit (estimate, ${n} × single-case rate)`
   }
   const perUnitText = entry.cost_per_unit_cents !== null ? ` (${formatCents(entry.cost_per_unit_cents)}/unit)` : ''
-  return `${MODE_LABEL[entry.mode]} — ${formatCents(entry.total_cents)}${perUnitText} · ${entry.provider} ${entry.service_name}`
+  return `${MODE_LABEL[entry.mode]} — ${formatCents(entry.total_cents)}${perUnitText} · ${providerLabel(entry.provider)} ${entry.service_name}`
 }
 
 export type CompareModesProps = {

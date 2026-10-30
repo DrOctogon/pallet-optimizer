@@ -32,6 +32,16 @@ describe('formatCents (spec C8: integer cents, never float)', () => {
     expect(formatCents(5)).toBe('$0.05')
     expect(formatCents(-150)).toBe('-$1.50')
   })
+
+  // R30e: en-US thousands grouping on the dollar part, everywhere formatCents is used
+  // (RateTable, CompareModes, QuoteHistory all import this one function).
+  it('groups thousands in the dollar part (en-US), never the cents', () => {
+    expect(formatCents(185000)).toBe('$1,850.00')
+    expect(formatCents(100000)).toBe('$1,000.00')
+    expect(formatCents(123456789)).toBe('$1,234,567.89')
+    expect(formatCents(-185000)).toBe('-$1,850.00')
+    expect(formatCents(99900)).toBe('$999.00') // below 1,000 — no separator needed
+  })
 })
 
 describe('QuoteHistory list/expand/empty/clear/CSV (spec §1.5)', () => {
@@ -137,6 +147,8 @@ describe('QuoteHistory list/expand/empty/clear/CSV (spec §1.5)', () => {
     expect(row).toHaveAttribute('aria-expanded', 'true')
     await waitFor(() => expect(screen.getByText('USPS Ground Advantage')).toBeInTheDocument())
     expect(screen.getByText('TEST')).toBeInTheDocument()
+    // R28: the expanded-entry TEST badge also carries the sr-only explanation.
+    expect(screen.getByText('rate (not a real price)', { exact: false })).toBeInTheDocument()
 
     await user.click(row)
     expect(row).toHaveAttribute('aria-expanded', 'false')

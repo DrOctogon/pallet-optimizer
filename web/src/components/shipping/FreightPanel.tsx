@@ -53,8 +53,32 @@ function formatQuotedAtTime(quotedAt: string): string {
   return Number.isNaN(d.getTime()) ? quotedAt : d.toLocaleTimeString()
 }
 
+/** R29 (T15 concern): what was actually sent on the last successful quote in *this*
+ * mount — the modes requested and the parcel packages included, as opposed to the live
+ * `ftlRequested`/`parcelForRequest` values the form would send on the *next* click. Set
+ * once in `runQuote`'s success path; read by the result section so unticking "Also quote
+ * truckload" (or any other input change) after a quote never silently hides a section
+ * that was genuinely quoted — the fingerprint/stale mechanism already covers "inputs
+ * changed since this quote" without the visibility itself needing to track the live form. */
+type AsQuoted = { modes: ('ltl' | 'ftl')[]; parcelPackages: OrderParcelPackageIn[] | null }
+
+/** Best-effort recovery for a result that was already sitting in the shipping store when
+ * this panel mounted (e.g. switching tools away and back) — before any quote has run in
+ * *this* mount there's no `AsQuoted` yet, so infer it from the result's own shape: FTL was
+ * requested if its lines came back non-empty, or if there's an FTL-mode error on record
+ * (a gated/failed FTL call still proves FTL was asked for). This only matters until the
+ * next quote in this session sets the real `AsQuoted` from the actual request. */
+function inferModesFromResult(result: QuoteFreightResult): ('ltl' | 'ftl')[] {
+  const ftlRequested = result.ftl.length > 0 || result.errors.some((e) => e.mode === 'ftl')
+  return ftlRequested ? ['ltl', 'ftl'] : ['ltl']
+}
+
 /** One row per provider/mode error (spec §1.4 "Partial", §4.3 "Hazmat"/"not_connected") —
- * mirrors `ShippingPanel.tsx`'s own `ErrorRows`. */
+ * mirrors `ShippingPanel.tsx`'s own `ErrorRows`. R30b: `provider_not_available` rows are
+ * filtered out by the caller before they reach here — that information is already shown
+ * as the neutral gated-provider placeholder (`gates[mode]`, spec §3.1a's exact wording)
+ * right above the empty LTL/Truckload table, so showing it a second time as a red error
+ * bullet duplicated it with alarming styling for a state that isn't actually an error. */
 function ErrorRows({ errors }: { errors: ProviderErrorOut[] }) {
   if (errors.length === 0) return null
   return (
@@ -159,6 +183,21 @@ export function FreightPanel({ tool, handlingUnits, parcelPackages, totalUnits }
 
   const freightResult = resultEntry && 'ltl' in resultEntry.result ? (resultEntry.result as QuoteFreightResult) : null
 
+  // R29 (T15 concern): the modes/parcel_packages actually sent on the last successful
+  // quote in this mount, falling back to inferring from a result already in the store
+  // (e.g. this panel just remounted after a tool switch) when no quote has run here yet.
+  const [asQuoted, setAsQuoted] = useState<AsQuoted | null>(null)
+  const renderedModes = asQuoted?.modes ?? (freightResult ? inferModesFromResult(freightResult) : modes)
+  const showFtlSection = renderedModes.includes('ftl')
+  const asQuotedParcelPackages = asQuoted?.parcelPackages ?? null
+  // R30a: per-SKU divisor for the Parcel table's "cost per unit" column — each line there
+  // is a whole-SKU scaled total (single-case rate x count), not a single-unit rate, so the
+  // divisor has to be *that SKU's* `count x units_per_case`, keyed by its own `ref`/
+  // `package_ref`, not the shipment-wide `costUnitsDivisor` used for LTL/Truckload.
+  const parcelDivisors: Record<string, number> | undefined = asQuotedParcelPackages
+    ? Object.fromEntries(asQuotedParcelPackages.map((p) => [p.ref, p.count * p.units_per_case]))
+    : undefined
+
   const parcelForRequest = parcelCheck?.available ? (parcelPackages ?? null) : null
   const fingerprint = stableKey({ tool, lane, hazmat, handlingUnits: mergedHandlingUnits, modes, parcelPackages: parcelForRequest, totalUnits })
   const stale = useShippingStore((s) => freightResult !== null && isStale(s, tool, fingerprint))
@@ -180,6 +219,7 @@ export function FreightPanel({ tool, handlingUnits, parcelPackages, totalUnits }
     try {
       const result = await quoteMutation.mutateAsync(req)
       setResult(tool, result, fingerprint)
+      setAsQuoted({ modes, parcelPackages: parcelForRequest })
     } catch (e) {
       setMutationError(e)
     } finally {
@@ -248,7 +288,7 @@ export function FreightPanel({ tool, handlingUnits, parcelPackages, totalUnits }
       {freightResult && (
         <div className={stale ? 'shipping-result shipping-result-stale' : 'shipping-result'} data-testid="freight-result">
           {stale && <p className="shipping-stale-note">Inputs changed — quote again</p>}
-          <ErrorRows errors={freightResult.errors} />
+          <ErrorRows errors={freightResult.errors.filter((e) => e.code !== 'provider_not_available')} />
 
           <h3>LTL</h3>
           {freightResult.ltl.length > 0 ? (
@@ -259,7 +299,7 @@ export function FreightPanel({ tool, handlingUnits, parcelPackages, totalUnits }
             <p>No LTL rates returned.</p>
           )}
 
-          {ftlRequested && (
+          {showFtlSection && (
             <>
               <h3>Truckload</h3>
               {freightResult.ftl.length > 0 ? (
@@ -275,8 +315,12 @@ export function FreightPanel({ tool, handlingUnits, parcelPackages, totalUnits }
           {freightResult.parcel && (
             <>
               <h3>Parcel</h3>
-              <p>{freightResult.parcel.count_note}</p>
-              <RateTable lines={freightResult.parcel.lines} unitsPerCase={1} />
+              <RateTable
+                lines={freightResult.parcel.lines}
+                unitsPerCase={1}
+                unitsPerCaseByRef={parcelDivisors}
+                caption={freightResult.parcel.count_note}
+              />
             </>
           )}
 

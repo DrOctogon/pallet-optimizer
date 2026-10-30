@@ -2779,3 +2779,25 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   background: var(--color-success-soft);
   font-weight: 600;
 }
+
+/* Phase 6: a11y fixes */
+
+/* R30f: the freight panel's "Also quote truckload" checkbox lives outside `.lane-form`
+   (the one existing scope for `.field-checkbox`'s flex/gap layout), so it rendered with
+   the browser's default inline checkbox spacing instead of matching the accessorial
+   checkboxes right above it. Same rule, extended to the freight panel's own scope. */
+.freight-panel .field-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* R30c: the freight Parcel table's count note is now a real `<caption>` (RateTable.tsx)
+   instead of a sibling `<p>` above the table, so it needs its own type treatment. */
+.rate-table caption {
+  text-align: left;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-1);
+  caption-side: top;
+}

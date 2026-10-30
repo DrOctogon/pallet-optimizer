@@ -65,4 +65,39 @@ describe('RateTable', () => {
     expect(screen.getByTestId('rate-line-1-expires-at')).toHaveTextContent('2026-10-30T18:00:00Z')
     expect(screen.getByTestId('rate-line-0-quote-id')).toHaveTextContent('—')
   })
+
+  // R30a: the freight Parcel table reuse — each line's `amount_cents` is a whole-SKU
+  // scaled total (single-case rate x that SKU's count), not a single-unit rate, so the
+  // cost-per-unit divisor must come from a per-ref lookup, not the flat `unitsPerCase`.
+  it('divides cost-per-unit by a per-package_ref divisor, and shows a Case column, when unitsPerCaseByRef is supplied', () => {
+    const twoSkus: RateLine[] = [
+      { ...LINES[0]!, package_ref: 'sku-a', amount_cents: 2000 }, // 2000 / (10*2) = 100
+      { ...LINES[1]!, package_ref: 'sku-b', amount_cents: 4500 }, // 4500 / (5*3) = 300
+    ]
+    render(<RateTable lines={twoSkus} unitsPerCase={1} unitsPerCaseByRef={{ 'sku-a': 20, 'sku-b': 15 }} />)
+    expect(screen.getByRole('columnheader', { name: 'Case' })).toBeInTheDocument()
+    expect(screen.getByTestId('rate-line-0-case')).toHaveTextContent('sku-a')
+    expect(screen.getByTestId('rate-line-1-case')).toHaveTextContent('sku-b')
+    expect(screen.getByTestId('rate-line-0-cost-per-unit')).toHaveTextContent('$1.00/unit')
+    expect(screen.getByTestId('rate-line-1-cost-per-unit')).toHaveTextContent('$3.00/unit')
+  })
+
+  it('falls back to the flat unitsPerCase for a line whose package_ref has no entry in unitsPerCaseByRef', () => {
+    const line: RateLine = { ...LINES[0]!, package_ref: 'unmapped', amount_cents: 2400 }
+    render(<RateTable lines={[line]} unitsPerCase={24} unitsPerCaseByRef={{ 'sku-a': 20 }} />)
+    expect(screen.getByTestId('rate-line-0-cost-per-unit')).toHaveTextContent('$1.00/unit')
+    expect(screen.getByTestId('rate-line-0-case')).toHaveTextContent('unmapped')
+  })
+
+  it('has no Case column by default (no unitsPerCaseByRef)', () => {
+    render(<RateTable lines={LINES} unitsPerCase={UNITS_PER_CASE} />)
+    expect(screen.queryByRole('columnheader', { name: 'Case' })).not.toBeInTheDocument()
+  })
+
+  // R30c: the count note renders as the table's own <caption>, not a sibling paragraph.
+  it('renders a supplied caption as the table caption', () => {
+    render(<RateTable lines={LINES} unitsPerCase={UNITS_PER_CASE} caption="8 x single-parcel rate (estimate)" />)
+    const table = screen.getByTestId('rate-table')
+    expect(table.querySelector('caption')).toHaveTextContent('8 x single-parcel rate (estimate)')
+  })
 })

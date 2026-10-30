@@ -139,7 +139,11 @@ function Top5Results({ result, topCandidates, unitSystem }: { result: QuoteParce
               {r.line.carrier} {r.line.service_name}
             </span>
             <span className="top5-cost">{formatCents(r.costPerUnitCents)}/unit</span>
-            {r.line.environment === 'test' && <span className="test-badge">TEST</span>}
+            {r.line.environment === 'test' && (
+              <span className="test-badge">
+                TEST<span className="visually-hidden"> rate (not a real price)</span>
+              </span>
+            )}
             {i === 0 && <span className="badge badge-success">Cheapest of these 5</span>}
           </li>
         ))}

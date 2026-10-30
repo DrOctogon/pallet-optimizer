@@ -251,7 +251,19 @@ export function useCarriers(): UseCarriersResult {
     data: query.data,
     isLoading: query.isLoading,
     error: (query.error as ApiError | null) ?? null,
-    put: (provider, body) => putMutation.mutateAsync({ provider, body }),
+    put: (provider, body) =>
+      putMutation.mutateAsync({ provider, body }).then((result) => {
+        // R27 (W2-C1): evict this finished mutation's secret-carrying `variables` from the
+        // cache the instant it succeeds, even while the Carriers dialog stays open (the
+        // dialog's own unmount-on-close, fixed in CarriersDialog.tsx, is the *other* half
+        // of this: it covers the case where the dialog closes without saving again first).
+        // `reset()` detaches this hook's own observer from the mutation
+        // (`MutationObserver.reset()` -> `Mutation.removeObserver`); since this hook is the
+        // mutation's only observer, that's exactly the trigger `gcTime: 0` above waits for,
+        // scheduling immediate removal instead of leaving it to sit until the hook unmounts.
+        putMutation.reset()
+        return result
+      }),
     remove: (provider) => deleteMutation.mutateAsync(provider),
     test: (provider) => testMutation.mutateAsync(provider),
     isPutPending: putMutation.isPending,

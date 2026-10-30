@@ -235,6 +235,21 @@ describe('Connect/Edit flow (spec §1.1)', () => {
       expect(body.fields.client_secret).toBeUndefined()
     })
   })
+
+  // Self-check: every carrier-form input has an accessible name (`getByLabelText`), not
+  // just a visible label a sighted user happens to read next to it.
+  it('every field in the Connect/Edit form has an accessible name', async () => {
+    const user = userEvent.setup()
+    const fedex = CARRIERS_LIST.find((c) => c.provider === 'fedex')!
+    installFakeServer([fedex])
+    render(<CarriersDialog />, { wrapper: makeWrapper() })
+    openDialog()
+    await screen.findByText('FedEx')
+    await user.click(screen.getByRole('button', { name: 'Edit' }))
+    for (const name of ['Client ID', 'Client secret', 'Account number', 'FedEx Freight account number (optional)']) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument()
+    }
+  })
 })
 
 describe('Test connection (spec §1.1)', () => {
@@ -336,6 +351,123 @@ describe('Dialog shell: tabs, Escape, focus trap', () => {
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(useShippingStore.getState().carriersOpen).toBe(false)
+  })
+
+  // R28 (W2-I2): the tablist names itself and wires each tab to its panel — a screen
+  // reader otherwise announces an unnamed tablist and two unlabeled "tab panel" regions
+  // (review-wave2-web.md I2).
+  it('names the tablist and wires each tab to its panel via aria-controls/aria-labelledby', async () => {
+    installFakeServer(CARRIERS_LIST)
+    render(<CarriersDialog />, { wrapper: makeWrapper() })
+    openDialog()
+    await screen.findByText('EasyPost')
+
+    const tablist = screen.getByRole('tablist')
+    expect(tablist).toHaveAttribute('aria-label', 'Carriers dialog sections')
+
+    const carriersTab = screen.getByRole('tab', { name: 'Carriers' })
+    const panel = screen.getByRole('tabpanel')
+    expect(carriersTab).toHaveAttribute('aria-controls', panel.id)
+    expect(panel).toHaveAttribute('aria-labelledby', carriersTab.id)
+  })
+
+  // R28: roving tabindex (only the active tab is in the Tab sequence) + ArrowLeft/
+  // ArrowRight/Home/End move and activate the focused tab, matching the WAI-ARIA tabs
+  // pattern — the task brief's description of "the existing tabs pattern", though neither
+  // of the codebase's two prior ARIA-tabs usages (CaseInputPanel.tsx, InnerCartonSection.tsx)
+  // actually implements the arrow-key half of it (checked: both are click/aria-selected
+  // only). This dialog adds it per the explicit ask, going one step beyond those two.
+  it('roving tabindex: only the selected tab is focusable via Tab; arrow keys move and activate', async () => {
+    const user = userEvent.setup()
+    installFakeServer(CARRIERS_LIST)
+    render(<CarriersDialog />, { wrapper: makeWrapper() })
+    openDialog()
+    await screen.findByText('EasyPost')
+
+    const carriersTab = screen.getByRole('tab', { name: 'Carriers' })
+    const historyTab = screen.getByRole('tab', { name: 'History' })
+    expect(carriersTab).toHaveAttribute('tabindex', '0')
+    expect(historyTab).toHaveAttribute('tabindex', '-1')
+
+    carriersTab.focus()
+    await user.keyboard('{ArrowRight}')
+    expect(historyTab).toHaveFocus()
+    expect(historyTab).toHaveAttribute('aria-selected', 'true')
+    expect(historyTab).toHaveAttribute('tabindex', '0')
+    expect(carriersTab).toHaveAttribute('tabindex', '-1')
+    expect(await screen.findByText('No quotes yet.')).toBeInTheDocument()
+
+    await user.keyboard('{Home}')
+    expect(carriersTab).toHaveFocus()
+    expect(carriersTab).toHaveAttribute('aria-selected', 'true')
+  })
+
+  // R27 (W2-C1): the fix is a real unmount, not just hidden JSX — proven here by the
+  // Carriers list query re-entering its loading state on reopen (a component that was
+  // merely toggling `display` would keep the already-fetched data and never show
+  // "Loading…" again; a genuinely unmounted-then-remounted `useCarriers()` query does).
+  it('unmounts the dialog body on close — reopening shows a fresh loading state, not cached JSX', async () => {
+    const fetchMock = installFakeServer(CARRIERS_LIST)
+    render(<CarriersDialog />, { wrapper: makeWrapper() })
+    openDialog()
+    await screen.findByText('EasyPost')
+    const callsWhileOpen = fetchMock.mock.calls.length
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByText('EasyPost')).not.toBeInTheDocument() // the body's JSX is gone, not just hidden
+
+    openDialog()
+    await screen.findByText('EasyPost')
+    // a genuinely fresh `useCarriers()` mount re-issues the GET; a hidden-but-still-mounted
+    // component would still have its old TanStack Query observer and wouldn't refetch.
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(callsWhileOpen)
+  })
+
+  // Spec M2 / W2-I2: focus returns to the element that opened the dialog on every close
+  // path — Escape, the × button, and the backdrop — not left on `<body>`.
+  it('returns focus to the opener on Escape, the close button and the backdrop', async () => {
+    const user = userEvent.setup()
+    installFakeServer(CARRIERS_LIST)
+
+    function Harness() {
+      return (
+        <>
+          <button type="button" onClick={openDialog}>
+            Open 1
+          </button>
+          <button type="button" onClick={openDialog}>
+            Open 2
+          </button>
+          <button type="button" onClick={openDialog}>
+            Open 3
+          </button>
+          <CarriersDialog />
+        </>
+      )
+    }
+    render(<Harness />, { wrapper: makeWrapper() })
+
+    const open1 = screen.getByRole('button', { name: 'Open 1' })
+    open1.focus()
+    await user.click(open1)
+    await screen.findByText('EasyPost')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(open1).toHaveFocus())
+
+    const open2 = screen.getByRole('button', { name: 'Open 2' })
+    open2.focus()
+    await user.click(open2)
+    await screen.findByText('EasyPost')
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(open2).toHaveFocus())
+
+    const open3 = screen.getByRole('button', { name: 'Open 3' })
+    open3.focus()
+    await user.click(open3)
+    await screen.findByText('EasyPost')
+    await user.click(document.querySelector('.dialog-backdrop')!)
+    await waitFor(() => expect(open3).toHaveFocus())
   })
 })
 
