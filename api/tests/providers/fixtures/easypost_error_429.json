@@ -1,0 +1,8 @@
+{
+  "_source": "doc-derived: https://docs.easypost.com/docs/errors confirms the error envelope and the 429 status code; the Rate Limiting guide (https://docs.easypost.com/guides/rate-limiting-guide) describes 429 handling narratively but no literal 429 body/header example was shown verbatim in this pass — this message text is constructed, not copied.",
+  "error": {
+    "code": "RATE_LIMIT_EXCEEDED",
+    "message": "Too many requests",
+    "errors": []
+  }
+}

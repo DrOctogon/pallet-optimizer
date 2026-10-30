@@ -1,0 +1,23 @@
+{
+  "_source": "synthetic: EasyPost's documented Rate examples always quote `rate` as a string (https://docs.easypost.com/docs/shipments/rates); this fixture deliberately sends it as a raw JSON number (no quotes) to prove the adapter decodes with quote_http.decode_json(parse_float=Decimal) and never response.json() (which would hand a lossy Python float to to_cents() and raise TypeError) — per the Task 9 sabotage check.",
+  "rates": [
+    {
+      "object": "Rate",
+      "mode": "test",
+      "service": "Ground",
+      "carrier": "UPS",
+      "rate": 2.675,
+      "currency": "USD",
+      "retail_rate": 2.675,
+      "retail_currency": "USD",
+      "list_rate": 2.675,
+      "list_currency": "USD",
+      "billing_type": "easypost",
+      "delivery_days": 5,
+      "delivery_date": null,
+      "delivery_date_guaranteed": false,
+      "carrier_account_id": "ca_fake0000000000000000000000000000"
+    }
+  ],
+  "messages": []
+}

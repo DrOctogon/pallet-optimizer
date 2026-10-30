@@ -1,0 +1,41 @@
+{
+  "rates": [
+    {
+      "object": "Rate",
+      "mode": "test",
+      "service": "Priority",
+      "carrier": "USPS",
+      "rate": "11.01",
+      "currency": "USD",
+      "retail_rate": "15.40",
+      "retail_currency": "USD",
+      "list_rate": "11.01",
+      "list_currency": "USD",
+      "billing_type": "easypost",
+      "delivery_days": 2,
+      "delivery_date": null,
+      "delivery_date_guaranteed": false,
+      "est_delivery_days": 2,
+      "carrier_account_id": "ca_9685a1198a75477885a3cdca37559bac"
+    },
+    {
+      "object": "Rate",
+      "mode": "test",
+      "service": "GroundAdvantage",
+      "carrier": "USPS",
+      "rate": "8.20",
+      "currency": "USD",
+      "retail_rate": "13.85",
+      "retail_currency": "USD",
+      "list_rate": "9.74",
+      "list_currency": "USD",
+      "billing_type": "easypost",
+      "delivery_days": 3,
+      "delivery_date": null,
+      "delivery_date_guaranteed": false,
+      "est_delivery_days": 3,
+      "carrier_account_id": "ca_9685a1198a75477885a3cdca37559bac"
+    }
+  ],
+  "messages": []
+}

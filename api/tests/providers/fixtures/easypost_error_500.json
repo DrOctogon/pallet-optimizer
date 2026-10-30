@@ -1,0 +1,8 @@
+{
+  "_source": "doc-derived: https://docs.easypost.com/docs/errors lists 500 (Internal Server Error) as a documented status code, but no literal 500 body example was shown verbatim in this pass.",
+  "error": {
+    "code": "INTERNAL_SERVER_ERROR",
+    "message": "An unexpected error occurred on the server.",
+    "errors": []
+  }
+}

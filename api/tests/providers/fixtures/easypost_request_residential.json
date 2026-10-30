@@ -1,0 +1,8 @@
+{
+  "_source": "doc-derived: same ZIP+country-only open point as easypost_request_case1.json; this variant adds the residential flag per the Task 9 brief (residential Address field confirmed to exist on EasyPost's Address object in general carrier-account materials, but its exact wire name was not read verbatim on a docs.easypost.com page in this pass).",
+  "shipment": {
+    "to_address": {"zip": "10001", "country": "US", "residential": true},
+    "from_address": {"zip": "93101", "country": "US"},
+    "parcel": {"length": "16", "width": "12", "height": "10", "weight": "423.3"}
+  }
+}
