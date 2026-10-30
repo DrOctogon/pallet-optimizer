@@ -10,14 +10,25 @@ export function costPerUnitCents(amountCents: number, unitsPerCase: number): num
   return Math.floor((amountCents + unitsPerCase - 1) / unitsPerCase)
 }
 
+export type RateTableProps = {
+  lines: RateLine[]
+  unitsPerCase: number
+  /** Phase 6 freight reuse (spec §1.3: "LTL table ... quote number, expiry"; "Truckload
+   * table ... quote id, expiry"): adds "Quote #" and "Expires" columns when true. Defaults
+   * to false so the case designer's existing parcel usage (and its tests) is unchanged. */
+  showQuoteMeta?: boolean
+}
+
 /**
  * The rate table for one quoted package (spec §1.2 "Quote this case", §1.4 "Test rates"):
  * carrier, service, price, transit days, rate kind, itemised surcharge notes (§4.2 P-I3) and
  * cost per unit. Rows from a test-environment key carry a TEST badge (with an sr-only text
  * equivalent, spec §7), and the panel shows "Test rates are not real prices" above the table
- * when any row is TEST (spec §1.4).
+ * when any row is TEST (spec §1.4). `showQuoteMeta` (spec §1.3) adds quote number/expiry
+ * columns for the freight LTL/truckload reuse, reading `null` as "—" (no quote issued/no
+ * expiry given).
  */
-export function RateTable({ lines, unitsPerCase }: { lines: RateLine[]; unitsPerCase: number }) {
+export function RateTable({ lines, unitsPerCase, showQuoteMeta = false }: RateTableProps) {
   if (lines.length === 0) return null
   const anyTest = lines.some((l) => l.environment === 'test')
 
@@ -34,6 +45,8 @@ export function RateTable({ lines, unitsPerCase }: { lines: RateLine[]; unitsPer
             <th scope="col">Rate kind</th>
             <th scope="col">Notes</th>
             <th scope="col">Cost per unit</th>
+            {showQuoteMeta && <th scope="col">Quote #</th>}
+            {showQuoteMeta && <th scope="col">Expires</th>}
           </tr>
         </thead>
         <tbody>
@@ -53,6 +66,8 @@ export function RateTable({ lines, unitsPerCase }: { lines: RateLine[]; unitsPer
               <td>{line.rate_kind}</td>
               <td>{line.notes.length > 0 ? line.notes.join('; ') : '—'}</td>
               <td data-testid={`rate-line-${i}-cost-per-unit`}>{formatCents(costPerUnitCents(line.amount_cents, unitsPerCase))}/unit</td>
+              {showQuoteMeta && <td data-testid={`rate-line-${i}-quote-id`}>{line.quote_id ?? '—'}</td>}
+              {showQuoteMeta && <td data-testid={`rate-line-${i}-expires-at`}>{line.expires_at ?? '—'}</td>}
             </tr>
           ))}
         </tbody>

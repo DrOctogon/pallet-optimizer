@@ -102,3 +102,48 @@ describe('LaneForm', () => {
     expect(onSaveLane).toHaveBeenCalledWith({ name: 'My lane', from_zip: '93101', to_zip: '10001', residential: false, accessorials: [] })
   })
 })
+
+describe('LaneForm — freight variant (spec §1.3)', () => {
+  function freightLane(overrides?: Partial<LaneDraft>): LaneDraft {
+    return { from_zip: '93101', to_zip: '10001', pickup_date: '2026-11-02', accessorials: [], ...overrides }
+  }
+
+  it('shows a Pickup date field (not Ship date) and no Residential checkbox', () => {
+    renderForm({ lane: freightLane(), variant: 'freight' })
+    expect(screen.getByLabelText('Pickup date')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Ship date')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Residential destination')).not.toBeInTheDocument()
+  })
+
+  it('shows all 7 accessorial checkboxes, unchecked by default', () => {
+    renderForm({ lane: freightLane(), variant: 'freight' })
+    for (const label of [
+      'Liftgate pickup',
+      'Liftgate delivery',
+      'Residential delivery',
+      'Limited-access pickup',
+      'Limited-access delivery',
+      'Inside delivery',
+      'Appointment',
+    ]) {
+      expect(screen.getByLabelText(label)).not.toBeChecked()
+    }
+  })
+
+  it('toggling an accessorial calls onChange with it added to the lane', async () => {
+    const user = userEvent.setup()
+    const { onChange } = renderForm({ lane: freightLane(), variant: 'freight' })
+    await user.click(screen.getByLabelText('Liftgate delivery'))
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ accessorials: ['liftgate_delivery'] }))
+  })
+
+  it('rejects a pickup date outside today..+30 (freight uses the same window rule)', () => {
+    const errors = validateLane(freightLane({ pickup_date: '2026-12-15' }), TODAY, 'freight')
+    expect(errors.ship_date).toBeDefined()
+  })
+
+  it('still validates ZIPs the same way in the freight variant', () => {
+    renderForm({ lane: freightLane({ from_zip: '9' }), variant: 'freight' })
+    expect(screen.getByText(/5-digit ZIP/)).toBeInTheDocument()
+  })
+})

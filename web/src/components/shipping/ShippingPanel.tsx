@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { CandidateV3 } from '../../lib/caseSchemaV3.ts'
+import type { UnitSystem } from '../../lib/schema.ts'
 import { useCarriers, useEstimate, useLanes, useParcelQuote } from '../../lib/shippingApi.ts'
 import type {
   EstimateRequest,
@@ -95,11 +96,29 @@ function ErrorRows({ errors }: { errors: ProviderErrorOut[] }) {
   )
 }
 
+/** The "Quote shipping for top 5" result's human label (task 15 follow-up; spec §1.2 doesn't
+ * mandate a specific display, but the raw `candidate_key` — e.g.
+ * "rsc|c|4000|2,2,4|0|208028x158800x416056|12|H" — isn't one): "Rank #<rank> ·
+ * <outside LxWxH in the current unit system> · <units_per_case> units", built from the
+ * candidate the panel already has in `topCandidates` (matched by `ref`/`candidate_key`).
+ * Falls back to the raw `ref` when no candidate matches (e.g. a stored result from before a
+ * re-sort dropped that candidate out of the current top 5). */
+function top5RowLabel(ref: string, topCandidates: CandidateV3[], unitSystem: UnitSystem): string {
+  const candidate = topCandidates.find((c) => c.candidate_key === ref)
+  if (!candidate) return ref
+  const { length, width, height } = candidate.outside_mm
+  const dims =
+    unitSystem === 'imperial'
+      ? `${(length / 25.4).toFixed(2)} × ${(width / 25.4).toFixed(2)} × ${(height / 25.4).toFixed(2)} in`
+      : `${length.toFixed(1)} × ${width.toFixed(1)} × ${height.toFixed(1)} mm`
+  return `Rank #${candidate.rank} · ${dims} · ${candidate.units_per_case} units`
+}
+
 /** The "Quote shipping for top 5" result (spec §1.2 P-C1/P-M1): the quoted packages ranked
  * by cost per unit (lowest first), each showing its own cheapest service, with "Cheapest of
  * these 5" on the lowest. A package with no rates (`cheapest: null`, e.g. every provider
  * failed for it) is left out of the ranking entirely rather than sorted as if free. */
-function Top5Results({ result }: { result: QuoteParcelResult }) {
+function Top5Results({ result, topCandidates, unitSystem }: { result: QuoteParcelResult; topCandidates: CandidateV3[]; unitSystem: UnitSystem }) {
   const ranked = result.packages
     .filter((pkg) => pkg.cheapest !== null)
     .map((pkg) => ({ pkg, line: pkg.lines[pkg.cheapest!.line_index]!, costPerUnitCents: pkg.cheapest!.cost_per_unit_cents }))
@@ -115,7 +134,7 @@ function Top5Results({ result }: { result: QuoteParcelResult }) {
       <ol>
         {ranked.map((r, i) => (
           <li key={r.pkg.ref} data-testid={`top5-row-${i}`}>
-            <span className="top5-ref">{r.pkg.ref}</span>
+            <span className="top5-ref">{top5RowLabel(r.pkg.ref, topCandidates, unitSystem)}</span>
             <span className="top5-service">
               {r.line.carrier} {r.line.service_name}
             </span>
@@ -133,10 +152,16 @@ export type ShippingPanelProps = {
   /** The currently selected candidate (undefined when none is selected yet). */
   candidate?: CandidateV3
   /** The candidate table's current top 5 rows, in its current sort order (spec §1.2 P-C1) —
-   * supplied by `CaseAppBody` via `CandidateTable`'s `onVisibleChange` callback. */
+   * supplied by `CaseAppBody` via `CandidateTable`'s `onVisibleChange` callback. Also used
+   * to build a human label for each top-5 result row (task 15 follow-up) instead of the raw
+   * `candidate_key`. */
   topCandidates: CandidateV3[]
   /** The candidate table's active-sort label for the "sorted by {active sort}" line. */
   sortLabel: string
+  /** The app's current unit system, for the top-5 result label's outside dimensions
+   * (task 15 follow-up). Defaults to 'imperial' when not supplied, matching the app's own
+   * default (store.ts's `freshProjectState`). */
+  unitSystem?: UnitSystem
 }
 
 /**
@@ -146,7 +171,7 @@ export type ShippingPanelProps = {
  * (`results.case`) — whichever button was pressed last decides whether the stored result
  * renders as a plain rate table (1 package) or the ranked top-5 list (>1 package).
  */
-export function ShippingPanel({ candidate, topCandidates, sortLabel }: ShippingPanelProps) {
+export function ShippingPanel({ candidate, topCandidates, sortLabel, unitSystem = 'imperial' }: ShippingPanelProps) {
   const laneDraft = useShippingStore((s) => s.lanes.case)
   const setLaneStore = useShippingStore((s) => s.setLane)
   const setResult = useShippingStore((s) => s.setResult)
@@ -262,7 +287,7 @@ export function ShippingPanel({ candidate, topCandidates, sortLabel }: ShippingP
           {stale && <p className="shipping-stale-note">Inputs changed — quote again</p>}
           <ErrorRows errors={parcelResult.errors} />
           {resultIsTop5 ? (
-            <Top5Results result={parcelResult} />
+            <Top5Results result={parcelResult} topCandidates={topCandidates} unitSystem={unitSystem} />
           ) : (
             <RateTable lines={parcelResult.packages[0]?.lines ?? []} unitsPerCase={parcelResult.packages[0]?.units_per_case ?? 1} />
           )}

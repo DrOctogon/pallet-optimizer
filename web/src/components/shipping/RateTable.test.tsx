@@ -53,4 +53,16 @@ describe('RateTable', () => {
     const { container } = render(<RateTable lines={[]} unitsPerCase={UNITS_PER_CASE} />)
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('shows no quote-meta columns by default (unchanged case-designer behaviour)', () => {
+    render(<RateTable lines={LINES} unitsPerCase={UNITS_PER_CASE} />)
+    expect(screen.queryByRole('columnheader', { name: 'Quote #' })).not.toBeInTheDocument()
+  })
+
+  it('adds Quote # and Expires columns when showQuoteMeta is true (spec §1.3 freight reuse)', () => {
+    render(<RateTable lines={LINES} unitsPerCase={UNITS_PER_CASE} showQuoteMeta />)
+    expect(screen.getByTestId('rate-line-1-quote-id')).toHaveTextContent('q-fedex-1')
+    expect(screen.getByTestId('rate-line-1-expires-at')).toHaveTextContent('2026-10-30T18:00:00Z')
+    expect(screen.getByTestId('rate-line-0-quote-id')).toHaveTextContent('—')
+  })
 })

@@ -259,9 +259,45 @@ describe('ShippingPanel — top 5', () => {
     await waitFor(() => expect(screen.getByTestId('shipping-top5-results')).toBeInTheDocument())
     const row0 = screen.getByTestId('top5-row-0')
     const row1 = screen.getByTestId('top5-row-1')
-    expect(row0).toHaveTextContent('c2') // cost_per_unit_cents 10, cheapest
+    expect(row0).toHaveTextContent('10 units') // c2, units_per_case 10, cheapest
     expect(row0).toHaveTextContent('Cheapest of these 5')
-    expect(row1).toHaveTextContent('c1')
+    expect(row1).toHaveTextContent('24 units') // c1, units_per_case 24
     expect(row1).not.toHaveTextContent('Cheapest of these 5')
+  })
+
+  it('shows a human label — Rank, outside dims, units per case — instead of the raw candidate_key (task 15 follow-up)', async () => {
+    const mutateAsync = vi.fn().mockResolvedValue(TOP5_RESULT)
+    mockParcelQuote(mutateAsync)
+    const user = userEvent.setup()
+    render(<ShippingPanel candidate={C1} topCandidates={[C1, C2]} sortLabel="Rank" unitSystem="metric" />)
+    await user.clear(screen.getByLabelText('Ship from ZIP'))
+    await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
+    await user.clear(screen.getByLabelText('Ship to ZIP'))
+    await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    await user.click(screen.getByRole('button', { name: 'Quote shipping for top 5' }))
+
+    await waitFor(() => expect(screen.getByTestId('shipping-top5-results')).toBeInTheDocument())
+    const row0 = screen.getByTestId('top5-row-0') // c2, units_per_case 10
+    expect(row0).not.toHaveTextContent('c2|')
+    expect(row0).toHaveTextContent('Rank #1')
+    expect(row0).toHaveTextContent('408.0 × 158.0 × 216.0 mm')
+    expect(row0).toHaveTextContent('10 units')
+  })
+
+  it('falls back to the raw ref when no candidate in topCandidates matches', async () => {
+    const mutateAsync = vi.fn().mockResolvedValue(TOP5_RESULT)
+    mockParcelQuote(mutateAsync)
+    const user = userEvent.setup()
+    render(<ShippingPanel candidate={C1} topCandidates={[C1]} sortLabel="Rank" />) // C2 missing
+    await user.clear(screen.getByLabelText('Ship from ZIP'))
+    await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
+    await user.clear(screen.getByLabelText('Ship to ZIP'))
+    await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    await user.click(screen.getByRole('button', { name: 'Quote shipping for top 5' }))
+
+    await waitFor(() => expect(screen.getByTestId('shipping-top5-results')).toBeInTheDocument())
+    expect(screen.getByTestId('top5-row-0')).toHaveTextContent('c2')
   })
 })
