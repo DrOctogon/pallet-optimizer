@@ -23,21 +23,79 @@ cache (spec §3.4, §4.4, C7, C8, C9).
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import threading
 import time
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from .errors import ProviderError
 from .types import Environment, ProviderInfo
 
+if TYPE_CHECKING:
+    from .types import StoredCredential
+
 TOKEN_EARLY_REFRESH_S = 60
+
+# R25 (A2-C1): field names that may double as a Basic-auth / OAuth
+# "username" alongside a secret, for computing the combined
+# `base64(f"{user}:{secret}")` Basic-auth form.
+_USERNAME_FIELD_CANDIDATES = ("client_id", "username")
+
+# A secret shorter than this is never redacted on its own (it's too
+# likely to collide with ordinary text); `routes_carriers.py`'s R15
+# length gate already keeps every *stored* secret well above this.
+_MIN_REDACTABLE_SECRET_LEN = 4
+
+
+def _b64(value: str) -> str:
+    return base64.b64encode(value.encode("utf-8")).decode("ascii")
+
+
+def redact_secrets(text: str | None, cred: StoredCredential) -> str | None:
+    """Replace every occurrence of one of `cred`'s secret field values in
+    `text` -- plus its HTTP-Basic base64 forms (`base64(secret + ":")` and,
+    when a `client_id`/`username` field is also set, `base64(user + ":" +
+    secret)`) and its URL-encoded form -- with `"[redacted]"` (R25).
+
+    Every carrier-derived string (an adapter's error message, a `no_rates`
+    note, an itemised surcharge/fee note, ...) must be passed through this
+    BEFORE it becomes part of a `ProviderError` or any other user-visible
+    text, in case the carrier's own response happens to echo the request
+    (or the credential) back.
+
+    Idempotent (running it twice changes nothing further); tolerates
+    `text` being `None`/empty and a `cred` with no secret fields set.
+    """
+    if not text:
+        return text
+    secret_values = {
+        value
+        for field_name in cred.secret_fields
+        if (value := cred.fields.get(field_name)) and len(value) >= _MIN_REDACTABLE_SECRET_LEN
+    }
+    if not secret_values:
+        return text
+    usernames = [cred.fields[name] for name in _USERNAME_FIELD_CANDIDATES if cred.fields.get(name)]
+    forms: set[str] = set()
+    for secret in secret_values:
+        forms.add(secret)
+        forms.add(_b64(f"{secret}:"))
+        forms.add(urllib.parse.quote(secret, safe=""))
+        for user in usernames:
+            forms.add(_b64(f"{user}:{secret}"))
+    redacted = text
+    for form in sorted(forms, key=len, reverse=True):
+        if form:
+            redacted = redacted.replace(form, "[redacted]")
+    return redacted
 
 
 def _allowed_hosts(info: ProviderInfo, environment: Environment) -> frozenset[str]:

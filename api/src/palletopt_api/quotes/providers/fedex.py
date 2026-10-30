@@ -55,6 +55,7 @@ from palletopt_solver.shipping.units import KG_PER_LB, inch_up
 from .. import http as quote_http
 from ..errors import ProviderError
 from ..models import FreightHandlingUnitIn, FreightLane, Lane, ParcelPackageIn, RateLine
+from ..types import StoredCredential
 from .base import CallContext
 
 _PICKUP_TYPE = "DROPOFF_AT_FEDEX_LOCATION"
@@ -110,7 +111,7 @@ def _error_body_detail(resp: httpx.Response) -> tuple[str, str] | None:
     return str(first.get("code", "")), str(first.get("message", ""))
 
 
-def _classify_http_error(resp: httpx.Response) -> ProviderError:
+def _classify_http_error(resp: httpx.Response, cred: StoredCredential) -> ProviderError:
     status = resp.status_code
     message = f"FedEx request failed (HTTP {status})"
     detail = _error_body_detail(resp)
@@ -120,6 +121,7 @@ def _classify_http_error(resp: httpx.Response) -> ProviderError:
             message = detail_message
         if _is_city_state_error(code, detail_message):
             return ProviderError("invalid_request", _CITY_STATE_MESSAGE, http_status=status)
+    message = quote_http.redact_secrets(message, cred)
     if status in (401, 403):
         return ProviderError("auth_failed", message, http_status=status)
     if status == 429:
@@ -158,7 +160,7 @@ def _extract_transit(detail: dict) -> tuple[int | None, str | None]:
     return transit_days, delivery_date
 
 
-def _surcharge_notes(account_detail: dict) -> list[str]:
+def _surcharge_notes(account_detail: dict, cred: StoredCredential) -> list[str]:
     """`shipmentRateDetail.surCharges[]` (doc-derived; see module
     docstring) -> `"<description> $x.xx"` notes."""
     shipment_detail = account_detail.get("shipmentRateDetail")
@@ -175,7 +177,8 @@ def _surcharge_notes(account_detail: dict) -> list[str]:
         amount = surcharge.get("amount")
         if label is None or amount is None:
             continue
-        notes.append(f"{label} ${_format_cents(quote_http.to_cents(amount))}")
+        note = f"{label} ${_format_cents(quote_http.to_cents(amount))}"
+        notes.append(quote_http.redact_secrets(note, cred))
     return notes
 
 
@@ -190,7 +193,9 @@ def _charge_amount(rated_detail: dict) -> Any:
     return rated_detail.get("totalNetCharge", rated_detail.get("totalNetFedExCharge"))
 
 
-def _rate_lines_from_response(body: dict, pkg_ref: str, environment: str) -> list[RateLine]:
+def _rate_lines_from_response(
+    body: dict, pkg_ref: str, environment: str, cred: StoredCredential
+) -> list[RateLine]:
     output = body.get("output") if isinstance(body, dict) else None
     reply_details = output.get("rateReplyDetails") if isinstance(output, dict) else None
     if not isinstance(reply_details, list):
@@ -211,7 +216,7 @@ def _rate_lines_from_response(body: dict, pkg_ref: str, environment: str) -> lis
         if amount is None:
             continue
         currency = account_detail.get("currency") or "USD"
-        notes = _surcharge_notes(account_detail)
+        notes = _surcharge_notes(account_detail, cred)
         list_detail = _pick_rated_detail(rated_list, "LIST")
         if list_detail is not None:
             list_amount = _charge_amount(list_detail)
@@ -256,7 +261,7 @@ class FedExProvider:
         except httpx.HTTPError as exc:
             raise _request_error_to_provider_error(exc) from exc
         if resp.status_code != 200:
-            raise _classify_http_error(resp)
+            raise _classify_http_error(resp, ctx.cred)
         data = quote_http.decode_json(resp)
         token = data["access_token"]
         expires_in = int(data.get("expires_in", 3600))
@@ -308,9 +313,9 @@ class FedExProvider:
             except httpx.HTTPError as exc:
                 raise _request_error_to_provider_error(exc) from exc
             if resp.status_code != 200:
-                raise _classify_http_error(resp)
+                raise _classify_http_error(resp, ctx.cred)
             decoded = quote_http.decode_json(resp)
-            lines = _rate_lines_from_response(decoded, pkg.ref, ctx.cred.environment)
+            lines = _rate_lines_from_response(decoded, pkg.ref, ctx.cred.environment, ctx.cred)
             if not lines:
                 raise ProviderError("no_rates", "FedEx returned no services for this package")
             return lines

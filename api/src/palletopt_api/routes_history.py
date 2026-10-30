@@ -25,7 +25,7 @@ from fastapi.responses import Response
 
 from . import db
 from .quotes.models import HistoryEntry, HistoryPage, HistorySummary, SavedLane, SavedLaneIn
-from .quotes.security import DEFAULT_ALLOWED_ORIGINS, get_org_id, origin_guard
+from .quotes.security import get_org_id, origin_guard, origin_guard_lenient
 
 router = APIRouter(prefix="/api", tags=["quote-history"])
 
@@ -61,20 +61,6 @@ def _guard_cell(value: object) -> str:
     return text
 
 
-def _origin_guard_lenient(request: Request) -> None:
-    """The same relaxed Origin check as `routes_carriers._origin_guard_lenient`
-    (R5), duplicated here because this file can't import from that one
-    without creating a cross-task coupling, and `quotes/security.py` is
-    owned by task 0/4, not this task.
-    """
-    origin = request.headers.get("origin")
-    if origin is None:
-        return
-    allowed = getattr(request.app.state, "allowed_origins", frozenset(DEFAULT_ALLOWED_ORIGINS))
-    if origin == "null" or origin not in allowed:
-        raise HTTPException(status_code=403, detail={"error": "forbidden_origin"})
-
-
 def _db_path(request: Request):
     return request.app.state.db_path
 
@@ -95,7 +81,7 @@ def _row_to_lane(row) -> SavedLane:
     )
 
 
-@router.get("/lanes", dependencies=[Depends(_origin_guard_lenient)])
+@router.get("/lanes", dependencies=[Depends(origin_guard_lenient)])
 def list_lanes(request: Request, org_id: str = Depends(get_org_id)) -> list[SavedLane]:
     with db.connect(_db_path(request)) as conn:
         rows = db.list_lanes(conn, org_id)
@@ -183,7 +169,7 @@ def _summary(row) -> HistorySummary:
     )
 
 
-@router.get("/quotes/history.csv", dependencies=[Depends(_origin_guard_lenient)])
+@router.get("/quotes/history.csv", dependencies=[Depends(origin_guard_lenient)])
 def export_history_csv(request: Request, org_id: str = Depends(get_org_id)) -> Response:
     """Registered before `GET /api/quotes/history/{entry_id}` (not that it
     would collide — `history.csv` is one path segment, `history/{id}` is
@@ -228,7 +214,7 @@ def export_history_csv(request: Request, org_id: str = Depends(get_org_id)) -> R
     )
 
 
-@router.get("/quotes/history/{entry_id}", dependencies=[Depends(_origin_guard_lenient)])
+@router.get("/quotes/history/{entry_id}", dependencies=[Depends(origin_guard_lenient)])
 def get_history_entry(entry_id: str, request: Request, org_id: str = Depends(get_org_id)) -> HistoryEntry:
     with db.connect(_db_path(request)) as conn:
         row = db.get_quote_history(conn, org_id, entry_id)
@@ -244,7 +230,7 @@ def get_history_entry(entry_id: str, request: Request, org_id: str = Depends(get
     )
 
 
-@router.get("/quotes/history", dependencies=[Depends(_origin_guard_lenient)])
+@router.get("/quotes/history", dependencies=[Depends(origin_guard_lenient)])
 def list_history(
     request: Request,
     org_id: str = Depends(get_org_id),

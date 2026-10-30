@@ -65,6 +65,7 @@ from palletopt_solver.shipping.units import KG_PER_LB, inch_up
 from .. import http as quote_http
 from ..errors import ProviderError
 from ..models import Lane, ParcelPackageIn, RateLine
+from ..types import StoredCredential
 from .base import CallContext
 
 _RATES_PATH = "/beta/rates"
@@ -118,14 +119,14 @@ def _build_body(lane: Lane, pkg: ParcelPackageIn) -> dict:
     }
 
 
-def _error_message(resp: httpx.Response) -> str:
+def _error_message(resp: httpx.Response, cred: StoredCredential) -> str:
     try:
         data = quote_http.decode_json(resp)
     except Exception:  # noqa: BLE001 - any malformed/non-JSON error body falls back
         return f"EasyPost returned HTTP {resp.status_code}"
     err = data.get("error") if isinstance(data, dict) else None
     if isinstance(err, dict) and err.get("message"):
-        return str(err["message"])
+        return quote_http.redact_secrets(str(err["message"]), cred)
     return f"EasyPost returned HTTP {resp.status_code}"
 
 
@@ -139,10 +140,10 @@ def _retry_after_s(resp: httpx.Response) -> int | None:
         return None
 
 
-def _raise_for_status(resp: httpx.Response) -> None:
+def _raise_for_status(resp: httpx.Response, cred: StoredCredential) -> None:
     if resp.status_code < 400:
         return
-    message = _error_message(resp)
+    message = _error_message(resp, cred)
     if resp.status_code in (401, 403):
         raise ProviderError("auth_failed", message, http_status=resp.status_code)
     if resp.status_code == 429:
@@ -160,11 +161,11 @@ def _request(ctx: CallContext, method: str, path: str, **kwargs: object) -> http
         raise ProviderError("carrier_unavailable", "EasyPost request timed out") from exc
     except httpx.HTTPError as exc:
         raise ProviderError("carrier_unavailable", "could not reach EasyPost") from exc
-    _raise_for_status(resp)
+    _raise_for_status(resp, ctx.cred)
     return resp
 
 
-def _messages_note(messages: object) -> str:
+def _messages_note(messages: object, cred: StoredCredential) -> str:
     if not isinstance(messages, list) or not messages:
         return _NO_RATES_FALLBACK
     parts = []
@@ -174,7 +175,8 @@ def _messages_note(messages: object) -> str:
         carrier = msg.get("carrier", "carrier")
         text = msg.get("message", "")
         parts.append(f"{carrier}: {text}")
-    return "; ".join(parts) if parts else _NO_RATES_FALLBACK
+    note = "; ".join(parts) if parts else _NO_RATES_FALLBACK
+    return quote_http.redact_secrets(note, cred)
 
 
 def _money_note(list_amount: object, retail_amount: object, amount_cents: int) -> str | None:
@@ -226,7 +228,7 @@ class EasyPostProvider:
         rates = [r for r in raw_rates if isinstance(r, dict)] if isinstance(raw_rates, list) else []
         if not rates:
             messages = data.get("messages") if isinstance(data, dict) else None
-            raise ProviderError("no_rates", _messages_note(messages))
+            raise ProviderError("no_rates", _messages_note(messages, ctx.cred))
         modes = {rate["mode"] for rate in rates if rate.get("mode")}
         if modes and ctx.cred.environment not in modes:
             reported = next(iter(sorted(modes)))

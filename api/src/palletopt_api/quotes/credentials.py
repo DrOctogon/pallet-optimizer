@@ -24,6 +24,7 @@ import tempfile
 import threading
 from pathlib import Path
 
+from . import http as quote_http
 from .types import FAKE_PROVIDER, PROVIDERS, LastTest, StoredCredential
 
 logger = logging.getLogger("palletopt_api.quotes")
@@ -42,6 +43,33 @@ def _secret_fields_for(provider: str) -> frozenset[str]:
     if info is None and provider == FAKE_PROVIDER.name:
         info = FAKE_PROVIDER
     return info.secret_fields if info is not None else frozenset()
+
+
+def _stored_creds_for_org(org: dict) -> list[StoredCredential]:
+    """Every provider's `StoredCredential` currently on file for `org`
+    (R25 defence in depth: `record_test` scrubs a message against ALL
+    of these, not just the provider it's being recorded for)."""
+    creds = []
+    for provider, entry in org.items():
+        fields = entry.get("fields") or {}
+        if not fields:
+            continue
+        creds.append(
+            StoredCredential(
+                provider=provider,
+                environment=entry.get("environment") or "test",
+                fields=dict(fields),
+                secret_fields=_secret_fields_for(provider),
+            )
+        )
+    return creds
+
+
+def _scrub_against_org_secrets(text: str, org: dict) -> str:
+    scrubbed = text
+    for cred in _stored_creds_for_org(org):
+        scrubbed = quote_http.redact_secrets(scrubbed, cred)
+    return scrubbed
 
 
 class FileCredentialStore:
@@ -164,7 +192,13 @@ class FileCredentialStore:
             data = self._load()
             org = data.setdefault(org_id, {})
             entry = org.setdefault(provider, {"environment": None, "fields": {}, "last_test": None})
-            entry["last_test"] = {"ok": result.ok, "at": result.at, "message": result.message}
+            # R25 defence in depth: scrub against every secret currently
+            # stored for this org (not just this provider's), even
+            # though every adapter is already expected to have scrubbed
+            # its own message before raising -- this is the backstop if
+            # one of them is ever wrong.
+            scrubbed_message = _scrub_against_org_secrets(result.message, org)
+            entry["last_test"] = {"ok": result.ok, "at": result.at, "message": scrubbed_message}
             self._atomic_write(data)
 
     def last_test(self, org_id: str, provider: str) -> LastTest | None:

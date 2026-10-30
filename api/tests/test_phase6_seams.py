@@ -313,22 +313,22 @@ def test_origin_guard_rejects_two_origin_headers_even_when_first_is_allowed():
 
 
 def test_origin_guard_lenient_rejects_two_origin_headers():
-    from palletopt_api.routes_carriers import _origin_guard_lenient
+    from palletopt_api.quotes.security import origin_guard_lenient
 
     request = _request_with_raw_headers(
         [(b"origin", b"http://localhost:5173"), (b"origin", b"http://localhost:5173")],
         method="GET",
     )
     with pytest.raises(HTTPException) as exc:
-        _origin_guard_lenient(request)
+        origin_guard_lenient(request)
     assert exc.value.status_code == 403
 
 
 def test_origin_guard_lenient_allows_single_origin_header():
-    from palletopt_api.routes_carriers import _origin_guard_lenient
+    from palletopt_api.quotes.security import origin_guard_lenient
 
     request = _request_with_raw_headers([(b"origin", b"http://localhost:5173")], method="GET")
-    _origin_guard_lenient(request)  # does not raise
+    origin_guard_lenient(request)  # does not raise
 
 
 def test_origin_guard_requires_json_on_post_but_not_delete():

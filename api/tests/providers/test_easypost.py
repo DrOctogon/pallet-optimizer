@@ -481,3 +481,52 @@ def test_engine_run_parcel_wiring_through_easypost():
     assert all(line.provider == "easypost" for line in package.lines)
     assert all(line.environment == "test" for line in package.lines)
     assert package.cheapest is not None
+
+
+# --- R25: a carrier echoing the request/credential back must never leak ----
+
+
+_ECHO_SECRET = "EZTK_super_secret_api_key_1234567890"
+
+
+def _echo_ctx(status_code: int, environment: str = "test") -> CallContext:
+    """A `MockTransport` that echoes the request's own Authorization header
+    and body back into the error envelope -- the review's C1 repro,
+    re-run against the real adapter instead of a hand-written clean
+    message."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        auth_header = request.headers.get("authorization", "")
+        body_text = request.content.decode("utf-8", errors="replace")
+        message = f"invalid credentials: {auth_header}; body: {body_text}"
+        return _json_response(status_code, {"error": {"message": message}})
+
+    client = make_client(PROVIDERS["easypost"], environment, transport=httpx.MockTransport(handler))
+    return CallContext(
+        client=client, cred=_cred(environment, api_key=_ECHO_SECRET), org_id="local", tokens=TokenCache()
+    )
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 500])
+def test_parcel_rates_echoed_auth_header_never_leaks_secret(status_code):
+    ctx = _echo_ctx(status_code)
+    with pytest.raises(ProviderError) as exc_info:
+        EasyPostProvider().parcel_rates(ctx, _lane(), _pkg())
+    assert _ECHO_SECRET not in exc_info.value.message
+    assert "[redacted]" in exc_info.value.message
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 500])
+def test_test_connection_echoed_auth_header_never_leaks_secret_test_env(status_code):
+    ctx = _echo_ctx(status_code, environment="test")
+    with pytest.raises(ProviderError) as exc_info:
+        EasyPostProvider().test_connection(ctx)
+    assert _ECHO_SECRET not in exc_info.value.message
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 500])
+def test_test_connection_echoed_auth_header_never_leaks_secret_production_env(status_code):
+    ctx = _echo_ctx(status_code, environment="production")
+    with pytest.raises(ProviderError) as exc_info:
+        EasyPostProvider().test_connection(ctx)
+    assert _ECHO_SECRET not in exc_info.value.message

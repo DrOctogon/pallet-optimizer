@@ -72,7 +72,7 @@ from palletopt_solver.shipping.units import KG_PER_LB, sorted_dims_in
 from .. import http as quote_http
 from ..errors import MAX_CARRIER_MESSAGE, ProviderError
 from ..models import Lane, ParcelPackageIn, RateLine
-from ..types import PROVIDERS, Hosts
+from ..types import PROVIDERS, Hosts, StoredCredential
 from .base import CallContext
 
 _TOKEN_PATH = "/oauth2/v3/token"
@@ -185,11 +185,12 @@ def _request_with_fallback(
     return retry_resp, alternate_host
 
 
-def _error_message(resp: httpx.Response) -> str:
+def _error_message(resp: httpx.Response, cred: StoredCredential) -> str:
     try:
         data = quote_http.decode_json(resp)
     except (ValueError, TypeError):
-        return (resp.text or "USPS request failed")[:MAX_CARRIER_MESSAGE]
+        raw = resp.text or "USPS request failed"
+        return quote_http.redact_secrets(raw, cred)[:MAX_CARRIER_MESSAGE]
     error = data.get("error") if isinstance(data, dict) else None
     if isinstance(error, dict):
         detail = error.get("message")
@@ -197,8 +198,9 @@ def _error_message(resp: httpx.Response) -> str:
         if isinstance(sub_errors, list) and sub_errors and isinstance(sub_errors[0], dict):
             detail = sub_errors[0].get("detail") or detail
         if detail:
-            return str(detail)[:MAX_CARRIER_MESSAGE]
-    return (resp.text or "USPS request failed")[:MAX_CARRIER_MESSAGE]
+            return quote_http.redact_secrets(str(detail), cred)[:MAX_CARRIER_MESSAGE]
+    raw = resp.text or "USPS request failed"
+    return quote_http.redact_secrets(raw, cred)[:MAX_CARRIER_MESSAGE]
 
 
 def _is_price_type_error(resp: httpx.Response) -> bool:
@@ -222,9 +224,9 @@ def _is_price_type_error(resp: httpx.Response) -> bool:
     return False
 
 
-def _map_error(resp: httpx.Response) -> ProviderError:
+def _map_error(resp: httpx.Response, cred: StoredCredential) -> ProviderError:
     status = resp.status_code
-    message = _error_message(resp)
+    message = _error_message(resp, cred)
     if status in (401, 403):
         return ProviderError("auth_failed", message, http_status=status)
     if status == 429:
@@ -244,6 +246,7 @@ def _lines_from_total_rates(
     price_type: str,
     environment: str,
     fallback_host: str | None,
+    cred: StoredCredential,
     mailing_date_note: str | None = None,
 ) -> list[RateLine]:
     rate_options = data.get("rateOptions") if isinstance(data, dict) else None
@@ -267,10 +270,11 @@ def _lines_from_total_rates(
                 if not isinstance(fee, dict) or fee.get("price") is None:
                     continue
                 name = fee.get("name", "Fee")
-                notes.append(f"{name} ${quote_http.to_cents(fee['price']) / 100:.2f}")
+                note = f"{name} ${quote_http.to_cents(fee['price']) / 100:.2f}"
+                notes.append(quote_http.redact_secrets(note, cred))
             for warning in rate.get("warnings") or []:
                 if isinstance(warning, dict) and warning.get("warningDescription"):
-                    notes.append(str(warning["warningDescription"]))
+                    notes.append(quote_http.redact_secrets(str(warning["warningDescription"]), cred))
         if fallback_host:
             notes.append(f"USPS host: {fallback_host}")
         if mailing_date_note:
@@ -319,7 +323,7 @@ class UspsProvider:
         except httpx.ConnectError as exc:
             raise ProviderError("carrier_unavailable", "USPS OAuth connection failed") from exc
         if resp.status_code != 200:
-            raise _map_error(resp)
+            raise _map_error(resp, ctx.cred)
         data = quote_http.decode_json(resp)
         token = data.get("access_token") if isinstance(data, dict) else None
         if not token:
@@ -360,27 +364,31 @@ class UspsProvider:
         def call(token: str) -> list[RateLine]:
             resp, fallback_host = self._total_rates_call(ctx, token, lane, pkg, "COMMERCIAL", mailing_date)
             if resp.status_code in (401, 403):
-                raise ProviderError("auth_failed", _error_message(resp), http_status=resp.status_code)
+                raise ProviderError(
+                    "auth_failed", _error_message(resp, ctx.cred), http_status=resp.status_code
+                )
             if resp.status_code == 400 and _is_price_type_error(resp):
                 resp2, fallback_host2 = self._total_rates_call(ctx, token, lane, pkg, "RETAIL", mailing_date)
                 if resp2.status_code != 200:
-                    raise _map_error(resp2)
+                    raise _map_error(resp2, ctx.cred)
                 return _lines_from_total_rates(
                     pkg,
                     quote_http.decode_json(resp2),
                     "RETAIL",
                     ctx.cred.environment,
                     fallback_host2 or fallback_host,
+                    ctx.cred,
                     mailing_date_note,
                 )
             if resp.status_code != 200:
-                raise _map_error(resp)
+                raise _map_error(resp, ctx.cred)
             return _lines_from_total_rates(
                 pkg,
                 quote_http.decode_json(resp),
                 "COMMERCIAL",
                 ctx.cred.environment,
                 fallback_host,
+                ctx.cred,
                 mailing_date_note,
             )
 

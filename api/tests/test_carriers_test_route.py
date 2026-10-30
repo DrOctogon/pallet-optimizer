@@ -4,6 +4,7 @@ task 7) and R6's token-cache clear on `PUT`/`DELETE /api/carriers/{provider}`.
 
 import uuid
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from palletopt_api.main import create_app
@@ -164,3 +165,94 @@ def test_delete_carrier_clears_token_cache(client, monkeypatch):
     r = client.delete("/api/carriers/fake", headers={"Origin": ORIGIN})
     assert r.status_code == 204
     assert spy.cleared == [("local", "fake")]
+
+
+# --- R25 (A2-C1), end to end: a carrier echoing the request/credential ------
+# --- back must never surface the secret anywhere downstream -----------------
+
+
+def _connect_fedex(client, secret: str) -> None:
+    r = client.put(
+        "/api/carriers/fedex",
+        json={
+            "environment": "test",
+            "fields": {"client_id": "fedex-client-id-l33t", "client_secret": secret, "account_number": "a1"},
+        },
+        headers=JSON_HEADERS,
+    )
+    assert r.status_code == 200
+
+
+def _echoing_fedex_transport(status_code: int) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth/token":
+            body_text = request.content.decode("utf-8", errors="replace")
+            return httpx.Response(
+                status_code,
+                json={
+                    "errors": [{"code": "BAD.CREDS", "message": f"invalid client credentials: {body_text}"}]
+                },
+            )
+        return httpx.Response(200, json={"output": {"rateReplyDetails": []}})
+
+    return httpx.MockTransport(handler)
+
+
+def test_echoed_secret_never_leaks_via_test_route_credentials_file_or_get_carriers(client):
+    secret = f"fedex-client-secret-{uuid.uuid4().hex}"
+    _connect_fedex(client, secret)
+    client.app.state.quote_transports = {"fedex": _echoing_fedex_transport(401)}
+
+    test_resp = client.post("/api/carriers/fedex/test", headers=JSON_HEADERS)
+    assert test_resp.status_code == 200
+    assert secret not in test_resp.text
+
+    import json
+
+    credentials_data = json.loads(client.app.state.credentials_path.read_text(encoding="utf-8"))
+    last_test_message = credentials_data["local"]["fedex"]["last_test"]["message"]
+    assert secret not in last_test_message
+    # The store legitimately holds the raw secret in `fields` -- that's
+    # its job (credentials.py's own module docstring); only `last_test`
+    # (a message string, not a credential) must never carry it.
+    assert credentials_data["local"]["fedex"]["fields"]["client_secret"] == secret
+
+    get_resp = client.get("/api/carriers", headers={"Origin": ORIGIN})
+    assert secret not in get_resp.text
+
+
+def test_echoed_secret_never_leaks_via_quote_response_or_history_row(client, tmp_path):
+    secret = f"fedex-client-secret-{uuid.uuid4().hex}"
+    _connect_fedex(client, secret)
+    client.app.state.quote_transports = {"fedex": _echoing_fedex_transport(401)}
+
+    quote_resp = client.post(
+        "/api/quotes/parcel",
+        json={
+            "schema_version": 1,
+            "tool": "case",
+            "lane": {"from_zip": "93101", "to_zip": "10001"},
+            "packages": [
+                {
+                    "ref": "c1",
+                    "length_mm": 400,
+                    "width_mm": 300,
+                    "height_mm": 250,
+                    "weight_kg": 12,
+                    "units_per_case": 24,
+                }
+            ],
+            "providers": ["fedex"],
+        },
+        headers=JSON_HEADERS,
+    )
+    assert quote_resp.status_code == 200
+    assert secret not in quote_resp.text
+
+    from palletopt_api import db
+
+    with db.connect(client.app.state.db_path) as conn:
+        rows = db.list_quote_history(conn, "local", limit=10, offset=0)
+    assert len(rows) == 1
+    assert secret not in rows[0]["request_json"]
+    assert secret not in rows[0]["response_json"]

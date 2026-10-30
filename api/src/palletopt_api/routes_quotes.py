@@ -10,6 +10,7 @@ its module docstring); `get_today` is the overridable seam for it, same
 pattern as `routes_shipping.py`.
 """
 
+import json
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
@@ -23,6 +24,7 @@ from palletopt_solver.shipping.rules import current_rules
 
 from . import db
 from .quotes import engine
+from .quotes import http as quote_http
 from .quotes.credentials import FileCredentialStore
 from .quotes.models import (
     FreightEstimate,
@@ -34,7 +36,7 @@ from .quotes.models import (
     QuoteParcelResult,
 )
 from .quotes.security import get_org_id, origin_guard
-from .quotes.types import provider_infos
+from .quotes.types import StoredCredential, provider_infos
 
 router = APIRouter(prefix="/api", tags=["quotes"])
 
@@ -75,6 +77,35 @@ def _iso_now() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
+def _scrub_json_text(text: str, creds: list[StoredCredential]) -> str:
+    """R25 defence in depth: scrub every string value in the serialized
+    JSON against every credential currently on file for this org, before
+    `_write_history` persists it -- independent of whether the adapter
+    that produced the text already redacted it. Re-serializes with
+    `json.dumps` (still valid JSON; `routes_history.py` only ever
+    `json.loads`s it back, never compares raw text)."""
+    if not creds:
+        return text
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+    def _scrub(value):
+        if isinstance(value, str):
+            scrubbed = value
+            for cred in creds:
+                scrubbed = quote_http.redact_secrets(scrubbed, cred)
+            return scrubbed
+        if isinstance(value, dict):
+            return {k: _scrub(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [_scrub(v) for v in value]
+        return value
+
+    return json.dumps(_scrub(data))
+
+
 def _write_history(
     request: Request,
     org_id: str,
@@ -83,6 +114,9 @@ def _write_history(
     request_json: str,
     response_json: str,
 ) -> None:
+    store = _get_credential_store(request)
+    creds = store.list(org_id)
+    scrubbed_response_json = _scrub_json_text(response_json, creds)
     with db.connect(request.app.state.db_path) as conn:
         db.insert_quote_history(
             conn,
@@ -93,7 +127,7 @@ def _write_history(
                 "tool": tool,
                 "kind": kind,
                 "request_json": request_json,
-                "response_json": response_json,
+                "response_json": scrubbed_response_json,
             },
         )
 

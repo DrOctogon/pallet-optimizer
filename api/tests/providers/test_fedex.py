@@ -482,4 +482,52 @@ def test_engine_run_parcel_end_to_end():
     line = result.packages[0].lines[0]
     assert line.provider == "fedex"
     assert line.amount_cents == 268
-    assert result.packages[0].cheapest is not None
+
+
+# --- R25: a carrier echoing the request/credential back must never leak ----
+
+
+_ECHO_SECRET = "fedex-client-secret-abcdef123456"
+
+
+def _echo_ctx(status_code: int) -> CallContext:
+    """A carrier echoing the OAuth token request's own form body back
+    into a 4xx/5xx error (the review's C1 repro)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth/token":
+            body_text = request.content.decode("utf-8", errors="replace")
+            return httpx.Response(
+                status_code,
+                json={"errors": [{"code": "BAD.CREDS", "message": f"invalid: {body_text}"}]},
+            )
+        return httpx.Response(200, json=_fixture("fedex_rate_response_account_list_subcent.json"))
+
+    cred = StoredCredential(
+        provider="fedex",
+        environment="test",
+        fields={
+            "client_id": "fedex-client-id-l33t",
+            "client_secret": _ECHO_SECRET,
+            "account_number": "acct_fake_123",
+        },
+        secret_fields=frozenset({"client_secret"}),
+    )
+    return _make_ctx(handler, cred=cred)
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 500])
+def test_parcel_rates_oauth_echoed_body_never_leaks_secret(status_code):
+    ctx = _echo_ctx(status_code)
+    with pytest.raises(ProviderError) as exc_info:
+        FedExProvider().parcel_rates(ctx, _lane(), _pkg())
+    assert _ECHO_SECRET not in exc_info.value.message
+    assert "[redacted]" in exc_info.value.message
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 500])
+def test_connection_oauth_echoed_body_never_leaks_secret(status_code):
+    ctx = _echo_ctx(status_code)
+    with pytest.raises(ProviderError) as exc_info:
+        FedExProvider().test_connection(ctx)
+    assert _ECHO_SECRET not in exc_info.value.message

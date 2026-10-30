@@ -23,7 +23,7 @@ from .quotes.credentials import FileCredentialStore
 from .quotes.errors import ProviderError
 from .quotes.models import CarrierLastTest, CarrierPut, CarrierStatus, CarrierTestResult
 from .quotes.providers.base import CallContext
-from .quotes.security import DEFAULT_ALLOWED_ORIGINS, get_org_id, origin_guard
+from .quotes.security import get_org_id, origin_guard, origin_guard_lenient
 from .quotes.types import LastTest, ProviderInfo, StoredCredential, provider_infos
 
 router = APIRouter(prefix="/api", tags=["carriers"])
@@ -35,30 +35,6 @@ TEST_CONNECTION_BUDGET_S = 15.0
 # `hint` is withheld entirely rather than echoing the whole value back.
 MIN_SECRET_LENGTH = 8
 HINT_MIN_LENGTH = 12
-
-
-def _origin_guard_lenient(request: Request) -> None:
-    """A relaxed Origin check for `GET /api/carriers` only.
-
-    Spec §3.3's guard is default-deny for "the carriers routes", but a
-    same-origin `fetch` doesn't always send `Origin` on a simple GET (no
-    custom headers, no preflight) -- browsers vary. Rejecting a GET with
-    no Origin header at all would break the normal web client. So GET
-    accepts a *missing* Origin, but still rejects a *present* foreign,
-    `null`, or duplicated (R18/M1) Origin. `PUT`/`DELETE` always use the
-    strict `origin_guard` from `quotes/security.py` (this file isn't
-    allowed to change that module -- see task-4-report.md for the
-    deviation note).
-    """
-    origins = request.headers.getlist("origin")
-    if len(origins) > 1:
-        raise HTTPException(status_code=403, detail={"error": "forbidden_origin"})
-    origin = origins[0] if origins else None
-    if origin is None:
-        return
-    allowed = getattr(request.app.state, "allowed_origins", frozenset(DEFAULT_ALLOWED_ORIGINS))
-    if origin == "null" or origin not in allowed:
-        raise HTTPException(status_code=403, detail={"error": "forbidden_origin"})
 
 
 def _get_credential_store(request: Request) -> FileCredentialStore:
@@ -98,7 +74,7 @@ def _unprocessable(errors: list[dict]) -> JSONResponse:
     return JSONResponse(status_code=422, content={"detail": errors})
 
 
-@router.get("/carriers", dependencies=[Depends(_origin_guard_lenient)])
+@router.get("/carriers", dependencies=[Depends(origin_guard_lenient)])
 def list_carriers(request: Request, org_id: str = Depends(get_org_id)) -> list[CarrierStatus]:
     store = _get_credential_store(request)
     infos = _provider_infos(request)

@@ -136,6 +136,40 @@ def test_quote_parcel_history_contains_no_secret(quotes_client, db_path):
     assert secret not in rows[0]["response_json"]
 
 
+# --- R25 defence in depth: _write_history scrubs the response JSON ----------
+# --- independently of whatever the adapter raised ---------------------------
+
+
+def test_write_history_scrubs_response_json_even_if_adapter_leaks_secret(quotes_client, db_path, monkeypatch):
+    secret = f"fedex-client-secret-{uuid.uuid4().hex}"
+    quotes_client.put(
+        "/api/carriers/fedex",
+        json={
+            "environment": "test",
+            "fields": {"client_id": "id1", "client_secret": secret, "account_number": "acct1"},
+        },
+        headers=JSON_HEADERS,
+    )
+
+    from palletopt_api.quotes.errors import ProviderError
+    from palletopt_api.quotes.providers.fedex import FedExProvider
+
+    def _leaking_parcel_rates(self, ctx, lane, pkg):
+        # Simulates a hypothetical future adapter regression that forgot
+        # to redact -- `_write_history` is the backstop for this case.
+        raise ProviderError("auth_failed", f"leaked secret: {secret}")
+
+    monkeypatch.setattr(FedExProvider, "parcel_rates", _leaking_parcel_rates)
+
+    r = quotes_client.post("/api/quotes/parcel", json=_parcel_req(providers=["fedex"]), headers=JSON_HEADERS)
+    assert r.status_code == 200
+    with db.connect(db_path) as conn:
+        rows = db.list_quote_history(conn, "local", limit=10, offset=0)
+    assert len(rows) == 1
+    assert secret not in rows[0]["response_json"]
+    assert secret not in rows[0]["request_json"]
+
+
 def test_quote_parcel_not_connected(quotes_client):
     r = quotes_client.post("/api/quotes/parcel", json=_parcel_req(), headers=JSON_HEADERS)
     assert r.status_code == 200
