@@ -226,7 +226,7 @@ function PalletAppBody({
             </div>
             <FreightPanel
               tool="pallet"
-              handlingUnits={[palletHandlingUnit(selectedSolution.solution_key, selectedSolution, inputs.pallet, palletCount)]}
+              handlingUnits={[palletHandlingUnit('Selected pallet', selectedSolution, inputs.pallet, palletCount)]}
               parcelPackages={palletParcelPackages(inputs.case, selectedSolution.cases_per_pallet * palletCount)}
               totalUnits={selectedSolution.cases_per_pallet * palletCount}
             />

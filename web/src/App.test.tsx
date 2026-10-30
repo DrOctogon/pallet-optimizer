@@ -10,6 +10,8 @@ import type { SolveResult } from './lib/schema.ts'
 import * as api from './lib/api.ts'
 import * as caseApi from './lib/caseApi.ts'
 import * as casesApi from './lib/casesApi.ts'
+import * as shippingApi from './lib/shippingApi.ts'
+import { F1_HANDLING_UNIT } from './test/shippingFixtures.ts'
 
 vi.mock('./lib/api.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./lib/api.ts')>()
@@ -21,6 +23,12 @@ vi.mock('./lib/caseApi.ts', async (importOriginal) => {
   return { ...actual, getBoards: vi.fn(), getCasePresets: vi.fn(), designCases: vi.fn() }
 })
 
+// Phase 6: the freight/parcel panels call useEstimate (no network in these tests). Default to
+// "no estimate yet"; the handling-unit label test echoes the request's refs back.
+vi.mock('./lib/shippingApi.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./lib/shippingApi.ts')>()
+  return { ...actual, useEstimate: vi.fn(() => ({ data: undefined, isLoading: false, error: null, fingerprint: null })) }
+})
 vi.mock('./lib/casesApi.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./lib/casesApi.ts')>()
   return { ...actual, listCases: vi.fn() }
@@ -440,5 +448,30 @@ describe('App — shared QueryClient does not retry client 4xx errors (bug 2)', 
     })
     expect(api.solveRequest).toHaveBeenCalledTimes(4)
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't calculate: server unavailable")
+  })
+})
+
+/** Controller ego-lite pass (1920 px): the Pallet freight panel's handling-unit row showed
+ * the raw solution key (e.g. "H|two_block|column"). It must read as a human label. */
+describe('App — Pallet freight panel handling-unit label', () => {
+  it('labels the selected pallet "Selected pallet", never the raw solution key', async () => {
+    vi.mocked(api.solveRequest).mockResolvedValue(makeResult([makeSolution({ solution_key: 'H|two_block|column' })]))
+    vi.mocked(shippingApi.useEstimate).mockImplementation(((request: { handling_units?: { ref: string; count: number }[] } | null) => ({
+      data: request?.handling_units
+        ? { packages: [], handling_units: request.handling_units.map((h) => ({ ...F1_HANDLING_UNIT, ref: h.ref, count: h.count })), shipment: null }
+        : undefined,
+      isLoading: false,
+      error: null,
+      fingerprint: 'fp',
+    })) as unknown as typeof shippingApi.useEstimate)
+    render(<App />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+    await vi.waitFor(() => expect(screen.getByTestId('freight-panel')).toBeInTheDocument())
+    const panel = screen.getByTestId('freight-panel')
+    await vi.waitFor(() => expect(screen.getByTestId('handling-unit-table')).toBeInTheDocument())
+    expect(panel).toHaveTextContent('Selected pallet')
+    expect(panel).not.toHaveTextContent('H|two_block|column')
   })
 })
