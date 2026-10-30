@@ -1,6 +1,6 @@
 # Pallet Optimizer — Phase 4 Design Spec: Mixed Pallets
 
-Status: reviewed draft (2026-10-26). Tyler's scope questions timed out, so the defaults in §0.1 are adopted ("default, not your decision yet"). Three independent reviews (`.superpowers/sdd/2026-10-26-mixed-sku/reviews/p4-{architect,product,solver}-review.md`) are triaged in §14; awaiting Tyler's written-spec review.
+Status: reviewed draft (2026-10-26). Tyler's scope questions timed out, so the defaults in §0.1 are adopted ("default, not your decision yet"). Three independent reviews (`.superpowers/sdd/2026-10-26-mixed-sku/reviews/p4-{architect,product,solver}-review.md`) are triaged in §14; awaiting Tyler's written-spec review. **Shipped: merged to `main` on 2026-10-27 (Phase 4). The §0.1 defaults stand as built; load balance was added in Phase 4.1 (`2026-10-27-mixed-balance-design.md`).**
 Builds on: the slice 1 spec (`2026-10-21-pallet-optimizer-design.md`), the Phase 2 spec (`2026-10-22-case-designer-design.md`) and the Phase 3 spec (`2026-10-22-inner-cartons-vehicles-design.md`). Everything there still holds unless this spec says otherwise: the clean-room rule, units and quantization (integer µm/mg inside the solver), the one shared worker pool, the lint gate and the execution model.
 Branch: `feat/phase-4-mixed-sku` (worktree `../pallet-optimizer-phase4`), cut from `feat/phase-3-inner-vehicles` at `b942b8a` (Phase 3 passed its final gate and awaits Tyler's merge decision; Phase 4 rebases onto `main` if Phase 3 merges first).
 Research (internal): `docs/research/mixed-sku/1-algorithms.md`, `2-competitors.md`, `3-integration-spike.md`, `4-layer-builder-spike.md` (measured builder), `5-integration-seams.md` (file:line seam map). Spike code (throwaway, not committed): `~/.hermes/cache/scratch/p4-spike/`.
@@ -299,7 +299,7 @@ Slice 1 solver modules, `casedesign/`, `innerdesign/`, `vehicle/`, and the v1/v2
 6. **New SKU-grid UX has no precedent in the codebase.** Mitigation: its own tasks and tests; parser is pure and separately tested.
 7. **Five dispatch points** can drift. Mitigation: plan checklist per task; App-level test opens a v4 share link and a v4 project.
 8. **Share-link length at 150 rows** may exceed 8,000. Mitigation: measured in the contract task; the existing fallback copy.
-9. **Stability beyond support and crush** (centre of gravity, tall narrow stacks) isn't assessed. Mitigation: centring (C6); stated in the PDF.
+9. **Stability beyond support and crush** (centre of gravity, tall narrow stacks) isn't assessed. Mitigation: centring (C6); stated in the PDF. **Update (Phase 4.1):** each build now reports its load centre-of-gravity offset, and an optional max off-centre limit is enforced at every layer (`2026-10-27-mixed-balance-design.md`). Tall narrow stacks are still not assessed.
 
 ## 14. Review triage (2026-10-26)
 

@@ -1,6 +1,6 @@
 # Phase 4.1 — Load balance for mixed pallets (design)
 
-Status: approved by the controller, 2026-10-27. This builds on `2026-10-26-mixed-pallet-design.md` (Phase 4). Everything there still holds unless this file changes it.
+Status: approved by the controller, 2026-10-27. This builds on `2026-10-26-mixed-pallet-design.md` (Phase 4). Everything there still holds unless this file changes it. **Shipped: merged to `main` on 2026-10-29 (Phase 4.1).**
 
 ## 1. Problem
 

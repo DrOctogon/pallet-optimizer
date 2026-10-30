@@ -1,6 +1,6 @@
 # Pallet Optimizer — Phase 2 Design Spec: Case Designer (boxes)
 
-Status: approved design (Tyler, 2026-10-22, in chat); revised after three spec reviews (`reviews/p2-*-review.md`); awaits Tyler's written-spec review.
+Status: approved design (Tyler, 2026-10-22, in chat); revised after three spec reviews (`reviews/p2-*-review.md`); awaits Tyler's written-spec review. **Shipped: merged to `main` (Phase 2).**
 Builds on: `2026-10-21-pallet-optimizer-design.md` (the "slice 1 spec"). Everything there still holds unless this spec says otherwise, including the clean-room rule (§3 there), units and quantization (§4.1 there), the execution model (§12 there) and the lint gate.
 Branch: `feat/phase-2-case-design` (worktree `../pallet-optimizer-phase2`), cut from `feat/slice-1` at `da0fe2b`. Slice 1 is not yet merged to `main`; this branch carries it.
 Research (internal): `docs/research/phase2/1-feature-surface.md` … `5-competitors.md`.

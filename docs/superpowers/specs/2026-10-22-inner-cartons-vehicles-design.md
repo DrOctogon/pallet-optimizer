@@ -1,6 +1,6 @@
 # Pallet Optimizer — Phase 3 Design Spec: Inner Cartons and Vehicles
 
-Status: design approved by Tyler in chat (2026-10-22, "Approve: write the spec (keep the defaults above)"); revised after three independent reviews (`reviews/p3-{architect,product,solver}-review.md`, triage in §14); awaits Tyler's written-spec review.
+Status: design approved by Tyler in chat (2026-10-22, "Approve: write the spec (keep the defaults above)"); revised after three independent reviews (`reviews/p3-{architect,product,solver}-review.md`, triage in §14); awaits Tyler's written-spec review. **Shipped: merged to `main` on 2026-10-27 (Phase 3).**
 Builds on: `2026-10-21-pallet-optimizer-design.md` (the "slice 1 spec") and `2026-10-22-case-designer-design.md` (the "Phase 2 spec"). Everything there still holds unless this spec says otherwise: the clean-room rule, units and quantization (integer µm/mg inside the solver), the worker pool, the lint gate and the execution model.
 Branch: `feat/phase-3-inner-vehicles` (worktree `../pallet-optimizer-phase3`), cut from `main` at `00a076d` (slice 1 and Phase 2 merged).
 Research (internal): `docs/research/inner-vehicles/0-decisions.md` … `5-competitors.md`; earlier mixed-SKU research in `docs/research/mixed-sku/`. Timing spikes (throwaway, not committed): `~/.hermes/cache/scratch/p3iv-research/spike/{joint_sweep,vehicle_counts}.py` and the lane-4 spikes.

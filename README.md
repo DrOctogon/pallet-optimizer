@@ -1,10 +1,15 @@
 # Pallet Optimizer
 
-Pallet Optimizer computes case-on-pallet loading arrangements: given a case size/weight,
-a pallet and a set of load constraints (max height, max gross weight, overhang/underhang,
-max layers), it enumerates the feasible stacking patterns and shows the best ones in an
-interactive table with a 3D viewer, so you can pick an arrangement, save it as a project,
-share a read-only link, or export a PDF report.
+Pallet Optimizer plans how product is packed and shipped, in four tools that share one
+3D viewer, Save/Open projects, read-only share links and PDF reports:
+
+- **Pallet**: one case size on a pallet. Given a case size/weight, a pallet and load
+  constraints (max height, max gross weight, overhang/underhang, max layers), it enumerates
+  the feasible stacking patterns and ranks the best ones.
+- **Case design**: from a product size to a shipping case, optionally with an inner carton.
+- **On vehicle**: how many identical pallets fit a truck or container.
+- **Mixed pallet**: an order of many SKUs built into as few pallets as possible, with a
+  build list for the warehouse floor.
 
 ## Prerequisites
 
@@ -76,8 +81,39 @@ checks, an optional gap between pallets, and a 3D plan view with the door end ma
 by units per vehicle** re-sorts the results table by `count × units per pallet` once a vehicle
 is selected, so you can see which pallet pattern actually ships the most product. Vehicle
 settings round-trip through share links, projects and PDF exports alongside everything else.
-Weight distribution and axle loads aren't assessed (a later-phase item, same deferral as
-mixed-SKU pallets, which was already out of scope in Phase 2's roadmap).
+Weight distribution and axle loads aren't assessed yet, and mixed pallets can't be loaded
+onto a vehicle yet (both later-phase items).
+
+## Mixed pallet
+
+Switch to **Mixed pallet** (top bar) to turn an order into pallets. Enter one row per SKU
+(name, length, width, height, weight, quantity, orientation, optional **Max weight on top**
+and **Top only**), or bring rows in with **Import CSV file** / **Paste rows** (replace or
+append, with per-row errors). Set the **Pallet** and **Limits** (max load height, max gross
+weight, and optional **Max off-centre**), and the tool works out how many pallets the order
+needs and how to build each one.
+
+- **How pallets are built:** full single-SKU layers first, mixed layers on top, heavy cases
+  low. Every case needs at least 75% support from cases whose tops are flush beneath it,
+  per-SKU crush limits are respected, and Top only items never carry anything.
+- **Results:** a summary (pallets, cases, the theoretical minimum, volume used), then a
+  build table where identical pallets are grouped ("B1 × 12"). Each build shows copies,
+  layers, height, gross weight, **Off-centre** and SKUs. Select a build for its 3D view (a
+  layer slider shows the stack building up) and a layer-by-layer build list. SKUs that can't
+  go on any pallet are listed with a reason instead of failing the order.
+- **Load balance:** **Off-centre** is the horizontal distance from the load's centre of
+  gravity to the centre of the pallet deck (cases treated as uniformly dense). It's always
+  shown. Set **Max off-centre** to make the solver keep every stack within that distance at
+  every layer, which may cost extra pallets. Leave it blank and results are unchanged. A
+  one-layer pallet can't be rebalanced by stacking, so it's still built and marked "over
+  limit. Single layer — can't be rebalanced by stacking".
+- **Size limits:** up to 150 SKUs, 20,000 cases and 2,000 pallets per order. Orders up to
+  4,000 cases rebuild automatically as you edit; larger ones wait for **Build pallets**.
+  Results that no longer match the order are dimmed, and exports are disabled until you
+  rebuild.
+- **Exports:** a PDF for the whole order or a single build (inputs, summary, build table,
+  and per-build drawings with the layer list and load centre), a PNG of the 3D view,
+  projects and share links.
 
 ## Tests, lint, e2e, bench
 
@@ -92,13 +128,39 @@ make bench      # solver performance benchmarks
 
 ```
 solver/     pure-library pallet-loading solver (no I/O, no web/API imports)
-api/        FastAPI app (palletopt_api): /api/solve, /api/pallets, /api/projects, /api/report.pdf
+api/        FastAPI app (palletopt_api): /api/solve, /api/case-design, /api/vehicle-load,
+            /api/mixed-pallet, PDF reports (/api/report.pdf, /api/case-design/report.pdf,
+            /api/mixed-pallet/report.pdf), and the /api/pallets, /api/cases, /api/vehicles,
+            /api/projects libraries
 web/        React + Vite + Three.js front end
 e2e/        Playwright end-to-end test for the full browser flow
-docs/       design spec, plan and architecture reviews
+docs/       specs, plans, reviews, wire-contract examples (docs/contract) and research notes
 ```
 
 ## Docs
 
-- Spec: [`docs/superpowers/specs/2026-10-21-pallet-optimizer-design.md`](docs/superpowers/specs/2026-10-21-pallet-optimizer-design.md)
-- Plan: [`docs/superpowers/plans/2026-10-21-pallet-optimizer-slice1.md`](docs/superpowers/plans/2026-10-21-pallet-optimizer-slice1.md)
+Each phase has a design spec (the source of truth for behaviour) and an implementation plan:
+
+| Phase | Spec | Plan |
+|---|---|---|
+| 1. Pallet (single case) | [spec](docs/superpowers/specs/2026-10-21-pallet-optimizer-design.md) | [plan](docs/superpowers/plans/2026-10-21-pallet-optimizer-slice1.md) |
+| 2. Case Designer | [spec](docs/superpowers/specs/2026-10-22-case-designer-design.md) | [plan](docs/superpowers/plans/2026-10-22-case-designer.md) |
+| 3. Inner cartons and vehicles | [spec](docs/superpowers/specs/2026-10-22-inner-cartons-vehicles-design.md) | [plan](docs/superpowers/plans/2026-10-22-inner-cartons-vehicles.md) |
+| 4. Mixed pallet | [spec](docs/superpowers/specs/2026-10-26-mixed-pallet-design.md) | [plan](docs/superpowers/plans/2026-10-26-mixed-pallet.md) |
+| 4.1 Load balance | [spec](docs/superpowers/specs/2026-10-27-mixed-balance-design.md) | (in the spec, §4) |
+
+Wire contracts: `docs/contract/*.example.json` are generated by `scripts/gen_contract.py`;
+run `env -u PYTHONPATH uv run python scripts/gen_contract.py --check` to confirm they match
+the code.
+
+## Status and next steps
+
+Phases 1–4.1 are merged on `main` and pass the full gate (lint, typecheck, Python and web
+test suites, benchmarks, end-to-end tests). The app runs locally only, with a single user and
+no accounts.
+
+Next is **Phase 5, the SaaS layer**: accounts and sign-in, organisations with shared case and
+pallet libraries, billing and plan limits, hosting with backups and monitoring, and a remote
+repo with CI. It's waiting on product decisions (sign-in provider, hosting, billing model,
+product name and domain). Smaller candidates: mixed pallets on vehicles, manual editing of
+cases in the 3D view, and an axle-load check.
