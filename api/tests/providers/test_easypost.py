@@ -324,7 +324,7 @@ def test_connection_ok_lists_carrier_names():
         assert request.url.path == "/v2/carrier_accounts"
         return _json_response(200, _fixture("easypost_carrier_accounts.json"))
 
-    ctx = _ctx(httpx.MockTransport(handler))
+    ctx = _ctx(httpx.MockTransport(handler), environment="production")
     message = EasyPostProvider().test_connection(ctx)
     assert message == "EasyPost OK: 2 carrier accounts (USPS, UPS)"
 
@@ -333,10 +333,84 @@ def test_connection_auth_failed():
     def handler(request: httpx.Request) -> httpx.Response:
         return _json_response(403, _without_source(_fixture("easypost_error_401.json")))
 
-    ctx = _ctx(httpx.MockTransport(handler))
+    ctx = _ctx(httpx.MockTransport(handler), environment="production")
     with pytest.raises(ProviderError) as exc_info:
         EasyPostProvider().test_connection(ctx)
     assert exc_info.value.code == "auth_failed"
+
+
+# --- test_connection: test-key environment (R21) --------------------------------
+
+
+def test_connection_test_key_posts_minimal_rates_request():
+    expected = _without_source(_fixture("easypost_test_connection_request.json"))
+    captured = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["path"] = request.url.path
+        captured["body"] = json.loads(request.content)
+        return _json_response(200, {"rates": [], "messages": []})
+
+    ctx = _ctx(httpx.MockTransport(handler), environment="test")
+    message = EasyPostProvider().test_connection(ctx)
+
+    assert captured["method"] == "POST"
+    assert captured["path"] == "/beta/rates"
+    assert captured["body"] == expected
+    assert message == "EasyPost OK (test key)"
+
+
+def test_connection_test_key_ok_even_with_zero_rates():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _json_response(200, {"rates": [], "messages": []})
+
+    ctx = _ctx(httpx.MockTransport(handler), environment="test")
+    message = EasyPostProvider().test_connection(ctx)
+    assert message == "EasyPost OK (test key)"
+
+
+def test_connection_test_key_ok_with_actual_rates_too():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _json_response(200, _fixture("easypost_rates_response.json"))
+
+    ctx = _ctx(httpx.MockTransport(handler), environment="test")
+    message = EasyPostProvider().test_connection(ctx)
+    assert message == "EasyPost OK (test key)"
+
+
+def test_connection_test_key_auth_failed_mapped_as_usual():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _json_response(401, _without_source(_fixture("easypost_error_401.json")))
+
+    ctx = _ctx(httpx.MockTransport(handler), environment="test")
+    with pytest.raises(ProviderError) as exc_info:
+        EasyPostProvider().test_connection(ctx)
+    assert exc_info.value.code == "auth_failed"
+    assert exc_info.value.message == "Invalid API key"
+
+
+def test_connection_test_key_rate_limited_mapped_as_usual():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _json_response(
+            429, _without_source(_fixture("easypost_error_429.json")), headers={"Retry-After": "30"}
+        )
+
+    ctx = _ctx(httpx.MockTransport(handler), environment="test")
+    with pytest.raises(ProviderError) as exc_info:
+        EasyPostProvider().test_connection(ctx)
+    assert exc_info.value.code == "rate_limited"
+    assert exc_info.value.retry_after_s == 30
+
+
+def test_connection_test_key_carrier_unavailable_mapped_as_usual():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return _json_response(500, _without_source(_fixture("easypost_error_500.json")))
+
+    ctx = _ctx(httpx.MockTransport(handler), environment="test")
+    with pytest.raises(ProviderError) as exc_info:
+        EasyPostProvider().test_connection(ctx)
+    assert exc_info.value.code == "carrier_unavailable"
 
 
 # --- end-to-end via the engine --------------------------------------------------

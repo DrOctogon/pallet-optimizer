@@ -5,7 +5,7 @@ OpenAPI excerpts (`docs/research/shipping-quotes/usps-{prices,oauth}-v3.yaml`).
 """
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import httpx
@@ -14,6 +14,7 @@ from palletopt_api.quotes import engine
 from palletopt_api.quotes.errors import ProviderError
 from palletopt_api.quotes.http import TokenCache, make_client
 from palletopt_api.quotes.models import Lane, ParcelPackageIn, QuoteParcelRequest
+from palletopt_api.quotes.providers import usps as usps_module
 from palletopt_api.quotes.providers.base import CallContext
 from palletopt_api.quotes.providers.usps import UspsProvider
 from palletopt_api.quotes.types import PROVIDERS, StoredCredential
@@ -35,8 +36,8 @@ def _cred(environment: str = "test") -> StoredCredential:
     )
 
 
-def _lane() -> Lane:
-    return Lane(from_zip="93101", to_zip="10001", ship_date=date(2026, 11, 2))
+def _lane(ship_date: date | None = date(2026, 11, 2)) -> Lane:
+    return Lane(from_zip="93101", to_zip="10001", ship_date=ship_date)
 
 
 def _pkg(ref: str = "c1") -> ParcelPackageIn:
@@ -232,6 +233,68 @@ def test_generic_400_does_not_trigger_retail_fallback():
 
     assert exc.value.code == "invalid_request"
     assert len(rates_calls) == 1  # no fallback retry for a non-priceType 400
+
+
+# --- mailingDate window (R22) ---------------------------------------------------
+
+
+def test_mailing_date_within_window_unchanged(monkeypatch):
+    frozen_today = date(2026, 11, 1)
+    monkeypatch.setattr(usps_module, "_today", lambda: frozen_today)
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == _TOKEN_PATH:
+            return httpx.Response(200, json=_fixture("usps_oauth_token.json"))
+        seen.append(_json_body(request))
+        return httpx.Response(200, json=_fixture("usps_total_rates_response.json"))
+
+    ship_date = frozen_today + timedelta(days=3)
+    provider = UspsProvider()
+    lines = provider.parcel_rates(_ctx(httpx.MockTransport(handler)), _lane(ship_date), _pkg())
+
+    assert seen[0]["mailingDate"] == ship_date.isoformat()
+    assert all(not any("USPS priced for" in note for note in line.notes) for line in lines)
+
+
+def test_mailing_date_beyond_window_clamped_with_note(monkeypatch):
+    frozen_today = date(2026, 11, 1)
+    monkeypatch.setattr(usps_module, "_today", lambda: frozen_today)
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == _TOKEN_PATH:
+            return httpx.Response(200, json=_fixture("usps_oauth_token.json"))
+        seen.append(_json_body(request))
+        return httpx.Response(200, json=_fixture("usps_total_rates_response.json"))
+
+    ship_date = frozen_today + timedelta(days=20)
+    clamped_date = frozen_today + timedelta(days=7)
+    provider = UspsProvider()
+    lines = provider.parcel_rates(_ctx(httpx.MockTransport(handler)), _lane(ship_date), _pkg())
+
+    assert seen[0]["mailingDate"] == clamped_date.isoformat()
+    expected_note = f"USPS priced for {clamped_date.isoformat()} (USPS prices up to 7 days ahead)"
+    assert lines
+    assert all(expected_note in line.notes for line in lines)
+
+
+def test_mailing_date_none_defaults_to_today(monkeypatch):
+    frozen_today = date(2026, 11, 1)
+    monkeypatch.setattr(usps_module, "_today", lambda: frozen_today)
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == _TOKEN_PATH:
+            return httpx.Response(200, json=_fixture("usps_oauth_token.json"))
+        seen.append(_json_body(request))
+        return httpx.Response(200, json=_fixture("usps_total_rates_response.json"))
+
+    provider = UspsProvider()
+    lines = provider.parcel_rates(_ctx(httpx.MockTransport(handler)), _lane(None), _pkg())
+
+    assert seen[0]["mailingDate"] == frozen_today.isoformat()
+    assert all(not any("USPS priced for" in note for note in line.notes) for line in lines)
 
 
 # --- host fallback (spec §3.1a) -------------------------------------------------

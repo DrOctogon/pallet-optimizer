@@ -62,7 +62,7 @@ never fires in practice.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
@@ -85,6 +85,28 @@ MAIL_CLASSES: tuple[str, ...] = ("USPS_GROUND_ADVANTAGE", "PRIORITY_MAIL", "PRIO
 
 _TENTH = Decimal("0.1")
 
+# R22: USPS only accepts a `mailingDate` up to this many days ahead of today.
+_MAILING_WINDOW_DAYS = 7
+
+
+def _today() -> date:
+    """Injectable seam for "today" (R22): tests monkeypatch this module
+    attribute rather than `date.today` so the mailingDate clamp is
+    deterministic."""
+    return date.today()
+
+
+def _mailing_date(ship_date: date | None) -> tuple[date, bool]:
+    """USPS `mailingDate` = min(ship_date or today, today + 7 days) (R22).
+    Returns `(mailing_date, was_clamped)` so the caller can add the
+    "priced for <date>" note to every line only when clamping happened."""
+    today = _today()
+    max_date = today + timedelta(days=_MAILING_WINDOW_DAYS)
+    requested = ship_date or today
+    if requested > max_date:
+        return max_date, True
+    return requested, False
+
 
 def _hosts_for(environment: str) -> Hosts:
     return PROVIDERS["usps"].hosts[environment]
@@ -105,10 +127,9 @@ def _dims_in(pkg: ParcelPackageIn) -> tuple[int, int, int]:
     return sorted_dims_in(pkg.length_mm, pkg.width_mm, pkg.height_mm)
 
 
-def _request_body(lane: Lane, pkg: ParcelPackageIn, price_type: str) -> dict[str, Any]:
+def _request_body(lane: Lane, pkg: ParcelPackageIn, price_type: str, mailing_date: date) -> dict[str, Any]:
     length_in, width_in, height_in = _dims_in(pkg)
     weight_lb = _lb_up_tenth(pkg.weight_kg)
-    mailing_date = (lane.ship_date or date.today()).isoformat()
     return {
         "originZIPCode": lane.from_zip[:5],
         "destinationZIPCode": lane.to_zip[:5],
@@ -118,7 +139,7 @@ def _request_body(lane: Lane, pkg: ParcelPackageIn, price_type: str) -> dict[str
         "height": height_in,
         "mailClasses": list(MAIL_CLASSES),
         "priceType": price_type,
-        "mailingDate": mailing_date,
+        "mailingDate": mailing_date.isoformat(),
     }
 
 
@@ -223,6 +244,7 @@ def _lines_from_total_rates(
     price_type: str,
     environment: str,
     fallback_host: str | None,
+    mailing_date_note: str | None = None,
 ) -> list[RateLine]:
     rate_options = data.get("rateOptions") if isinstance(data, dict) else None
     rate_kind = "account" if price_type == "COMMERCIAL" else "retail"
@@ -251,6 +273,8 @@ def _lines_from_total_rates(
                     notes.append(str(warning["warningDescription"]))
         if fallback_host:
             notes.append(f"USPS host: {fallback_host}")
+        if mailing_date_note:
+            notes.append(mailing_date_note)
         lines.append(
             RateLine(
                 provider="usps",
@@ -304,10 +328,16 @@ class UspsProvider:
         return str(token), expires_in
 
     def _total_rates_call(
-        self, ctx: CallContext, token: str, lane: Lane, pkg: ParcelPackageIn, price_type: str
+        self,
+        ctx: CallContext,
+        token: str,
+        lane: Lane,
+        pkg: ParcelPackageIn,
+        price_type: str,
+        mailing_date: date,
     ) -> tuple[httpx.Response, str | None]:
         hosts = _hosts_for(ctx.cred.environment)
-        body = _request_body(lane, pkg, price_type)
+        body = _request_body(lane, pkg, price_type, mailing_date)
         headers = {"Authorization": f"Bearer {token}"}
         try:
             return _request_with_fallback(
@@ -317,15 +347,22 @@ class UspsProvider:
             raise ProviderError("carrier_unavailable", "USPS connection failed") from exc
 
     def parcel_rates(self, ctx: CallContext, lane: Lane, pkg: ParcelPackageIn) -> list[RateLine]:
+        mailing_date, was_clamped = _mailing_date(lane.ship_date)
+        mailing_date_note = (
+            f"USPS priced for {mailing_date.isoformat()} (USPS prices up to 7 days ahead)"
+            if was_clamped
+            else None
+        )
+
         def fetch() -> tuple[str, int]:
             return self._fetch_token(ctx)
 
         def call(token: str) -> list[RateLine]:
-            resp, fallback_host = self._total_rates_call(ctx, token, lane, pkg, "COMMERCIAL")
+            resp, fallback_host = self._total_rates_call(ctx, token, lane, pkg, "COMMERCIAL", mailing_date)
             if resp.status_code in (401, 403):
                 raise ProviderError("auth_failed", _error_message(resp), http_status=resp.status_code)
             if resp.status_code == 400 and _is_price_type_error(resp):
-                resp2, fallback_host2 = self._total_rates_call(ctx, token, lane, pkg, "RETAIL")
+                resp2, fallback_host2 = self._total_rates_call(ctx, token, lane, pkg, "RETAIL", mailing_date)
                 if resp2.status_code != 200:
                     raise _map_error(resp2)
                 return _lines_from_total_rates(
@@ -334,11 +371,17 @@ class UspsProvider:
                     "RETAIL",
                     ctx.cred.environment,
                     fallback_host2 or fallback_host,
+                    mailing_date_note,
                 )
             if resp.status_code != 200:
                 raise _map_error(resp)
             return _lines_from_total_rates(
-                pkg, quote_http.decode_json(resp), "COMMERCIAL", ctx.cred.environment, fallback_host
+                pkg,
+                quote_http.decode_json(resp),
+                "COMMERCIAL",
+                ctx.cred.environment,
+                fallback_host,
+                mailing_date_note,
             )
 
         return quote_http.call_with_refresh(

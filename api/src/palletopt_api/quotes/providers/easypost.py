@@ -41,11 +41,18 @@ message when `rates` comes back empty.
 Source: https://docs.easypost.com/docs/errors,
 https://docs.easypost.com/docs/shipments/messages
 
-`test_connection` is `GET /v2/carrier_accounts` (confirmed:
-https://docs.easypost.com/docs/carrier-accounts). EasyPost documents
-this call as **Production-key only**; calling it with a Test key is
-expected to itself fail — see the task report's open question for
-G-LIVE.
+`test_connection` (R21, controller ruling after task 9): `GET
+/v2/carrier_accounts` is documented as **Production-key only**
+(https://docs.easypost.com/docs/carrier-accounts), so it is only used
+when the stored credential's `environment` is `"production"` ->
+`"EasyPost OK: N carrier accounts (...)"`. For a `"test"`-environment
+credential it instead makes one minimal, stateless `POST /beta/rates`
+call (93101 -> 10001, a 10x10x10 in / 16 oz parcel) and returns
+`"EasyPost OK (test key)"` on any HTTP 200 -- even if `rates` comes
+back empty, since the point is only to prove the key authenticates.
+Errors from that call are mapped through the same `_raise_for_status`
+path as `parcel_rates` (auth_failed/invalid_request/rate_limited/
+carrier_unavailable).
 """
 
 from __future__ import annotations
@@ -64,6 +71,17 @@ _RATES_PATH = "/beta/rates"
 _CARRIER_ACCOUNTS_PATH = "/v2/carrier_accounts"
 _OZ_STEP = Decimal("0.1")
 _NO_RATES_FALLBACK = "EasyPost returned no rates for this lane."
+
+# R21: the minimal probe `test_connection` sends for a "test"-environment
+# credential (`/v2/carrier_accounts` is Production-key only). 93101 -> 10001,
+# a 10x10x10 in / 16 oz parcel -- just enough to prove the key authenticates.
+_TEST_CONNECTION_BODY: dict = {
+    "shipment": {
+        "to_address": {"zip": "10001", "country": "US"},
+        "from_address": {"zip": "93101", "country": "US"},
+        "parcel": {"length": "10", "width": "10", "height": "10", "weight": "16.0"},
+    }
+}
 
 
 def _oz_up(weight_kg: float) -> Decimal:
@@ -220,6 +238,12 @@ class EasyPostProvider:
         return [_rate_to_line(rate, pkg.ref, ctx.cred.environment) for rate in rates]
 
     def test_connection(self, ctx: CallContext) -> str:
+        if ctx.cred.environment == "test":
+            # /v2/carrier_accounts is Production-key only (R21); for a test
+            # key, a 200 from one minimal /beta/rates call is the connection
+            # check -- the rates array content doesn't matter here.
+            _request(ctx, "POST", _RATES_PATH, json=_TEST_CONNECTION_BODY)
+            return "EasyPost OK (test key)"
         resp = _request(ctx, "GET", _CARRIER_ACCOUNTS_PATH)
         raw = quote_http.decode_json(resp)
         accounts = [a for a in raw if isinstance(a, dict)] if isinstance(raw, list) else []
