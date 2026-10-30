@@ -27,7 +27,8 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `cd ../web && npm run dev -- --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
+      // PALLETOPT_API_PORT points web/vite.config.ts's /api proxy at this run's API.
+      command: `cd ../web && PALLETOPT_API_PORT=${API_PORT} npm run dev -- --host 127.0.0.1 --port ${WEB_PORT} --strictPort`,
       url: `http://${WEB_HOST}`,
       reuseExistingServer: false,
       timeout: 120_000,

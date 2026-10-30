@@ -34,6 +34,13 @@ make dev
 Starts the API (Uvicorn, `--reload`, `127.0.0.1:8765`) and the web dev server
 (Vite, `5173`) together; open **http://localhost:5173**. Ctrl-C stops both.
 
+If port 8765 is taken, pick another API port; Vite's `/api` proxy follows it:
+
+```sh
+PALLETOPT_API_PORT=8780 make dev            # web stays on 5173
+PALLETOPT_API_PORT=8780 PALLETOPT_WEB_PORT=5174 make dev
+```
+
 > **Data persistence:** `make dev` stores projects and custom pallets in SQLite at
 > `api/data/palletopt.db` (gitignored) by default, so they survive a restart. Set the
 > `PALLETOPT_DB` environment variable to point at a different file instead. `make e2e`
