@@ -17,7 +17,7 @@ Research: `docs/research/shipping-quotes/` (0 decisions and controller verificat
 | D1 | **Quotes only.** Nothing is bought: no labels, no freight booking, no bills of lading. |
 | D2 | **Each user connects their own carrier accounts** and sees their own negotiated rates. This is also the SaaS model, so nothing assumes one global key. |
 | D3 | **Freight scope is domestic US**: less-than-truckload (LTL) pallets and full truckload (FTL, 53'/48' dry van). No ocean or air. |
-| D4 | **Providers:** EasyPost (Tyler has an account), USPS (direct), FedEx (direct; the same developer project covers parcel rates and FedEx Freight LTL), and **Loadsmart ShipperGuide** for truckload. |
+| D4 | **Providers:** EasyPost (Tyler has an account), USPS (direct), FedEx (direct; the same developer project covers parcel rates and FedEx Freight LTL), and **Loadsmart ShipperGuide** for truckload. Research found that the FedEx Freight LTL and Loadsmart quote contracts aren't public, so those two adapters are gated (§3.1a). |
 | D5 | **Build in the local app now.** Keep it SaaS-ready: credentials sit behind a store keyed by organisation, and the local app uses one organisation, `local`. |
 | D6 | **Live check:** the controller may run one live EasyPost check with Tyler's **test** key, which is stored only on the API side. |
 
@@ -201,6 +201,20 @@ A frozen dataclass, `RULES_2026`, with `effective_from = 2026-07-12` (the latest
 | `loadsmart` | ftl | `client_id`, `client_secret`* | test `api.sandbox.loadsmart.com`, prod `api.loadsmart.com` |
 
 Exact paths and payloads: `docs/research/shipping-quotes/6-parcel-contracts.md` and `7-freight-contracts.md`. Any field marked `?` there must be confirmed against the vendor docs by the implementer before coding. If it can't be confirmed, they return NEEDS_CONTEXT.
+
+### 3.1a Provider readiness (verified 2026-10-29; research 6/7)
+
+Every adapter is built from a **confirmed** wire contract. A field the docs don't show is never guessed: that provider waits at a gate, and the rest of the phase ships without it.
+
+| Provider | Contract status | Build in this phase |
+|---|---|---|
+| EasyPost | `POST /beta/rates`, `GET /v2/carrier_accounts` and the Rate object are public and confirmed. Open: the minimal ZIP-only address and the per-carrier `messages[]` shape. | **Yes.** The open points are settled by the live test-key check (D6) *before* the adapter task, and recorded as fixtures. |
+| USPS | OAuth client-credentials and Prices v3 are public, and the OpenAPI is published. Open: host `apis.usps.com` vs `api.usps.com`, and the error schema. | **Yes**, from the published OpenAPI file. The adapter task downloads it, pins the host and paths from it, and commits the excerpt as a fixture source. |
+| FedEx parcel | OAuth and `POST /rate/v1/rates/quotes` are public. The hosts `apis-sandbox.fedex.com` and `apis.fedex.com` are confirmed (research 7). Open: transit and error field names. | **Yes**, from the public JSON examples. Unconfirmed response fields are optional in the parser and covered by fixtures marked "doc-derived". |
+| FedEx Freight LTL | The endpoint `/rate/v1/freight/rates/quotes` and OAuth are confirmed. The request and response schema are visible **only to a logged-in FedEx developer**. | **Gate G-FX:** the adapter is built once the schema is read from the logged-in portal (owner step 3 gives the controller access to the JSON collection, or Tyler exports it). Until then LTL shows "FedEx Freight: available after connection setup" and the estimates still work. |
+| Loadsmart (FTL) | The public portal documents only `POST /shipments/` and carrier EDI. **No quote endpoint is public.** API access and docs come from the Account Manager. | **Gate G-LS:** the adapter is built once Loadsmart provides the quote API docs and credentials (owner step 4). Until then truckload shows the estimate (trucks needed, linear feet) with "Live truckload quotes: available after Loadsmart API access". The adapter interface, the UI table and the fake provider ship now. |
+
+Gates G-FX and G-LS are **follow-up tasks inside this phase's plan**. They run when their inputs arrive and don't block the merge of everything else; the merge question lists them as open.
 
 ### 3.2 Credential store
 
@@ -396,7 +410,7 @@ Quote endpoints write history automatically. `tool` comes from a required `tool`
 
 ## 10. Risks
 
-1. **Carrier payloads drift or differ from the docs.** Mitigation: adapters are built from fixtures copied from the docs, plus the live EasyPost check; each other provider's first live call is an owner step with a "Test connection" button.
+1. **Carrier payloads drift, differ from the docs, or aren't public** (FedEx Freight schema is behind a login; Loadsmart has no public quote endpoint). Mitigation: §3.1a gates. Adapters are built from fixtures copied from the docs, plus the live EasyPost check; each other provider's first live call is an owner step with a "Test connection" button.
 2. **Loadsmart and FedEx Freight access may take days.** Mitigation: the estimates and the parcel quotes stand alone, and freight shows `not_connected` cleanly.
 3. **Rules change yearly.** Mitigation: the RuleSet (C2), source URLs, and a test that fails when `today` passes `effective_from` plus 400 days, telling the developer to review the rules.
 4. **The density class isn't the legal class for every commodity.** Mitigation: the label text (§2.3) and the user-visible "estimate" wording.
