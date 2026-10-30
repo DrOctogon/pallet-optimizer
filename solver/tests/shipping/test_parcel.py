@@ -307,6 +307,48 @@ def test_ups_ah_cube_10368_10369():
     assert ("AH", None) in _codes(ah.by_carrier.ups.flags)
 
 
+def test_r10_exact_lb_billing_589kg_repro():
+    # R10 / S-C1 repro: 5x5x5 mm, 589.2166115090745 kg. Exact lb is
+    # 1299.0002709... (> 1299), so actual_lb_up must ceil to 1300 even
+    # though the 3-dp display value (1299.000) rounds back below the
+    # whole-pound boundary. All three carriers read the same
+    # actual_lb_up, so billable_lb must be 1300 everywhere, never 1299
+    # (the under-quote the review caught).
+    pkg = PackageIn(ref="r10", length_mm=5.0, width_mm=5.0, height_mm=5.0, weight_kg=589.2166115090745)
+    est = parcel_estimate(pkg, RULES)
+    exact_lb = 589.2166115090745 / KG_PER_LB
+    assert exact_lb > 1299.0  # confirms this is the narrow under-ceiling band
+    fx, ups, usps = est.by_carrier.fedex, est.by_carrier.ups, est.by_carrier.usps
+    assert fx.actual_lb_up == 1300
+    assert ups.actual_lb_up == 1300
+    assert usps.actual_lb_up == 1300
+    assert fx.billable_lb == 1300
+    assert ups.billable_lb == 1300
+    assert usps.billable_lb == 1300
+    # the displayed actual_lb stays the 3-dp half-up value (not the ceiling)
+    assert fx.actual_lb == pytest.approx(1299.0)
+
+
+def test_r10_exact_lb_threshold_just_above_50_by_tiny_fraction():
+    # A weight whose exact lb is 50.0002 lb (just above the FedEx/UPS AH
+    # 50 lb threshold by < 0.0005 lb) must trip AH -- even though
+    # round(50.0002, 3) == 50.0, which would read as "not over 50" if any
+    # comparison used the rounded display value instead of the exact one.
+    est = parcel_estimate(_pkg_in("r10b", 10, 5, 3, 50.0002), RULES)
+    assert est.by_carrier.fedex.actual_lb == pytest.approx(50.0, abs=1e-3)
+    assert ("AH", None) in _codes(est.by_carrier.fedex.flags)
+    assert ("AH", None) in _codes(est.by_carrier.ups.flags)
+
+
+def test_r11_actual_lb_half_up_at_exact_x_xxx5():
+    # weight_kg chosen so the exact lb value is 2.0005 (verified
+    # round-trip exact through float division): half-up to 3 dp is
+    # 2.001, not round()'s banker's-rounding 2.0.
+    pkg = PackageIn(ref="r11", length_mm=254.0, width_mm=127.0, height_mm=76.2, weight_kg=0.9074115361850001)
+    est = parcel_estimate(pkg, RULES)
+    assert est.by_carrier.fedex.actual_lb == 2.001
+
+
 def test_ups_large_cube_17280_17281():
     # Exact cube 17281 is 11 x 1571 (1571 in is unreachable, > 20,000 mm
     # cap); 17,290 is the nearest achievable cube with sides small enough

@@ -305,3 +305,78 @@ def test_inch_up_sanity_used_by_this_module():
     # sanity check the conversions this module relies on, not a re-test of units.py
     assert inch_up(1219.2) == 48
     assert inch_up(1016.0) == 40
+
+
+# --- R11: half-up (not banker's) rounding of displayed floats ---------------
+
+
+def test_r11_weight_lb_half_up_at_exact_x_xxx5():
+    # weight_kg chosen so the exact lb value is 4.0905 (verified
+    # round-trip exact through float division): half-up to 3 dp is
+    # 4.091, not round()'s banker's-rounding 4.09.
+    hu = _hu(length_mm=1219.2, width_mm=1016.0, height_mm=1500.0, weight_kg=1.8554195894849999, count=1)
+    est = handling_unit_estimate(hu, RULES)
+    assert est.weight_lb == 4.091
+
+
+def test_r11_cube_ft3_half_up_at_exact_x_xxxx5():
+    # dims 3x3x6 in -> cube_in3 54 -> cube_ft3 54/1728 == 0.03125 exactly
+    # (float division): half-up to 4 dp is 0.0313, not round()'s
+    # banker's-rounding 0.0312.
+    hu = _hu(length_mm=3 * 25.4, width_mm=3 * 25.4, height_mm=6 * 25.4, weight_kg=10.0, count=1)
+    est = handling_unit_estimate(hu, RULES)
+    assert est.dims_in == (3, 3, 6)
+    assert est.cube_ft3 == 0.0313
+
+
+def test_r11_density_lb_ft3_half_up_at_exact_x_xxxx5():
+    # dims 12x12x12 in -> cube_ft3 exactly 1.0 (cube_in3 == IN3_PER_FT3),
+    # so density_lb_ft3 == weight_lb_exact exactly: weight_kg chosen so
+    # that exact value is 24.44445 -- half-up to 4 dp is 24.4445, not
+    # round()'s banker's-rounding 24.4444.
+    hu = _hu(
+        length_mm=12 * 25.4, width_mm=12 * 25.4, height_mm=12 * 25.4, weight_kg=11.0878160088465, count=1
+    )
+    est = handling_unit_estimate(hu, RULES)
+    assert est.cube_ft3 == 1.0
+    assert est.density_lb_ft3 == 24.4445
+
+
+def test_r11_no_1728_literal_cube_ft3_matches_in3_per_ft3():
+    from palletopt_solver.shipping.units import IN3_PER_FT3
+
+    hu = _hu(length_mm=12 * 25.4, width_mm=12 * 25.4, height_mm=12 * 25.4, weight_kg=1.0, count=1)
+    est = handling_unit_estimate(hu, RULES)
+    assert est.dims_in[0] * est.dims_in[1] * est.dims_in[2] == IN3_PER_FT3
+    assert est.cube_ft3 == 1.0
+
+
+# --- R12: a handling unit heavier than the van payload -----------------------
+
+
+def test_r12_single_overweight_line_is_one_truck_per_unit_rough():
+    # us-53-van max_payload_kg is ~18,143.7 kg; 20,000 kg per unit
+    # exceeds it, so `_closed_form_units_per_vehicle` returns 0 (payload
+    # cap floors to 0). R12/S-I2: pin this branch explicitly as "1 truck
+    # per unit" (not a generic, untested max(...,1) clamp) -- 3 units ->
+    # 3 trucks, basis "rough".
+    hus = [_hu(count=3, length_mm=1200.0, width_mm=1000.0, height_mm=1500.0, weight_kg=20000.0)]
+    shipment = shipment_estimate(hus, RULES)
+    assert shipment.trucks_basis == "rough"
+    assert shipment.trucks_53ft == 3
+
+
+def test_r12_mixed_lines_overweight_plus_normal_is_rough():
+    # One overweight line (2 units, 1 truck each) + one normal line (10
+    # units at 600 kg, 30 fit per van -> 1 truck): the overweight line
+    # forces the WHOLE shipment onto the closed-form "rough" fallback
+    # (load_vehicle returns units_per_vehicle<=0 for the heavy line, so
+    # _trucks_via_load_vehicle gives up for every line, not just that
+    # one), and each line's own truck count is pinned by R12.
+    hus = [
+        _hu(ref="heavy", count=2, length_mm=1200.0, width_mm=1000.0, height_mm=1500.0, weight_kg=20000.0),
+        _hu(ref="normal", count=10, length_mm=1219.2, width_mm=1016.0, height_mm=1500.0, weight_kg=600.0),
+    ]
+    shipment = shipment_estimate(hus, RULES)
+    assert shipment.trucks_basis == "rough"
+    assert shipment.trucks_53ft == 3  # 2 (heavy, 1/truck) + 1 (normal, fits in one van)

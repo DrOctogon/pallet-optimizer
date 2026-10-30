@@ -24,7 +24,7 @@ from palletopt_solver.shipping.models import (
     TrucksBasis,
 )
 from palletopt_solver.shipping.rules import RuleSet, current_rules
-from palletopt_solver.shipping.units import KG_PER_LB, inch_up
+from palletopt_solver.shipping.units import IN3_PER_FT3, KG_PER_LB, inch_up
 from palletopt_solver.vehicle.limits import MAX_FOOTPRINTS
 from palletopt_solver.vehicle.load import load_vehicle
 from palletopt_solver.vehicle.models import UnitLoad, Vehicle, VehicleLoadInputs
@@ -59,6 +59,16 @@ def _half_up(value: Decimal, exp: str) -> float:
     return float(value.quantize(Decimal(exp), rounding=ROUND_HALF_UP))
 
 
+def _round_half_up(value: float, ndigits: int) -> float:
+    """`value` (a float) rounded half-up to `ndigits` decimal places
+    (R11 / M-M1), for the display fields `cube_ft3`, `weight_lb` and
+    `density_lb_ft3` -- same Decimal half-up rule as `_half_up`, just
+    taking a float input instead of a pre-built Decimal.
+    """
+    quant = Decimal(1).scaleb(-ndigits)
+    return float(Decimal(repr(value)).quantize(quant, rounding=ROUND_HALF_UP))
+
+
 def nmfc_class(density_lb_ft3: float, rules: RuleSet) -> str:
     """The NMFC density class (spec §2.3): each band in
     `rules.freight.nmfc_bands` is `(upper_exclusive, class)` in ascending
@@ -80,16 +90,16 @@ def handling_unit_estimate(hu: HandlingUnitIn, rules: RuleSet) -> HandlingUnitEs
     8.9287, not 8.9288).
     """
     dims_in = (inch_up(hu.length_mm), inch_up(hu.width_mm), inch_up(hu.height_mm))
-    cube_ft3_exact = (dims_in[0] * dims_in[1] * dims_in[2]) / 1728
+    cube_ft3_exact = (dims_in[0] * dims_in[1] * dims_in[2]) / IN3_PER_FT3
     weight_lb_exact = _exact_lb(hu.weight_kg)
     density_exact = weight_lb_exact / cube_ft3_exact
     return HandlingUnitEstimate(
         ref=hu.ref,
         count=hu.count,
         dims_in=dims_in,
-        cube_ft3=round(cube_ft3_exact, 4),
-        weight_lb=round(weight_lb_exact, 3),
-        density_lb_ft3=round(density_exact, 4),
+        cube_ft3=_round_half_up(cube_ft3_exact, 4),
+        weight_lb=_round_half_up(weight_lb_exact, 3),
+        density_lb_ft3=_round_half_up(density_exact, 4),
         nmfc_class=nmfc_class(density_exact, rules),
     )
 
@@ -128,7 +138,10 @@ def _closed_form_units_per_vehicle(hu: HandlingUnitIn, van: Vehicle, van_len_in:
     """§2.5's closed-form floor-and-payload bound for one line: floor cap
     = `floor(van_len / row_depth) * per_row` (the §2.3 row rule), payload
     cap = `floor(payload_kg / weight_kg)`, and `units_per_vehicle` = the
-    smaller of the two.
+    smaller of the two. May be 0 (a unit heavier than the van's payload,
+    or longer than the van, can't fit even one -- see R12 in
+    `_trucks_closed_form`, which handles that case explicitly rather than
+    silently clamping it to 1).
     """
     length_in = inch_up(hu.length_mm)
     width_in = inch_up(hu.width_mm)
@@ -186,8 +199,15 @@ def _trucks_closed_form(hus: list[HandlingUnitIn], van: Vehicle) -> int:
     total_trucks = Decimal(0)
     for hu in hus:
         units_per_vehicle = _closed_form_units_per_vehicle(hu, van, van_len_in)
-        units_per_vehicle = max(units_per_vehicle, 1)  # never divide by zero; see module note
-        total_trucks += Decimal(hu.count) / Decimal(units_per_vehicle)
+        if units_per_vehicle <= 0:
+            # R12 / S-I2: a handling unit heavier than the van's max
+            # payload (or longer than the van) can't ship single-high
+            # even alone -- count it as 1 truck per unit rather than
+            # silently clamping to "1 fits per van" (which would
+            # under-count trucks for an infeasible load).
+            total_trucks += Decimal(hu.count)
+        else:
+            total_trucks += Decimal(hu.count) / Decimal(units_per_vehicle)
     return ceil(total_trucks)
 
 
@@ -226,7 +246,7 @@ def shipment_estimate(hus: list[HandlingUnitIn], rules: RuleSet) -> ShipmentEsti
 
     return ShipmentEstimate(
         pallets=pallets,
-        weight_lb=round(weight_lb_exact, 3),
+        weight_lb=_round_half_up(weight_lb_exact, 3),
         linear_ft=linear_ft,
         volume_ltl_advisory=volume_ltl_advisory,
         trucks_53ft=trucks_53ft,

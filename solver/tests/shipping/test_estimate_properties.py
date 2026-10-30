@@ -502,6 +502,103 @@ def test_oracle_constants_match_ruleset():
     assert r.freight.nmfc_top_class == oracle.NMFC_TOP_CLASS
 
 
+# ---------------------------------------------------------------------------
+# R13 (S-I1): every self-check boundary case above only exercises the
+# oracle's own hand-derived arithmetic -- it never calls the real
+# `parcel_estimate`/`nmfc_class`/`handling_unit_estimate`. Re-run each
+# boundary pair through BOTH the oracle and the real implementation and
+# assert they agree, so an exact-threshold off-by-one mutation in
+# parcel.py/freight.py (e.g. `>` -> `>=`) is caught by this file alone,
+# not only by test_parcel.py/test_freight.py's own hand-written boundary
+# tests (the review's I1 finding: two sabotage mutations -- FedEx AH's
+# `>` -> `>=` and the NMFC band's `<` -> `<=` -- both passed this file
+# 40/40 before this section existed; see fix-solver-report.md for the
+# scratch-copy mutation run that confirms both are caught now).
+# ---------------------------------------------------------------------------
+
+# Every (dims_in, weight_lb) pair used by the hand-derived self-check
+# boundary tests above (test_self_check_fedex_ah_length_girth_105_106
+# through test_self_check_ups_large_cube_17280): one "not over" and one
+# "over" value per threshold.
+_PARCEL_BOUNDARY_CASES: tuple[tuple[tuple[int, int, int], float], ...] = (
+    ((45, 15, 15), 1.0),  # FedEx AH length+girth: 105 (not over)
+    ((46, 15, 15), 1.0),  # ... 106 (over)
+    ((48, 10, 8), 1.0),  # AH longest side: 48 (not over)
+    ((49, 10, 8), 1.0),  # ... 49 (over)
+    ((96, 8, 8), 1.0),  # UPS Large longest side: 96 (not over)
+    ((97, 8, 8), 1.0),  # ... 97 (over)
+    ((48, 40, 1), 1.0),  # UPS Large length+girth: 130 (not over)
+    ((49, 40, 1), 1.0),  # ... 131 (over)
+    ((108, 8, 2), 1.0),  # Over max longest side: 108 (not over)
+    ((109, 8, 2), 1.0),  # ... 109 (over)
+    ((51, 29, 28), 1.0),  # Over max length+girth: 165 (not over)
+    ((52, 29, 28), 1.0),  # ... 166 (over)
+    ((30, 30, 1), 1.0),  # AH second-longest side: 30 (not over)
+    ((31, 31, 1), 1.0),  # ... 31 (over)
+    ((10, 8, 6), 50.0),  # FedEx/UPS AH weight: 50 (not over)
+    ((10, 8, 6), 50.01),  # ... 50.01 (over)
+    ((10, 8, 6), 70.0),  # USPS over-max weight: 70 (not over)
+    ((10, 8, 6), 70.01),  # ... 70.01 (over)
+    ((10, 8, 6), 150.0),  # FedEx/UPS over-max weight: 150 (not over)
+    ((10, 8, 6), 150.01),  # ... 150.01 (over)
+    ((12, 12, 12), 1.0),  # USPS DIM cube: 1,728 in3 (not over)
+    ((19, 13, 7), 1.0),  # ... 1,729 in3 (over)
+    ((48, 18, 12), 1.0),  # UPS AH cube: 10,368 in3 (not over)
+    ((48, 19, 12), 1.0),  # ... 10,944 in3 (over)
+    ((48, 24, 15), 1.0),  # UPS Large cube: 17,280 in3 (not over)
+    ((48, 24, 16), 1.0),  # ... 18,432 in3 (over)
+)
+
+
+@pytest.mark.parametrize("dims_in,weight_lb", _PARCEL_BOUNDARY_CASES)
+def test_r13_boundary_cases_match_real_parcel_implementation(dims_in, weight_lb):
+    parcel = pytest.importorskip("palletopt_solver.shipping.parcel")
+    from palletopt_solver.shipping.models import PackageIn
+
+    expected = oracle.package_estimate_in(dims_in, weight_lb)
+    length_mm, width_mm, height_mm = (d * units.MM_PER_IN for d in dims_in)
+    real = parcel.parcel_estimate(
+        PackageIn(
+            ref="r13",
+            length_mm=length_mm,
+            width_mm=width_mm,
+            height_mm=height_mm,
+            weight_kg=weight_lb * units.KG_PER_LB,
+        ),
+        RULES_2026,
+    )
+    assert real.by_carrier.fedex.dims_in == tuple(dims_in)
+    for carrier in ("fedex", "ups", "usps"):
+        real_c = getattr(real.by_carrier, carrier)
+        exp_c = expected[carrier]
+        real_flags = {(f.code, f.sub) for f in real_c.flags}
+        assert real_c.billable_lb == exp_c["billable_lb"], (
+            f"{carrier} billable_lb mismatch for dims_in={dims_in} weight_lb={weight_lb}: "
+            f"real={real_c.billable_lb} oracle={exp_c['billable_lb']}"
+        )
+        assert real_flags == exp_c["flags"], (
+            f"{carrier} flags mismatch for dims_in={dims_in} weight_lb={weight_lb}: "
+            f"real={real_flags} oracle={exp_c['flags']}"
+        )
+
+
+# Every NMFC band upper bound, just-under and at-the-bound (the same
+# pairs test_self_check_all_nmfc_band_edges checks against the oracle only).
+_NMFC_BAND_EDGE_DENSITIES: tuple[float, ...] = tuple(
+    val for upper, _ in oracle.NMFC_BANDS for val in (upper - 0.001, upper)
+)
+
+
+@pytest.mark.parametrize("density_lb_ft3", _NMFC_BAND_EDGE_DENSITIES)
+def test_r13_nmfc_band_edges_match_real_freight_implementation(density_lb_ft3):
+    freight = pytest.importorskip("palletopt_solver.shipping.freight")
+    expected = oracle.nmfc_class_for_density(density_lb_ft3)
+    real = freight.nmfc_class(density_lb_ft3, RULES_2026)
+    assert real == expected, (
+        f"nmfc_class mismatch at density_lb_ft3={density_lb_ft3}: real={real} oracle={expected}"
+    )
+
+
 # ===========================================================================
 # Part 2 -- property tests against the real implementation (hypothesis,
 # seeded/derandomized, skip cleanly until parcel.py/freight.py land).
