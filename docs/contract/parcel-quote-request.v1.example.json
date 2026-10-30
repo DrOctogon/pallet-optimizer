@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "tool": "case",
+  "lane": {
+    "from_zip": "93101",
+    "to_zip": "10001"
+  },
+  "packages": [
+    {
+      "ref": "c1",
+      "length_mm": 400.0,
+      "width_mm": 300.0,
+      "height_mm": 250.0,
+      "weight_kg": 12.0,
+      "units_per_case": 24
+    },
+    {
+      "ref": "c2",
+      "length_mm": 300.0,
+      "width_mm": 200.0,
+      "height_mm": 150.0,
+      "weight_kg": 2.0,
+      "units_per_case": 48
+    }
+  ],
+  "hazmat": false
+}

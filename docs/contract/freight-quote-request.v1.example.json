@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "tool": "mixed",
+  "hazmat": false,
+  "lane": {
+    "from_zip": "93101",
+    "to_zip": "10001",
+    "pickup_date": "2026-11-02",
+    "accessorials": [
+      "liftgate_delivery"
+    ]
+  },
+  "handling_units": [
+    {
+      "ref": "B1",
+      "length_mm": 1219.2,
+      "width_mm": 1016.0,
+      "height_mm": 550.0,
+      "weight_kg": 99.0,
+      "count": 8,
+      "stackable": false
+    }
+  ],
+  "modes": [
+    "ltl",
+    "ftl"
+  ],
+  "total_units": 8,
+  "parcel_packages": [
+    {
+      "ref": "c1",
+      "length_mm": 400.0,
+      "width_mm": 300.0,
+      "height_mm": 250.0,
+      "weight_kg": 12.0,
+      "units_per_case": 24,
+      "count": 24
+    }
+  ]
+}
