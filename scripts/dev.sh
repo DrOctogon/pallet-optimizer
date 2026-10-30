@@ -12,6 +12,8 @@ set -uo pipefail
 API_PORT="${PALLETOPT_API_PORT:-8765}"
 WEB_PORT="${PALLETOPT_WEB_PORT:-5173}"
 export PALLETOPT_API_PORT="$API_PORT" PALLETOPT_WEB_PORT="$WEB_PORT"
+# The API only accepts carrier/lane/quote writes from these browser origins; follow the web port.
+export PALLETOPT_ALLOWED_ORIGINS="${PALLETOPT_ALLOWED_ORIGINS:-http://localhost:$WEB_PORT,http://127.0.0.1:$WEB_PORT}"
 
 # Fail fast (instead of uvicorn's bind error scrolling past) when the API
 # port is taken by something else.
