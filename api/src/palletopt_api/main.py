@@ -15,11 +15,16 @@ from palletopt_solver.casedesign.sweep import solve_job
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import db
+from .quotes.security import parse_allowed_origins
+from .routes_carriers import router as carriers_router
 from .routes_casedesign import router as casedesign_router
 from .routes_cases import router as cases_router
+from .routes_history import router as history_router
 from .routes_mixed import router as mixed_router
 from .routes_pallets import router as pallets_router
 from .routes_projects import router as projects_router
+from .routes_quotes import router as quotes_router
+from .routes_shipping import router as shipping_router
 from .routes_solve import router as solve_router
 from .routes_vehicles import router as vehicles_router
 
@@ -46,6 +51,11 @@ def _build_case_executor() -> ProcessPoolExecutor:
 def _warm_case_executor(executor: ProcessPoolExecutor) -> None:
     payload = _contract_solve_request_path().read_text(encoding="utf-8")
     executor.submit(solve_job, payload, False).result()
+
+
+def _default_credentials_path() -> Path:
+    """Phase 6 C6: carrier credentials live beside the DB, never inside it."""
+    return Path(__file__).resolve().parents[2] / "data" / "credentials.json"
 
 
 def _resolve_db_path(db_path: str | os.PathLike | None) -> Path:
@@ -85,6 +95,11 @@ def create_app(db_path: str | os.PathLike | None = None) -> FastAPI:
 
     app = FastAPI(title="palletopt-api", lifespan=lifespan)
     app.state.db_path = resolved_db_path
+    # Phase 6 (spec §3, C6, C10): read once at construction, like PALLETOPT_DB.
+    credentials_env = os.environ.get("PALLETOPT_CREDENTIALS")
+    app.state.credentials_path = Path(credentials_env) if credentials_env else _default_credentials_path()
+    app.state.quotes_fake = os.environ.get("PALLETOPT_QUOTES_FAKE") == "1"
+    app.state.allowed_origins = parse_allowed_origins(os.environ.get("PALLETOPT_ALLOWED_ORIGINS"))
     # Default until/unless the lifespan runs (e.g. a bare `TestClient(app)`
     # never entered as a context manager): no pool, `design_cases` runs
     # serial, per §5.2 ("With `None` it runs serial").
@@ -101,6 +116,10 @@ def create_app(db_path: str | os.PathLike | None = None) -> FastAPI:
     app.include_router(casedesign_router)
     app.include_router(vehicles_router)
     app.include_router(mixed_router)
+    app.include_router(shipping_router)
+    app.include_router(carriers_router)
+    app.include_router(quotes_router)
+    app.include_router(history_router)
 
     @app.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
