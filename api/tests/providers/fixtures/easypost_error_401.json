@@ -1,0 +1,8 @@
+{
+  "_source": "doc-derived: https://docs.easypost.com/docs/errors confirms the {\"error\": {\"code\", \"message\", \"errors\": []}} envelope and the 401 status code, but no specific 401 example body was shown verbatim — this message text is constructed, not copied.",
+  "error": {
+    "code": "UNAUTHORIZED",
+    "message": "Invalid API key",
+    "errors": []
+  }
+}

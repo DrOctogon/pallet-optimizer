@@ -60,6 +60,27 @@ CREATE TABLE IF NOT EXISTS custom_vehicles (
     created_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS saved_lanes (
+    id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL DEFAULT 'local',
+    name TEXT NOT NULL,
+    lane_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (org_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS quote_history (
+    id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL DEFAULT 'local',
+    created_at TEXT NOT NULL,
+    tool TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    request_json TEXT NOT NULL,
+    response_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS quote_history_org_created ON quote_history (org_id, created_at DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS project_vehicle (
     project_id TEXT PRIMARY KEY,
     vehicle_json TEXT NOT NULL,
@@ -287,3 +308,78 @@ def delete_custom_vehicle(conn: sqlite3.Connection, vehicle_id: str) -> bool:
     with conn:
         cur = conn.execute("DELETE FROM custom_vehicles WHERE id = ?", (vehicle_id,))
     return cur.rowcount > 0
+
+
+# --- Phase 6: saved lanes and quote history (spec §6) ---------------------------------
+
+QUOTE_HISTORY_KEEP = 500
+
+
+class DuplicateLaneName(Exception):
+    """A saved lane with this name already exists for the org."""
+
+
+def insert_lane(conn: sqlite3.Connection, row: dict) -> None:
+    """`row`: id, org_id, name, lane_json, created_at."""
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO saved_lanes (id, org_id, name, lane_json, created_at) "
+                "VALUES (:id, :org_id, :name, :lane_json, :created_at)",
+                row,
+            )
+    except sqlite3.IntegrityError as exc:
+        raise DuplicateLaneName(row["name"]) from exc
+
+
+def list_lanes(conn: sqlite3.Connection, org_id: str) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM saved_lanes WHERE org_id = ? ORDER BY name COLLATE NOCASE, id", (org_id,)
+    ).fetchall()
+
+
+def delete_lane(conn: sqlite3.Connection, org_id: str, lane_id: str) -> bool:
+    with conn:
+        cur = conn.execute("DELETE FROM saved_lanes WHERE org_id = ? AND id = ?", (org_id, lane_id))
+    return cur.rowcount > 0
+
+
+def insert_quote_history(conn: sqlite3.Connection, row: dict) -> None:
+    """`row`: id, org_id, created_at, tool, kind, request_json, response_json.
+    Keeps only the newest QUOTE_HISTORY_KEEP rows per org (pruned here)."""
+    with conn:
+        conn.execute(
+            "INSERT INTO quote_history (id, org_id, created_at, tool, kind, request_json, response_json) "
+            "VALUES (:id, :org_id, :created_at, :tool, :kind, :request_json, :response_json)",
+            row,
+        )
+        conn.execute(
+            "DELETE FROM quote_history WHERE org_id = :org_id AND id NOT IN ("
+            "  SELECT id FROM quote_history WHERE org_id = :org_id "
+            "  ORDER BY created_at DESC, rowid DESC LIMIT :keep)",
+            {"org_id": row["org_id"], "keep": QUOTE_HISTORY_KEEP},
+        )
+
+
+def list_quote_history(conn: sqlite3.Connection, org_id: str, limit: int, offset: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM quote_history WHERE org_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?",
+        (org_id, limit, offset),
+    ).fetchall()
+
+
+def count_quote_history(conn: sqlite3.Connection, org_id: str) -> int:
+    (n,) = conn.execute("SELECT COUNT(*) FROM quote_history WHERE org_id = ?", (org_id,)).fetchone()
+    return n
+
+
+def get_quote_history(conn: sqlite3.Connection, org_id: str, entry_id: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM quote_history WHERE org_id = ? AND id = ?", (org_id, entry_id)
+    ).fetchone()
+
+
+def clear_quote_history(conn: sqlite3.Connection, org_id: str) -> int:
+    with conn:
+        cur = conn.execute("DELETE FROM quote_history WHERE org_id = ?", (org_id,))
+    return cur.rowcount

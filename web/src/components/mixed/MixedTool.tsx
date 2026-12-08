@@ -20,6 +20,8 @@ import { MixedLegend } from './MixedLegend.tsx'
 import { UnplaceableBanner } from './UnplaceableBanner.tsx'
 import { MixedNotices } from './MixedNotices.tsx'
 import { LongSearchNotice } from '../case/LongSearchNotice.tsx'
+import { FreightPanel } from '../shipping/FreightPanel.tsx'
+import { mixedBuildHandlingUnit, mixedParcelPackages } from '../../lib/freightUnits.ts'
 
 /** R23: a value no real `project`/`shared` identity can ever equal, so the very first render's
  * comparison in `MixedTool`'s "build once on open" effect always counts as a transition (a
@@ -528,6 +530,14 @@ export function MixedTool() {
           {data && <BuildTable builds={data.builds} selectedBuildId={selectedBuildId} onSelectBuild={setSelectedBuildId} onPdfBuild={handlePdfBuild} unitSystem={unitSystem} isCurrent={isCurrent} />}
           <BuildList build={build} skus={skus} unitSystem={unitSystem} />
         </div>
+        {data && data.builds.length > 0 && (
+          <FreightPanel
+            tool="mixed"
+            handlingUnits={data.builds.map((b) => mixedBuildHandlingUnit(b, pallet))}
+            parcelPackages={mixedParcelPackages(skus)}
+            totalUnits={skus.reduce((sum, s) => sum + s.qty, 0)}
+          />
+        )}
       </footer>
       {importOpen && <OrderImportDialog onClose={() => setImportOpen(false)} />}
     </>

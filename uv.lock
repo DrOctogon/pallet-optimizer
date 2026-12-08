@@ -337,6 +337,7 @@ version = "0.1.0"
 source = { editable = "api" }
 dependencies = [
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "palletopt-solver" },
     { name = "reportlab" },
     { name = "uvicorn" },
@@ -345,6 +346,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.120" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "palletopt-solver", editable = "solver" },
     { name = "reportlab", specifier = ">=4.4" },
     { name = "uvicorn", specifier = ">=0.38" },

@@ -34,6 +34,7 @@ bench:
 	uv run pytest -m bench solver/tests/bench -s
 
 # Runs the API (with --reload, port 8765) and the web dev server (port 5173) together;
+# override with PALLETOPT_API_PORT / PALLETOPT_WEB_PORT, e.g. `PALLETOPT_API_PORT=8780 make dev`;
 # Ctrl-C (or any TERM/INT) stops both. `env -u PYTHONPATH` keeps the host's Python 3.14
 # PYTHONPATH out of the uv-managed venv (see unexport above / global constraints).
 # PALLETOPT_DB is deliberately unset here, so the API falls through to its default

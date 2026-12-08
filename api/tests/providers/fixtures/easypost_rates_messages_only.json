@@ -1,0 +1,11 @@
+{
+  "rates": [],
+  "messages": [
+    {
+      "carrier": "FedEx",
+      "carrier_account_id": "ca_0c57dea0f56242139d1a5b6bf12ba0c0",
+      "type": "rate_error",
+      "message": "Shipment cannot weigh less than 16oz"
+    }
+  ]
+}

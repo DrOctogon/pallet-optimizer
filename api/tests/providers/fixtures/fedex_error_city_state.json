@@ -1,0 +1,10 @@
+{
+  "_source": "doc-derived: https://developer.fedex.com/api/en-us/catalog/rate/v1/docs.html (errors[] envelope unconfirmed)",
+  "transactionId": "fake-txn-err-1",
+  "errors": [
+    {
+      "code": "SHIP.RECIPIENT.STATEORPROVINCECODE.REQUIRED",
+      "message": "Recipient state or province code is required for this service"
+    }
+  ]
+}

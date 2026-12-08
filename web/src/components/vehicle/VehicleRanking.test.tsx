@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { SolutionTable } from '../SolutionTable.tsx'
 import { CandidateTable } from '../case/CandidateTable.tsx'
@@ -9,6 +9,14 @@ import { makeResult, makeSolution, makeCaseDesignResultV3 } from '../../test/fac
 import { makeCandidateV3 } from '../../test/caseFactories.ts'
 import { VEHICLE_PRESETS } from '../../lib/vehicleDefaults.ts'
 import type { VehicleLoadResult, VehicleSettings } from '../../lib/vehicleSchema.ts'
+
+// Phase 6: CandidateTable fetches parcel estimates via `useEstimate` (a TanStack query).
+// Vehicle ranking doesn't involve shipping, so stub it to "no estimate yet", the same
+// way CandidateTable.test.tsx does, instead of mounting a QueryClientProvider.
+vi.mock('../../lib/shippingApi.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/shippingApi.ts')>()
+  return { ...actual, useEstimate: () => ({ data: undefined, isLoading: false, error: null, fingerprint: null }) }
+})
 
 const settings: VehicleSettings = { vehicle: VEHICLE_PRESETS[0]!, gap_mm: 0, allow_rotation: true, rank_by_vehicle: true }
 const keys = ['zero', 'first', 'tie', 'low']

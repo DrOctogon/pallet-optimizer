@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "quoted_at": "2026-10-29T12:00:00Z",
+  "lane": {
+    "from_zip": "93101",
+    "to_zip": "10001",
+    "residential": false,
+    "ship_date": null,
+    "from_city": null,
+    "from_state": null,
+    "to_city": null,
+    "to_state": null
+  },
+  "packages": [
+    {
+      "ref": "c1",
+      "units_per_case": 24,
+      "estimate": {
+        "fedex": {
+          "dims_in": [
+            16,
+            12,
+            10
+          ],
+          "cube_in3": 1920,
+          "actual_lb": 26.455,
+          "actual_lb_up": 27,
+          "dim_lb": 14,
+          "billable_lb": 27,
+          "flags": [],
+          "notes": []
+        },
+        "ups": {
+          "dims_in": [
+            16,
+            12,
+            10
+          ],
+          "cube_in3": 1920,
+          "actual_lb": 26.455,
+          "actual_lb_up": 27,
+          "dim_lb": 14,
+          "billable_lb": 27,
+          "flags": [],
+          "notes": [
+            "UPS DIM assumes daily/account rates (÷139)"
+          ]
+        },
+        "usps": {
+          "dims_in": [
+            16,
+            12,
+            10
+          ],
+          "cube_in3": 1920,
+          "actual_lb": 26.455,
+          "actual_lb_up": 27,
+          "dim_lb": 14,
+          "billable_lb": 27,
+          "flags": [],
+          "notes": []
+        }
+      },
+      "lines": [
+        {
+          "provider": "fake",
+          "carrier": "FAKE",
+          "service_code": "FAKE_GROUND",
+          "service_name": "Fake Ground",
+          "amount_cents": 1794,
+          "currency": "USD",
+          "transit_days": 5,
+          "delivery_date": null,
+          "rate_kind": "account",
+          "environment": "test",
+          "billable_weight_lb": null,
+          "quote_id": null,
+          "expires_at": null,
+          "package_ref": "c1",
+          "notes": [],
+          "basis": "quoted"
+        },
+        {
+          "provider": "fake",
+          "carrier": "FAKE",
+          "service_code": "FAKE_EXPRESS",
+          "service_name": "Fake Express",
+          "amount_cents": 3947,
+          "currency": "USD",
+          "transit_days": 1,
+          "delivery_date": null,
+          "rate_kind": "account",
+          "environment": "test",
+          "billable_weight_lb": null,
+          "quote_id": null,
+          "expires_at": null,
+          "package_ref": "c1",
+          "notes": [],
+          "basis": "quoted"
+        }
+      ],
+      "cheapest": {
+        "line_index": 0,
+        "cost_per_unit_cents": 75
+      }
+    },
+    {
+      "ref": "c2",
+      "units_per_case": 48,
+      "estimate": {
+        "fedex": {
+          "dims_in": [
+            12,
+            8,
+            6
+          ],
+          "cube_in3": 576,
+          "actual_lb": 4.409,
+          "actual_lb_up": 5,
+          "dim_lb": 5,
+          "billable_lb": 5,
+          "flags": [],
+          "notes": []
+        },
+        "ups": {
+          "dims_in": [
+            12,
+            8,
+            6
+          ],
+          "cube_in3": 576,
+          "actual_lb": 4.409,
+          "actual_lb_up": 5,
+          "dim_lb": 5,
+          "billable_lb": 5,
+          "flags": [],
+          "notes": [
+            "UPS DIM assumes daily/account rates (÷139)"
+          ]
+        },
+        "usps": {
+          "dims_in": [
+            12,
+            8,
+            6
+          ],
+          "cube_in3": 576,
+          "actual_lb": 4.409,
+          "actual_lb_up": 5,
+          "dim_lb": null,
+          "billable_lb": 5,
+          "flags": [],
+          "notes": []
+        }
+      },
+      "lines": [
+        {
+          "provider": "fake",
+          "carrier": "FAKE",
+          "service_code": "FAKE_GROUND",
+          "service_name": "Fake Ground",
+          "amount_cents": 980,
+          "currency": "USD",
+          "transit_days": 5,
+          "delivery_date": null,
+          "rate_kind": "account",
+          "environment": "test",
+          "billable_weight_lb": null,
+          "quote_id": null,
+          "expires_at": null,
+          "package_ref": "c2",
+          "notes": [],
+          "basis": "quoted"
+        },
+        {
+          "provider": "fake",
+          "carrier": "FAKE",
+          "service_code": "FAKE_EXPRESS",
+          "service_name": "Fake Express",
+          "amount_cents": 2156,
+          "currency": "USD",
+          "transit_days": 1,
+          "delivery_date": null,
+          "rate_kind": "account",
+          "environment": "test",
+          "billable_weight_lb": null,
+          "quote_id": null,
+          "expires_at": null,
+          "package_ref": "c2",
+          "notes": [],
+          "basis": "quoted"
+        }
+      ],
+      "cheapest": {
+        "line_index": 0,
+        "cost_per_unit_cents": 21
+      }
+    }
+  ],
+  "errors": [],
+  "meta": {
+    "timings_ms": {
+      "fake": 0.0
+    }
+  }
+}

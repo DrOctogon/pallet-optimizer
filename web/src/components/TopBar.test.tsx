@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { TopBar } from './TopBar.tsx'
 import { useAppStore } from '../state/store.ts'
 import { useMixedStore } from '../state/mixedStore.ts'
+import { useShippingStore } from '../state/shippingStore.ts'
 import { makeResult, makeSolution } from '../test/factories.ts'
 import * as api from '../lib/api.ts'
 import { ApiError } from '../lib/api.ts'
@@ -49,6 +50,7 @@ function fakeProject(overrides?: Partial<api.Project>): api.Project {
 beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState(), true)
   useMixedStore.setState(useMixedStore.getInitialState(), true)
+  useShippingStore.setState(useShippingStore.getInitialState(), true)
   vi.mocked(api.createProject).mockReset()
   vi.mocked(api.updateProject).mockReset()
   vi.mocked(api.getProject).mockReset()
@@ -403,6 +405,15 @@ describe('PNG export', () => {
 
     expect(clickSpy).toHaveBeenCalledTimes(1)
     clickSpy.mockRestore()
+  })
+})
+
+describe('Carriers button — Pallet mode (Phase 6 task 12, spec §1.1)', () => {
+  it('opens the Carriers dialog via the shipping store', async () => {
+    const user = userEvent.setup()
+    render(<TopBar result={makeResult()} />)
+    await user.click(screen.getByRole('button', { name: 'Carriers' }))
+    expect(useShippingStore.getState().carriersOpen).toBe(true)
   })
 })
 
@@ -796,6 +807,15 @@ describe('TopBar dispatches to MixedActions in mixed mode (task W6)', () => {
 
     await waitFor(() => expect(useMixedStore.getState().project?.id).toBe('mp1'))
     expect(useAppStore.getState().mode).toBe('mixed')
+  })
+
+  describe('Carriers button (Phase 6 task 12, spec §1.1)', () => {
+    it('opens the Carriers dialog via the shipping store', async () => {
+      const user = userEvent.setup()
+      render(<TopBar result={undefined} />)
+      await user.click(screen.getByRole('button', { name: 'Carriers' }))
+      expect(useShippingStore.getState().carriersOpen).toBe(true)
+    })
   })
 
   describe('Duplicate (from a shared mixed view)', () => {

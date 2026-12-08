@@ -1,0 +1,19 @@
+{
+  "rateOptions": [
+    {
+      "totalBasePrice": 9.50,
+      "rates": [
+        {
+          "SKU": "DUXR0XXXUC01080",
+          "description": "USPS Ground Advantage Nonstandard Single-piece (Retail)",
+          "priceType": "RETAIL",
+          "price": 9.50,
+          "weight": 26.5,
+          "dimWeight": 0,
+          "mailClass": "USPS_GROUND_ADVANTAGE",
+          "zone": "01"
+        }
+      ]
+    }
+  ]
+}

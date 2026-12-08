@@ -1,0 +1,11 @@
+{
+  "originZIPCode": "93101",
+  "destinationZIPCode": "10001",
+  "weight": 26.5,
+  "length": 16,
+  "width": 12,
+  "height": 10,
+  "mailClasses": ["USPS_GROUND_ADVANTAGE", "PRIORITY_MAIL", "PRIORITY_MAIL_EXPRESS"],
+  "priceType": "COMMERCIAL",
+  "mailingDate": "2026-11-02"
+}

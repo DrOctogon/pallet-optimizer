@@ -1,0 +1,24 @@
+{
+  "_source": "doc-derived: https://developer.fedex.com/api/en-us/catalog/rate/v1/docs.html (shipmentRateDetail.surCharges[] shape unconfirmed)",
+  "output": {
+    "rateReplyDetails": [
+      {
+        "serviceType": "FEDEX_GROUND",
+        "serviceName": "FedEx Ground",
+        "ratedShipmentDetails": [
+          {
+            "rateType": "ACCOUNT",
+            "totalNetCharge": 18.40,
+            "shipmentRateDetail": {
+              "surCharges": [
+                {"description": "Residential Delivery", "amount": 4.95},
+                {"description": "Fuel", "amount": 1.25}
+              ]
+            }
+          },
+          {"rateType": "LIST", "totalNetCharge": 24.00}
+        ]
+      }
+    ]
+  }
+}

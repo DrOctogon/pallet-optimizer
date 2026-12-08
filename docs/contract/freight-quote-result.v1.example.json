@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "quoted_at": "2026-10-29T12:00:00Z",
+  "lane": {
+    "from_zip": "93101",
+    "to_zip": "10001",
+    "pickup_date": "2026-11-02",
+    "accessorials": [
+      "liftgate_delivery"
+    ]
+  },
+  "estimate": {
+    "handling_units": [
+      {
+        "ref": "B1",
+        "count": 8,
+        "dims_in": [
+          48,
+          40,
+          22
+        ],
+        "cube_ft3": 24.4444,
+        "weight_lb": 218.258,
+        "density_lb_ft3": 8.9287,
+        "nmfc_class": "100"
+      }
+    ],
+    "shipment": {
+      "pallets": 8,
+      "weight_lb": 1746.061,
+      "linear_ft": 13.3,
+      "volume_ltl_advisory": true,
+      "trucks_53ft": 1,
+      "trucks_basis": "exact",
+      "ftl_suggested": true
+    }
+  },
+  "ltl": [
+    {
+      "provider": "fake",
+      "carrier": "FAKE",
+      "service_code": "FAKE_LTL",
+      "service_name": "Fake LTL",
+      "amount_cents": 1039440,
+      "currency": "USD",
+      "transit_days": 4,
+      "delivery_date": null,
+      "rate_kind": "account",
+      "environment": "test",
+      "billable_weight_lb": null,
+      "quote_id": null,
+      "expires_at": null,
+      "package_ref": null,
+      "notes": [],
+      "basis": "quoted"
+    }
+  ],
+  "ftl": [
+    {
+      "provider": "fake",
+      "carrier": "FAKE",
+      "service_code": "FAKE_FTL",
+      "service_name": "Fake FTL",
+      "amount_cents": 545000,
+      "currency": "USD",
+      "transit_days": 3,
+      "delivery_date": null,
+      "rate_kind": "account",
+      "environment": "test",
+      "billable_weight_lb": null,
+      "quote_id": null,
+      "expires_at": null,
+      "package_ref": null,
+      "notes": [],
+      "basis": "quoted"
+    }
+  ],
+  "parcel": {
+    "lines": [
+      {
+        "provider": "fake",
+        "carrier": "FAKE",
+        "service_code": "FAKE_GROUND",
+        "service_name": "Fake Ground",
+        "amount_cents": 43056,
+        "currency": "USD",
+        "transit_days": 5,
+        "delivery_date": null,
+        "rate_kind": "account",
+        "environment": "test",
+        "billable_weight_lb": null,
+        "quote_id": null,
+        "expires_at": null,
+        "package_ref": "c1",
+        "notes": [
+          "24 x single-parcel rate (estimate)"
+        ],
+        "basis": "scaled_estimate"
+      }
+    ],
+    "total_cents": 43056,
+    "count_note": "24 x single-parcel rate (estimate)"
+  },
+  "compare": [
+    {
+      "mode": "ltl",
+      "total_cents": 1039440,
+      "cost_per_unit_cents": 129930,
+      "provider": "fake",
+      "service_name": "Fake LTL",
+      "basis": "quoted"
+    },
+    {
+      "mode": "ftl",
+      "total_cents": 545000,
+      "cost_per_unit_cents": 68125,
+      "provider": "fake",
+      "service_name": "Fake FTL",
+      "basis": "quoted"
+    },
+    {
+      "mode": "parcel",
+      "total_cents": 43056,
+      "cost_per_unit_cents": 5382,
+      "provider": "fake",
+      "service_name": "Fake Ground",
+      "basis": "scaled_estimate"
+    }
+  ],
+  "errors": [
+    {
+      "provider": "fedex",
+      "code": "provider_not_available",
+      "message": "FedEx Freight: available after connection setup",
+      "mode": "ltl",
+      "package_ref": null,
+      "retry_after_s": null
+    },
+    {
+      "provider": "loadsmart",
+      "code": "provider_not_available",
+      "message": "Live truckload quotes: available after Loadsmart API access",
+      "mode": "ftl",
+      "package_ref": null,
+      "retry_after_s": null
+    }
+  ],
+  "meta": {
+    "timings_ms": {
+      "fake": 0.0
+    }
+  }
+}

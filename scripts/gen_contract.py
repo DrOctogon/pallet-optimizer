@@ -48,16 +48,47 @@ top_only -- the same request as `web/src/test/mixedFixtures.ts`'s
 1500), runs it through `build_mixed_pallets` directly, and writes the
 request and result (`meta.timings_ms` zeroed).
 
+Shipping (task 14): the `shipping-estimate`, `parcel-quote` and
+`freight-quote` v1 examples (design spec §2.5/§4.3). The estimate pair is
+the E1 package plus the F1 handling unit (spec §2.2/§2.3) through
+`palletopt_solver.shipping.freight.estimate` with a fixed `today`
+(2026-10-29). The quote pairs are produced by running the REAL quote
+engine (`palletopt_api.quotes.engine.run_parcel`/`run_freight`) with the
+fake provider (`PALLETOPT_QUOTES_FAKE=1`, scoped to the call) connected
+through an in-memory `CredentialStore` stub (no file) and a fixed `now`
+(2026-10-29T12:00:00Z) -- never a hand-written stub, so the examples are
+the real wire shape. The freight request's lane is 93101 -> 10001,
+pickup 2026-11-02, `liftgate_delivery`, the F1 handling unit x 8, both
+`ltl` and `ftl` modes, and `parcel_packages` for one case size (E1) x
+24; because FedEx (LTL) and Loadsmart (FTL) are gated (spec §3.1a), only
+the fake provider is connected, so the example carries real LTL/FTL/
+parcel lines and a compare strip alongside FedEx's and Loadsmart's real
+gate errors. `meta.timings_ms` on both quote results is real wall-clock
+and is zeroed after the call, like every other `*_result`'s timings
+above.
+
 Run with `env -u PYTHONPATH uv run python scripts/gen_contract.py`.
 Idempotent: running it twice yields byte-identical output files (v1, v2,
-v3 and v4, plus the vehicle v1 files).
+v3 and v4, the vehicle v1 files, and the shipping estimate/parcel-quote/
+freight-quote v1 files).
 """
 
 import argparse
 import json
+import os
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+from palletopt_api.quotes import engine as quote_engine
+from palletopt_api.quotes.models import (
+    FreightEstimate as QuoteFreightEstimate,
+)
+from palletopt_api.quotes.models import (
+    QuoteFreightRequest,
+    QuoteParcelRequest,
+)
+from palletopt_api.quotes.types import StoredCredential, provider_infos
 from palletopt_solver import Inputs, solve
 from palletopt_solver.casedesign import design_cases
 from palletopt_solver.casedesign.catalog import BOARDS, CASE_PRESETS
@@ -69,6 +100,14 @@ from palletopt_solver.innerdesign import (
     design_cases_v3,
 )
 from palletopt_solver.mixed import MixedPalletInputs, build_mixed_pallets
+from palletopt_solver.shipping.freight import estimate as shipping_estimate
+from palletopt_solver.shipping.freight import handling_unit_estimate as shipping_handling_unit_estimate
+from palletopt_solver.shipping.freight import shipment_estimate as shipping_shipment_estimate
+from palletopt_solver.shipping.models import EstimateRequest
+from palletopt_solver.shipping.models import HandlingUnitIn as ShippingHandlingUnitIn
+from palletopt_solver.shipping.models import PackageIn as ShippingPackageIn
+from palletopt_solver.shipping.parcel import parcel_estimate as shipping_parcel_estimate
+from palletopt_solver.shipping.rules import current_rules as shipping_current_rules
 from palletopt_solver.vehicle import VEHICLE_PRESETS, VehicleLoadInputs, load_vehicle
 
 REQUEST: dict[str, Any] = {
@@ -304,6 +343,220 @@ REQUEST_V4_PATH = CONTRACT_DIR / "mixed-pallet-request.v4.example.json"
 RESULT_V4_PATH = CONTRACT_DIR / "mixed-pallet-result.v4.example.json"
 
 
+# --- Task 14: shipping-quotes wire contracts (estimate, parcel and freight quote) ---
+#
+# Generated through the REAL quote engine (`palletopt_api.quotes.engine.run_parcel`/
+# `run_freight`) with the fake provider connected (spec §4, C10) -- never a
+# hand-written stub -- so the committed examples are exactly the wire shape a
+# live quote produces. `today`/`now` are fixed so the files don't depend on the
+# day the generator runs; `meta.timings_ms` is real wall-clock and is zeroed
+# after the call for the same reason every other `*_result["meta"]["timings_ms"]`
+# above is zeroed.
+
+SHIPPING_TODAY = date(2026, 10, 29)
+SHIPPING_NOW = datetime(2026, 10, 29, 12, 0, 0, tzinfo=UTC)
+
+# E1 and E4 (spec §2.2 worked-example table): the two example packages shared
+# by the estimate and parcel-quote examples below.
+SHIPPING_E1_PACKAGE: dict[str, Any] = {
+    "ref": "c1",
+    "length_mm": 400.0,
+    "width_mm": 300.0,
+    "height_mm": 250.0,
+    "weight_kg": 12.0,
+}
+SHIPPING_E4_PACKAGE: dict[str, Any] = {
+    "ref": "c2",
+    "length_mm": 300.0,
+    "width_mm": 200.0,
+    "height_mm": 150.0,
+    "weight_kg": 2.0,
+}
+
+# F1 (spec §2.3): the v4 contract build B1's handling unit -- same numbers as
+# docs/contract/mixed-pallet-request.v4.example.json's build B1 and
+# api/tests/test_quote_engine.py's `_freight_req` fixture (1219.2x1016x550mm,
+# 99 kg, the spec's worked 48x40x22 in / 218.258 lb / class 100 case).
+SHIPPING_F1_HANDLING_UNIT: dict[str, Any] = {
+    "ref": "B1",
+    "length_mm": 1219.2,
+    "width_mm": 1016.0,
+    "height_mm": 550.0,
+    "weight_kg": 99.0,
+}
+
+SHIPPING_ESTIMATE_REQUEST: dict[str, Any] = {
+    "schema_version": 1,
+    "packages": [SHIPPING_E1_PACKAGE],
+    "handling_units": [{**SHIPPING_F1_HANDLING_UNIT, "count": 1, "stackable": False}],
+}
+
+# Parcel-quote request (task 14): tool "case", lane 93101 -> 10001, the E1 and
+# E4 packages from spec §2.2.
+PARCEL_QUOTE_REQUEST: dict[str, Any] = {
+    "schema_version": 1,
+    "tool": "case",
+    "lane": {"from_zip": "93101", "to_zip": "10001"},
+    "packages": [
+        {**SHIPPING_E1_PACKAGE, "units_per_case": 24},
+        {**SHIPPING_E4_PACKAGE, "units_per_case": 48},
+    ],
+    "hazmat": False,
+}
+
+# Freight-quote request (task 14): lane 93101 -> 10001, pickup 2026-11-02,
+# liftgate_delivery, the F1 handling unit x 8, both ltl and ftl modes, and
+# parcel_packages for one case size (E1) x 24.
+FREIGHT_QUOTE_REQUEST: dict[str, Any] = {
+    "schema_version": 1,
+    "tool": "mixed",
+    "hazmat": False,
+    "lane": {
+        "from_zip": "93101",
+        "to_zip": "10001",
+        "pickup_date": "2026-11-02",
+        "accessorials": ["liftgate_delivery"],
+    },
+    "handling_units": [{**SHIPPING_F1_HANDLING_UNIT, "count": 8, "stackable": False}],
+    "modes": ["ltl", "ftl"],
+    "total_units": 8,
+    "parcel_packages": [{**SHIPPING_E1_PACKAGE, "units_per_case": 24, "count": 24}],
+}
+
+SHIPPING_ESTIMATE_REQUEST_PATH = CONTRACT_DIR / "shipping-estimate-request.v1.example.json"
+SHIPPING_ESTIMATE_RESULT_PATH = CONTRACT_DIR / "shipping-estimate-result.v1.example.json"
+PARCEL_QUOTE_REQUEST_PATH = CONTRACT_DIR / "parcel-quote-request.v1.example.json"
+PARCEL_QUOTE_RESULT_PATH = CONTRACT_DIR / "parcel-quote-result.v1.example.json"
+FREIGHT_QUOTE_REQUEST_PATH = CONTRACT_DIR / "freight-quote-request.v1.example.json"
+FREIGHT_QUOTE_RESULT_PATH = CONTRACT_DIR / "freight-quote-result.v1.example.json"
+
+
+class _FakeOnlyCredentialStore:
+    """A minimal in-memory `CredentialStore` (quotes/types.py's Protocol):
+    the fake carrier only, never a file. Task 14 connects ONLY the fake
+    provider, so the generated freight example gets real LTL/FTL/parcel
+    lines from it while FedEx (LTL) and Loadsmart (FTL) still produce
+    their real §3.1a gate errors -- exactly what a real deployment with
+    only the fake carrier connected would return.
+    """
+
+    def __init__(self) -> None:
+        self._creds: dict[str, StoredCredential] = {
+            "fake": StoredCredential(
+                provider="fake",
+                environment="test",
+                fields={"api_key": "fake"},
+                secret_fields=frozenset({"api_key"}),
+            )
+        }
+
+    def get(self, org_id: str, provider: str) -> StoredCredential | None:
+        return self._creds.get(provider)
+
+    def put(self, org_id: str, provider: str, cred: StoredCredential) -> None:
+        self._creds[provider] = cred
+
+    def delete(self, org_id: str, provider: str) -> None:
+        self._creds.pop(provider, None)
+
+    def list(self, org_id: str) -> list[StoredCredential]:
+        return list(self._creds.values())
+
+    def record_test(self, org_id: str, provider: str, result: object) -> None:
+        pass
+
+    def last_test(self, org_id: str, provider: str) -> None:
+        return None
+
+
+def _shipping_package_estimate(pkg: Any, rules: Any) -> Any:
+    """Mirrors `routes_quotes.py`'s `_solver_package_estimate`: the real
+    solver estimate for one `quotes.models.ParcelPackageIn`-shaped
+    package, injected into `engine.run_parcel`/`run_freight` exactly as
+    the live API injects it."""
+    solver_pkg = ShippingPackageIn(
+        ref=pkg.ref,
+        length_mm=pkg.length_mm,
+        width_mm=pkg.width_mm,
+        height_mm=pkg.height_mm,
+        weight_kg=pkg.weight_kg,
+    )
+    return shipping_parcel_estimate(solver_pkg, rules).by_carrier
+
+
+def _shipping_freight_estimate(hus: list[Any], rules: Any) -> QuoteFreightEstimate:
+    """Mirrors `routes_quotes.py`'s `_solver_freight_estimate`: the real
+    solver freight estimate for `quotes.models.FreightHandlingUnitIn`-shaped
+    handling units."""
+    solver_hus = [
+        ShippingHandlingUnitIn(
+            ref=hu.ref,
+            length_mm=hu.length_mm,
+            width_mm=hu.width_mm,
+            height_mm=hu.height_mm,
+            weight_kg=hu.weight_kg,
+            count=hu.count,
+            stackable=hu.stackable,
+        )
+        for hu in hus
+    ]
+    return QuoteFreightEstimate(
+        handling_units=[shipping_handling_unit_estimate(hu, rules) for hu in solver_hus],
+        shipment=shipping_shipment_estimate(solver_hus, rules),
+    )
+
+
+def _build_shipping_quote_artifacts() -> dict[str, Any]:
+    """The parcel- and freight-quote RESULTS (task 14), run through the
+    REAL `engine.run_parcel`/`run_freight` with only the fake provider
+    connected. `PALLETOPT_QUOTES_FAKE=1` is set only for the duration of
+    these two calls and restored in `finally`: `providers.is_available`/
+    `load_provider` read this env var at call time, not at import time
+    (api/src/palletopt_api/quotes/providers/__init__.py), so scoping it
+    this tightly means loading `gen_contract.py` by file path
+    (`test_gen_contract_check.py`'s own pattern) never leaves the fake
+    provider available to any other test sharing this process.
+    """
+    previous_fake_env = os.environ.get("PALLETOPT_QUOTES_FAKE")
+    os.environ["PALLETOPT_QUOTES_FAKE"] = "1"
+    try:
+        rules = shipping_current_rules(SHIPPING_TODAY)
+        store = _FakeOnlyCredentialStore()
+        infos = provider_infos(fake_enabled=True)
+
+        parcel_req = QuoteParcelRequest.model_validate(PARCEL_QUOTE_REQUEST)
+        parcel_result = quote_engine.run_parcel(
+            "local",
+            store,
+            parcel_req,
+            infos=infos,
+            estimate_package=lambda pkg: _shipping_package_estimate(pkg, rules),
+            now=SHIPPING_NOW,
+        )
+        parcel_result_json = parcel_result.model_dump(mode="json")
+        parcel_result_json["meta"]["timings_ms"] = _zeroed_timings(parcel_result_json["meta"]["timings_ms"])
+
+        freight_req = QuoteFreightRequest.model_validate(FREIGHT_QUOTE_REQUEST)
+        freight_result = quote_engine.run_freight(
+            "local",
+            store,
+            freight_req,
+            infos=infos,
+            estimate_freight=lambda hus: _shipping_freight_estimate(hus, rules),
+            estimate_package=lambda pkg: _shipping_package_estimate(pkg, rules),
+            now=SHIPPING_NOW,
+        )
+        freight_result_json = freight_result.model_dump(mode="json")
+        freight_result_json["meta"]["timings_ms"] = _zeroed_timings(freight_result_json["meta"]["timings_ms"])
+    finally:
+        if previous_fake_env is None:
+            os.environ.pop("PALLETOPT_QUOTES_FAKE", None)
+        else:
+            os.environ["PALLETOPT_QUOTES_FAKE"] = previous_fake_env
+
+    return {"parcel": parcel_result_json, "freight": freight_result_json}
+
+
 def _write_json(path: Path, obj: dict[str, Any]) -> None:
     path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -372,6 +625,15 @@ def build_artifacts() -> dict[Path, Any]:
     mixed_result = build_mixed_pallets(mixed_inputs).model_dump(mode="json")
     mixed_result["meta"]["timings_ms"] = _zeroed_timings(mixed_result["meta"]["timings_ms"])
 
+    # Task 14: shipping estimate (pure solver call, no meta/timings to zero)
+    # plus the parcel- and freight-quote results (via the real engine + fake
+    # provider, see `_build_shipping_quote_artifacts`).
+    shipping_estimate_request = EstimateRequest.model_validate(SHIPPING_ESTIMATE_REQUEST)
+    shipping_estimate_result = shipping_estimate(shipping_estimate_request, SHIPPING_TODAY).model_dump(
+        mode="json"
+    )
+    shipping_quotes = _build_shipping_quote_artifacts()
+
     return {
         REQUEST_PATH: REQUEST,
         RESULT_PATH: result,
@@ -385,6 +647,12 @@ def build_artifacts() -> dict[Path, Any]:
         VEHICLE_RESULT_PATH: vehicle_result,
         REQUEST_V4_PATH: REQUEST_V4,
         RESULT_V4_PATH: mixed_result,
+        SHIPPING_ESTIMATE_REQUEST_PATH: SHIPPING_ESTIMATE_REQUEST,
+        SHIPPING_ESTIMATE_RESULT_PATH: shipping_estimate_result,
+        PARCEL_QUOTE_REQUEST_PATH: PARCEL_QUOTE_REQUEST,
+        PARCEL_QUOTE_RESULT_PATH: shipping_quotes["parcel"],
+        FREIGHT_QUOTE_REQUEST_PATH: FREIGHT_QUOTE_REQUEST,
+        FREIGHT_QUOTE_RESULT_PATH: shipping_quotes["freight"],
     }
 
 

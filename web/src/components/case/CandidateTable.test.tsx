@@ -6,16 +6,32 @@ import { useAppStore } from '../../state/store.ts'
 import { useCaseStore } from '../../state/caseStore.ts'
 import { makeCandidateV3, makeCandidateV3WithInner, makeCaseResultV3 } from '../../test/caseFactories.ts'
 import * as casesApi from '../../lib/casesApi.ts'
+import * as shippingApi from '../../lib/shippingApi.ts'
+import { E1_ESTIMATE, E5_ESTIMATE, E6_ESTIMATE } from '../../test/shippingFixtures.ts'
 
 vi.mock('../../lib/casesApi.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/casesApi.ts')>()
   return { ...actual, createCase: vi.fn() }
 })
 
+// `useEstimate` is a real TanStack Query hook (spec §1.2's one call per result set) — most
+// of this file's tests don't care about the Billable wt / Parcel flags columns, so it's
+// mocked to "no estimate yet" by default (no QueryClientProvider needed anywhere in this
+// file); the Phase 6 column tests below override it per-test with a real EstimateResult.
+vi.mock('../../lib/shippingApi.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/shippingApi.ts')>()
+  return { ...actual, useEstimate: vi.fn() }
+})
+
+function mockNoEstimate() {
+  vi.mocked(shippingApi.useEstimate).mockReturnValue({ data: undefined, isLoading: false, error: null, fingerprint: null })
+}
+
 beforeEach(() => {
   useAppStore.setState(useAppStore.getInitialState(), true)
   useCaseStore.setState(useCaseStore.getInitialState(), true)
   vi.mocked(casesApi.createCase).mockReset()
+  mockNoEstimate()
 })
 
 describe('CandidateTable — row rendering', () => {
@@ -318,3 +334,83 @@ describe('CandidateTable — Save this case', () => {
     expect(payload.style).toBe(useCaseStore.getState().inputs.case.style)
   })
 })
+
+describe('CandidateTable — Phase 6: Billable wt / Parcel flags columns', () => {
+  it('shows "—" for both columns while the estimate is still loading', () => {
+    const c = makeCandidateV3({ candidate_key: 'E1' })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+    const row = screen.getByTestId('candidate-row-E1')
+    expect(within(row).getByTestId('cell-billable_wt')).toHaveTextContent('—')
+    expect(within(row).getByTestId('cell-parcel_flags')).toHaveTextContent('—')
+  })
+
+  it('shows a single billable weight in lb (imperial) when FedEx and UPS agree (E1, no flags)', () => {
+    useAppStore.setState({ unitSystem: 'imperial' })
+    vi.mocked(shippingApi.useEstimate).mockReturnValue({ data: E1_ESTIMATE, isLoading: false, error: null, fingerprint: 'fp' })
+    const c = makeCandidateV3({ candidate_key: 'E1' })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+    const row = screen.getByTestId('candidate-row-E1')
+    expect(within(row).getByTestId('cell-billable_wt')).toHaveTextContent('27 lb')
+    expect(within(row).getByTestId('cell-parcel_flags')).toHaveTextContent('—')
+  })
+
+  it('shows kg with the lb value in the tooltip (metric) when FedEx and UPS agree (E1)', () => {
+    useAppStore.setState({ unitSystem: 'metric' })
+    vi.mocked(shippingApi.useEstimate).mockReturnValue({ data: E1_ESTIMATE, isLoading: false, error: null, fingerprint: 'fp' })
+    const c = makeCandidateV3({ candidate_key: 'E1' })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+    const cell = within(screen.getByTestId('candidate-row-E1')).getByTestId('cell-billable_wt')
+    expect(cell).toHaveTextContent('kg')
+    expect(cell).toHaveAttribute('title', '27 lb')
+  })
+
+  it('shows both carriers\' values when FedEx and UPS disagree (E6: FedEx 58, UPS 90)', () => {
+    useAppStore.setState({ unitSystem: 'imperial' })
+    vi.mocked(shippingApi.useEstimate).mockReturnValue({ data: E6_ESTIMATE, isLoading: false, error: null, fingerprint: 'fp' })
+    const c = makeCandidateV3({ candidate_key: 'E6' })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+    const cell = within(screen.getByTestId('candidate-row-E6')).getByTestId('cell-billable_wt')
+    expect(cell).toHaveTextContent('FX 58 / UPS 90 lb')
+  })
+
+  it('renders flag badges with tooltips for E5 (AH, USPS nonstd, USPS DIM cap, USPS oversize)', () => {
+    vi.mocked(shippingApi.useEstimate).mockReturnValue({ data: E5_ESTIMATE, isLoading: false, error: null, fingerprint: 'fp' })
+    const c = makeCandidateV3({ candidate_key: 'E5' })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+    const cell = within(screen.getByTestId('candidate-row-E5')).getByTestId('cell-parcel_flags')
+    const ahBadge = within(cell).getByText('AH')
+    expect(ahBadge).toHaveAttribute('title')
+    expect(within(cell).getByText('USPS DIM cap')).toBeInTheDocument()
+    expect(within(cell).getByText('USPS oversize')).toBeInTheDocument()
+    expect(within(cell).getByText('USPS nonstd')).toBeInTheDocument()
+  })
+
+  it('renders E6\'s flags: Large, USPS over max, USPS nonstd', () => {
+    vi.mocked(shippingApi.useEstimate).mockReturnValue({ data: E6_ESTIMATE, isLoading: false, error: null, fingerprint: 'fp' })
+    const c = makeCandidateV3({ candidate_key: 'E6' })
+    render(<CandidateTable result={makeCaseResultV3([c])} />)
+    const cell = within(screen.getByTestId('candidate-row-E6')).getByTestId('cell-parcel_flags')
+    expect(within(cell).getByText('Large')).toBeInTheDocument()
+    expect(within(cell).getByText('USPS over max')).toBeInTheDocument()
+    expect(within(cell).getByText('USPS nonstd')).toBeInTheDocument()
+  })
+
+  it('calls onVisibleChange with the current top candidates and a default sort label of "Rank"', () => {
+    const c1 = makeCandidateV3({ candidate_key: 'c1', rank: 1 })
+    const onVisibleChange = vi.fn()
+    render(<CandidateTable result={makeCaseResultV3([c1])} onVisibleChange={onVisibleChange} />)
+    expect(onVisibleChange).toHaveBeenCalledWith([c1], 'Rank')
+  })
+
+  it('reports the clicked column\'s label as the active-sort label', async () => {
+    const user = userEvent.setup()
+    const c1 = makeCandidateV3({ candidate_key: 'c1', rank: 1 })
+    const c2 = makeCandidateV3({ candidate_key: 'c2', rank: 2, units_per_pallet: 1 })
+    const onVisibleChange = vi.fn()
+    render(<CandidateTable result={makeCaseResultV3([c1, c2])} onVisibleChange={onVisibleChange} />)
+    onVisibleChange.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Units/pallet' }))
+    expect(onVisibleChange).toHaveBeenLastCalledWith(expect.anything(), 'Units/pallet')
+  })
+})
+

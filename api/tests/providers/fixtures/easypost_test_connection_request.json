@@ -1,0 +1,8 @@
+{
+  "_source": "doc-derived: minimal /beta/rates probe per the R21 ruling (93101->10001, 10x10x10 in, 16 oz); address shape (zip+country only) is the same doc-derived minimal Address used by easypost_request_case1.json -- see task-9-report.md for the open ZIP-only-address question.",
+  "shipment": {
+    "to_address": {"zip": "10001", "country": "US"},
+    "from_address": {"zip": "93101", "country": "US"},
+    "parcel": {"length": "10", "width": "10", "height": "10", "weight": "16.0"}
+  }
+}

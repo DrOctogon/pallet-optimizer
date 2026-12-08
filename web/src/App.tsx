@@ -25,11 +25,16 @@ import { useSolve } from './lib/useSolve.ts'
 import { useCaseDesign } from './lib/useCaseDesign.ts'
 import { useMixedPallet } from './lib/useMixedPallet.ts'
 import { MixedTool } from './components/mixed/MixedTool.tsx'
+import { CarriersDialog } from './components/shipping/CarriersDialog.tsx'
+import { ShippingPanel } from './components/shipping/ShippingPanel.tsx'
+import { FreightPanel } from './components/shipping/FreightPanel.tsx'
+import { palletHandlingUnit, palletParcelPackages } from './lib/freightUnits.ts'
 import { useAppStore } from './state/store.ts'
 import { useCaseStore } from './state/caseStore.ts'
 import { useMixedStore } from './state/mixedStore.ts'
 import { decodeShare } from './lib/share.ts'
 import type { SharePayload, SharePayloadV1, SharePayloadV2, SharePayloadV3, SharePayloadV4 } from './lib/share.ts'
+import type { CandidateV3 } from './lib/caseSchemaV3.ts'
 import './App.css'
 
 /**
@@ -69,6 +74,11 @@ function CaseAppBody() {
   const setSettings = useCaseStore(s => s.setVehicleLoad)
   const palletSolutionKey = useCaseStore(s => s.palletSolutionKey)
   const unitSystem = useAppStore(s => s.unitSystem)
+  // Phase 6 (spec §1.2 P-C1): the candidate table's current top-5 rows and active-sort
+  // label, reported up via `CandidateTable`'s `onVisibleChange` so `ShippingPanel`'s "Quote
+  // shipping for top 5" quotes exactly what's at the top of the table right now.
+  const [topShippingCandidates, setTopShippingCandidates] = useState<CandidateV3[]>([])
+  const [shippingSortLabel, setShippingSortLabel] = useState('Rank')
   // Candidate summaries omit footprint dimensions. Resolve real slice-1 solutions;
   // share the exact W6 cache keys rather than guessing an envelope from the summary.
   const candidates = useMemo(() => {
@@ -115,7 +125,20 @@ function CaseAppBody() {
       </main>
       <footer className="app-bottom">
         <RankByVehicleSwitch settings={settings} onChange={setSettings} error={vehicle.rankError} />
-        {data && <CandidateTable result={data} isCurrent={isCurrent} vehicleRanking={settings?.rank_by_vehicle && vehicle.query.isCurrent ? vehicle.query.data : undefined} vehicleLoads={loads} vehicleSettings={settings} />}
+        {data && (
+          <CandidateTable
+            result={data}
+            isCurrent={isCurrent}
+            vehicleRanking={settings?.rank_by_vehicle && vehicle.query.isCurrent ? vehicle.query.data : undefined}
+            vehicleLoads={loads}
+            vehicleSettings={settings}
+            onVisibleChange={(visible, sortLabel) => {
+              setTopShippingCandidates(visible.slice(0, 5))
+              setShippingSortLabel(sortLabel)
+            }}
+          />
+        )}
+        {data && <ShippingPanel candidate={selectedCandidate} topCandidates={topShippingCandidates} sortLabel={shippingSortLabel} unitSystem={unitSystem} />}
       </footer>
     </div>
   )
@@ -138,6 +161,10 @@ function PalletAppBody({
   const setView = useAppStore(s => s.setPalletView)
   const unitSystem = useAppStore(s => s.unitSystem)
   const familyFilter = useAppStore(s => s.familyFilter)
+  // Phase 6 (spec §1.3): the Pallet tool's freight panel quotes the selected solution x this
+  // count, a plain local control (not persisted — mirrors the case designer's shipping panel
+  // not persisting hazmat, task 13) defaulting to 1 per spec §1.3 "Handling units".
+  const [palletCount, setPalletCount] = useState(1)
   const loads = useMemo(() => {
     const rows = settings?.rank_by_vehicle ? data?.solutions.filter(s => familyFilter.length === 0 || familyFilter.includes(s.family)) ?? [] : selectedSolution ? [selectedSolution] : []
     return [...new Map(rows.map(s => [s.solution_key, s])).values()].sort((a, b) => Number(b.solution_key === selectedKey) - Number(a.solution_key === selectedKey)).map(s => unitLoadFromSolution(s.solution_key, s, inputs.pallet, s.cases_per_pallet))
@@ -181,6 +208,30 @@ function PalletAppBody({
       <footer className="app-bottom">
         <RankByVehicleSwitch settings={settings} onChange={setSettings} error={vehicle.rankError} />
         {data && <SolutionTable result={data} isCurrent={isCurrent} vehicleRanking={settings?.rank_by_vehicle && vehicle.query.isCurrent ? vehicle.query.data : undefined} vehicleLoads={loads} vehicleSettings={settings} />}
+        {selectedSolution && (
+          <>
+            <div className="field freight-pallet-count">
+              <label htmlFor="freight-pallet-count">Pallets to ship</label>
+              <input
+                id="freight-pallet-count"
+                type="number"
+                min={1}
+                max={2000}
+                value={palletCount}
+                onChange={(e) => {
+                  const n = Math.round(Number(e.target.value))
+                  if (Number.isFinite(n) && n >= 1) setPalletCount(n)
+                }}
+              />
+            </div>
+            <FreightPanel
+              tool="pallet"
+              handlingUnits={[palletHandlingUnit('Selected pallet', selectedSolution, inputs.pallet, palletCount)]}
+              parcelPackages={palletParcelPackages(inputs.case, selectedSolution.cases_per_pallet * palletCount)}
+              totalUnits={selectedSolution.cases_per_pallet * palletCount}
+            />
+          </>
+        )}
       </footer>
     </div>
   )
@@ -317,6 +368,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AppBody />
+      <CarriersDialog />
     </QueryClientProvider>
   )
 }

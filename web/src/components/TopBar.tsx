@@ -7,6 +7,7 @@ import type { PalletLike } from '../lib/defaults.ts'
 import { useAppStore } from '../state/store.ts'
 import type { AppState } from '../state/store.ts'
 import { useMixedStore } from '../state/mixedStore.ts'
+import { useShippingStore } from '../state/shippingStore.ts'
 import type { SolveResult, UnitSystem } from '../lib/schema.ts'
 import { postMixedReport } from '../lib/mixedApi.ts'
 import { captureCanvasPng } from './Viewer3D.tsx'
@@ -318,6 +319,9 @@ function PalletTopBar({
         <button type="button" onClick={handlePng} disabled={!hasSelection || !isCurrent}>
           PNG
         </button>
+        <button type="button" onClick={() => useShippingStore.getState().setCarriersOpen(true)}>
+          Carriers
+        </button>
         <UnitToggle />
       </div>
 
@@ -567,6 +571,9 @@ function MixedActions({ isCurrent = true, hasBuild = true }: { isCurrent?: boole
         </button>
         <button type="button" onClick={handlePng} disabled={!hasBuild || !isCurrent}>
           PNG
+        </button>
+        <button type="button" onClick={() => useShippingStore.getState().setCarriersOpen(true)}>
+          Carriers
         </button>
         <UnitToggle />
       </div>

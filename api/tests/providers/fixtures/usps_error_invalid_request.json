@@ -1,0 +1,17 @@
+{
+  "_source": "doc-derived: https://devs.usps.com/sites/default/files/apidoc_specs/domestic-prices_p_18.yaml (ErrorMessage schema; generic 400, no priceType source.parameter)",
+  "apiVersion": "3.4.32",
+  "error": {
+    "code": "400",
+    "message": "Bad Request.  There is an error in the received request.",
+    "errors": [
+      {
+        "status": "400",
+        "code": "USPS-REQ-001",
+        "title": "Invalid request",
+        "detail": "originZIPCode must match the required pattern.",
+        "source": {"parameter": "originZIPCode", "example": "20500"}
+      }
+    ]
+  }
+}

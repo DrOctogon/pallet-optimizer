@@ -1,0 +1,31 @@
+{
+  "accountNumber": {"value": "acct_fake_123"},
+  "requestedShipment": {
+    "shipper": {
+      "address": {
+        "postalCode": "93101",
+        "countryCode": "US",
+        "city": "Santa Barbara",
+        "stateOrProvinceCode": "CA"
+      }
+    },
+    "recipient": {
+      "address": {
+        "postalCode": "10001",
+        "countryCode": "US",
+        "city": "New York",
+        "stateOrProvinceCode": "NY",
+        "residential": true
+      }
+    },
+    "pickupType": "DROPOFF_AT_FEDEX_LOCATION",
+    "rateRequestType": ["ACCOUNT", "LIST"],
+    "requestedPackageLineItems": [
+      {
+        "weight": {"units": "LB", "value": 26.5},
+        "dimensions": {"length": 16, "width": 12, "height": 10, "units": "IN"}
+      }
+    ],
+    "shipDateStamp": "2026-11-05"
+  }
+}

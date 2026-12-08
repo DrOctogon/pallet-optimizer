@@ -1,0 +1,8 @@
+{
+  "_source": "doc-derived: the docs show only full name/street/city/state/zip Address examples for /beta/rates (https://docs.easypost.com/docs/shipments/rates); a ZIP+country-only address was not shown verbatim as a minimal working example in this pass (open point, see task-9-report.md). Dimensions/weight shape (inches, ounces, as decimal-string text) IS confirmed on the same page.",
+  "shipment": {
+    "to_address": {"zip": "10001", "country": "US"},
+    "from_address": {"zip": "93101", "country": "US"},
+    "parcel": {"length": "16", "width": "12", "height": "10", "weight": "423.3"}
+  }
+}

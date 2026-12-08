@@ -1119,26 +1119,26 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
    optional columns are present. */
 .candidate-table table {
   width: 100%;
-  min-width: 1048px;
+  min-width: 1298px;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--text-xs);
 }
 
 /* With the five inner columns present, the explicit widths below sum past the base
-   1048px min-width; grow the floor to match so `table-layout: fixed` renders each column
+   1298px min-width; grow the floor to match so `table-layout: fixed` renders each column
    at its own specified width (scroll inside `.candidate-table`) instead of shrinking all
    columns proportionally to fit the smaller floor. */
 .candidate-table:has(.col-units_per_inner) table {
-  min-width: 1608px;
+  min-width: 1858px;
 }
 
 .candidate-table:has(.col-pallets_per_vehicle) table {
-  min-width: 1228px;
+  min-width: 1478px;
 }
 
 .candidate-table:has(.col-units_per_inner):has(.col-pallets_per_vehicle) table {
-  min-width: 1788px;
+  min-width: 2038px;
 }
 
 .candidate-table th,
@@ -1261,6 +1261,20 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
 .candidate-table th.col-gross,
 .candidate-table td.col-gross {
   width: 56px;
+}
+
+/* Phase 6 (spec §1.2): Billable wt and Parcel flags, after Gross. `col-billable_wt` is
+   widened for the "FX 58 / UPS 90 lb" disagreement case; `col-parcel_flags` for 2-3
+   badges side by side (`.parcel-flags`'s own `flex-wrap` stacks a 4th). */
+.candidate-table th.col-billable_wt,
+.candidate-table td.col-billable_wt {
+  width: 100px;
+  white-space: nowrap;
+}
+
+.candidate-table th.col-parcel_flags,
+.candidate-table td.col-parcel_flags {
+  width: 150px;
 }
 
 /* Rank-by-units-per-vehicle columns (§9), present only while that switch is on. */
@@ -2310,3 +2324,480 @@ button[type='button'][aria-pressed='true']:hover:not(:disabled) {
   margin-right: var(--space-2);
 }
 
+/* Phase 6: carriers dialog */
+
+.carriers-dialog {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: var(--space-4);
+  width: min(640px, 92vw);
+  max-height: 80vh;
+  overflow-y: auto;
+  margin: 0 auto;
+}
+
+.carriers-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+.carriers-dialog-header h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.carriers-dialog-tabs {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.carriers-dialog-tabs button[role='tab'] {
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+
+.carriers-dialog-tabs button[role='tab'][aria-selected='true'] {
+  color: var(--color-text);
+  border-bottom: 2px solid var(--color-accent);
+  font-weight: 600;
+}
+
+.carriers-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.carrier-row {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}
+
+.carrier-row-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.carrier-row-status {
+  color: var(--color-text-secondary);
+  font-weight: 400;
+}
+
+.carrier-row-hint {
+  color: var(--color-text-secondary);
+  font-weight: 400;
+  font-family: monospace;
+}
+
+.carrier-row-gated {
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.carrier-row-gated p {
+  margin: 0;
+  color: var(--color-warning);
+}
+
+.carrier-row-help {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  margin: var(--space-2) 0;
+}
+
+.carrier-row-actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: var(--space-2);
+}
+
+.carrier-row-form {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.carrier-row-form fieldset {
+  display: flex;
+  gap: var(--space-3);
+  border: none;
+  padding: 0;
+}
+
+.carrier-row-form .field-hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.quote-history-toolbar {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin-bottom: var(--space-3);
+}
+
+.quote-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.quote-history-row > button {
+  width: 100%;
+  display: flex;
+  gap: var(--space-3);
+  text-align: left;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+  cursor: pointer;
+}
+
+.quote-history-lines {
+  width: 100%;
+  margin-top: var(--space-2);
+  border-collapse: collapse;
+}
+
+.quote-history-lines th,
+.quote-history-lines td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  font-size: var(--text-sm);
+}
+
+.test-badge {
+  margin-left: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--color-warning);
+}
+
+/* Phase 6: case shipping */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.parcel-flags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.parcel-flags-none {
+  color: var(--color-text-secondary);
+}
+
+.badge-flag {
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning-border);
+  color: var(--color-warning);
+}
+
+.parcel-check {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.parcel-check-billable {
+  border-collapse: collapse;
+}
+
+.parcel-check-billable th,
+.parcel-check-billable td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  font-size: var(--text-sm);
+}
+
+.parcel-check-flags {
+  margin: 0;
+  padding-left: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.shipping-panel {
+  border-top: 1px solid var(--color-border);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.shipping-not-connected {
+  background: var(--color-warning-soft);
+  border: 1px solid var(--color-warning-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+}
+
+.lane-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+
+.lane-form .field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lane-form .field-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.lane-form .field-error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
+
+.lane-form-save {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rate-table-test-header {
+  color: var(--color-warning);
+  font-weight: 600;
+  margin: 0;
+}
+
+.rate-table table,
+.quote-history-lines {
+  border-collapse: collapse;
+}
+
+.rate-table th,
+.rate-table td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  font-size: var(--text-sm);
+}
+
+.shipping-top5-note {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.shipping-top5-results ol {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.shipping-top5-results li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.shipping-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.shipping-result-stale {
+  opacity: 0.6;
+}
+
+.shipping-stale-note {
+  color: var(--color-warning);
+  font-weight: 600;
+  margin: 0;
+}
+
+.shipping-errors {
+  margin: 0;
+  padding-left: var(--space-4);
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
+
+.shipping-footer {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* Phase 6: freight panel */
+
+.freight-panel {
+  border-top: 1px solid var(--color-border);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.freight-pallet-count {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 160px;
+}
+
+.handling-unit-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.handling-unit-table th,
+.handling-unit-table td {
+  border: 1px solid var(--color-border);
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+  font-size: var(--text-sm);
+}
+
+.handling-unit-caveat {
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  margin: 0;
+}
+
+.shipment-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.shipment-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shipment-summary-item dt {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.shipment-summary-item dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.shipment-volume-advisory {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.freight-ftl-suggestion {
+  color: var(--color-warning);
+  font-weight: 600;
+  margin: 0;
+}
+
+.freight-parcel-unavailable {
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  margin: 0;
+}
+
+.lane-form-accessorials {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+.lane-form-accessorials legend {
+  width: 100%;
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+}
+
+.compare-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.compare-chip {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--text-sm);
+  background: var(--color-surface-sunken);
+}
+
+.compare-chip-cheapest {
+  border-color: var(--color-success);
+  background: var(--color-success-soft);
+  font-weight: 600;
+}
+
+/* Phase 6: a11y fixes */
+
+/* R30f: the freight panel's "Also quote truckload" checkbox lives outside `.lane-form`
+   (the one existing scope for `.field-checkbox`'s flex/gap layout), so it rendered with
+   the browser's default inline checkbox spacing instead of matching the accessorial
+   checkboxes right above it. Same rule, extended to the freight panel's own scope. */
+.freight-panel .field-checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* R30c: the freight Parcel table's count note is now a real `<caption>` (RateTable.tsx)
+   instead of a sibling `<p>` above the table, so it needs its own type treatment. */
+.rate-table caption {
+  text-align: left;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-1);
+  caption-side: top;
+}

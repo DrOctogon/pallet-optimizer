@@ -1,0 +1,13 @@
+{
+  "output": {
+    "rateReplyDetails": [
+      {
+        "serviceType": "FEDEX_GROUND",
+        "serviceName": "FedEx Ground",
+        "ratedShipmentDetails": [
+          {"rateType": "INCENTIVE", "totalNetCharge": 9.99}
+        ]
+      }
+    ]
+  }
+}

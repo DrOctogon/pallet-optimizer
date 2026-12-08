@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "rules_effective_from": "2026-07-12",
+  "packages": [
+    {
+      "ref": "c1",
+      "by_carrier": {
+        "fedex": {
+          "dims_in": [
+            16,
+            12,
+            10
+          ],
+          "cube_in3": 1920,
+          "actual_lb": 26.455,
+          "actual_lb_up": 27,
+          "dim_lb": 14,
+          "billable_lb": 27,
+          "flags": [],
+          "notes": []
+        },
+        "ups": {
+          "dims_in": [
+            16,
+            12,
+            10
+          ],
+          "cube_in3": 1920,
+          "actual_lb": 26.455,
+          "actual_lb_up": 27,
+          "dim_lb": 14,
+          "billable_lb": 27,
+          "flags": [],
+          "notes": [
+            "UPS DIM assumes daily/account rates (÷139)"
+          ]
+        },
+        "usps": {
+          "dims_in": [
+            16,
+            12,
+            10
+          ],
+          "cube_in3": 1920,
+          "actual_lb": 26.455,
+          "actual_lb_up": 27,
+          "dim_lb": 14,
+          "billable_lb": 27,
+          "flags": [],
+          "notes": []
+        }
+      }
+    }
+  ],
+  "handling_units": [
+    {
+      "ref": "B1",
+      "count": 1,
+      "dims_in": [
+        48,
+        40,
+        22
+      ],
+      "cube_ft3": 24.4444,
+      "weight_lb": 218.258,
+      "density_lb_ft3": 8.9287,
+      "nmfc_class": "100"
+    }
+  ],
+  "shipment": {
+    "pallets": 1,
+    "weight_lb": 218.258,
+    "linear_ft": 3.3,
+    "volume_ltl_advisory": false,
+    "trucks_53ft": 1,
+    "trucks_basis": "exact",
+    "ftl_suggested": false
+  }
+}

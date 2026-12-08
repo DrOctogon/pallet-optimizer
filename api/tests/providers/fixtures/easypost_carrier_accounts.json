@@ -1,0 +1,14 @@
+[
+  {
+    "id": "ca_9685a1198a75477885a3cdca37559bac",
+    "object": "CarrierAccount",
+    "type": "UspsAccount",
+    "readable": "USPS"
+  },
+  {
+    "id": "ca_fake0000000000000000000000000000",
+    "object": "CarrierAccount",
+    "type": "UpsAccount",
+    "readable": "UPS"
+  }
+]

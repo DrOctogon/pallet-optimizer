@@ -1,0 +1,11 @@
+{
+  "_source": "doc-derived: https://devs.usps.com/sites/default/files/apidoc_specs/domestic-prices_p_18.yaml (ErrorMessage schema; 429 response, Retry-After header documented separately as 'Retry-After: 30')",
+  "apiVersion": "3.4.32",
+  "error": {
+    "code": "429",
+    "message": "Too Many Requests. Too many requests have been received from client in a short amount of time.",
+    "errors": [
+      {"status": "429", "code": "USPS-RATE-001", "title": "Too Many Requests", "detail": "Quota exceeded for this API product."}
+    ]
+  }
+}

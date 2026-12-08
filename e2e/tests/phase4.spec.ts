@@ -189,7 +189,7 @@ test('Mixed pallet end-to-end flow: paste, build list selects a layer, CSV impor
   // --- Save project, reload it ----------------------------------------------------------------
   await page.getByLabel('Project name').fill('Phase4 E2E mixed order')
   const saveResponse = page.waitForResponse((res) => res.url().includes('/api/projects') && res.request().method() === 'POST')
-  await page.getByRole('button', { name: 'Save' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await saveResponse
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
 
@@ -210,7 +210,7 @@ test('Mixed pallet end-to-end flow: paste, build list selects a layer, CSV impor
 
   // --- PDF downloads with a summary page and one page per build ------------------------------
   const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'PDF' }).click()
+  await page.getByRole('button', { name: 'PDF', exact: true }).click()
   const download = await downloadPromise
   expect(download.suggestedFilename()).toBe('mixed-pallet-report.pdf')
   const pdfPath = await download.path()
