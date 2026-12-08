@@ -210,7 +210,7 @@ test('Mixed pallet end-to-end flow: paste, build list selects a layer, CSV impor
 
   // --- PDF downloads with a summary page and one page per build ------------------------------
   const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'PDF' }).click()
+  await page.getByRole('button', { name: 'PDF', exact: true }).click()
   const download = await downloadPromise
   expect(download.suggestedFilename()).toBe('mixed-pallet-report.pdf')
   const pdfPath = await download.path()
