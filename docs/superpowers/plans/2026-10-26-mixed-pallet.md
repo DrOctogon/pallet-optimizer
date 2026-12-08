@@ -1,5 +1,7 @@
 # Phase 4 Mixed Pallets — Implementation Plan
 
+> **Status: done.** Merged to `main` on 2026-10-27 (`736e7b3`). Phase 4.1 (load balance) followed on 2026-10-29 (`5315a30`); its plan is in its spec, §4.
+
 Spec: `docs/superpowers/specs/2026-10-26-mixed-pallet-design.md` (reviewed; triage §14). Binding rules: `.superpowers/sdd/2026-10-26-mixed-sku/global-constraints.md` and `implementer-contract.md`.
 Executed subagent-driven: the Opus controller dispatches one Sonnet implementer per task and a separate Sonnet reviewer per task; fixes come back to the same implementer (resume) until approved. Implementers read **only their task section** below plus the spec sections it cites.
 

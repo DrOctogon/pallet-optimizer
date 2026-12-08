@@ -1,5 +1,7 @@
 # Phase 6 — Shipping estimates and live quotes: implementation plan
 
+> **Status: done, with gates open.** Tasks 0–18 merged to `main` on 2026-12-08 (`25e42c1`) and released as `v0.6.0`. Still open: G-LIVE and G-FP (live EasyPost and FedEx checks, deferred by Tyler), and G-FX and G-LS (FedEx Freight and Loadsmart, waiting on vendor API access).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:subagent-driven-development. The Opus controller plans, rules and gates. Each task goes to a fresh Sonnet implementer (`delegate_task`), followed by a fresh Sonnet reviewer. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** add shipping estimates that need no account (DIM and billable weight, parcel surcharge flags, NMFC density class, linear feet, trucks needed) and on-demand quotes from the user's own carrier accounts (EasyPost, USPS and FedEx parcel now; FedEx Freight LTL and Loadsmart FTL behind gates), with saved lanes, quote history and CSV export.

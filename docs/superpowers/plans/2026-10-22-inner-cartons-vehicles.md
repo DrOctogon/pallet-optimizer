@@ -1,5 +1,7 @@
 # Inner Cartons and Vehicles (Phase 3) Implementation Plan
 
+> **Status: done.** Merged to `main` on 2026-10-27 (`f80bf68`). The unchecked boxes below are the original task list, kept as a record.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Extend the packaging chain one level in (products → folding-carton inner → case → pallet, Fixed or Designed inner) and one level out (identical pallet loads → container or trailer, with payload, door and height checks and a units-per-vehicle ranking).

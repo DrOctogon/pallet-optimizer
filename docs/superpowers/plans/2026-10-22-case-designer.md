@@ -1,5 +1,7 @@
 # Case Designer (Phase 2) Implementation Plan
 
+> **Status: done.** Merged to `main` on 2026-10-22 (`00a076d`). The unchecked boxes below are the original task list, kept as a record.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Add the Case Designer: given one box product, propose, rank and visualise shipping cases by how well they fill a pallet. Add standard case-size presets to both the pallet tool and the Case Designer.

@@ -1,6 +1,6 @@
 # Phase 6 — Shipping estimates and live quotes (design)
 
-**Status:** reviewed draft (2026-10-29): three independent reviews are triaged in §11; it awaits Tyler's written-spec review. Tyler approved the design in chat on 2026-10-29: "Approve: write the spec and plan as designed". He chose Loadsmart for truckload and allowed a live check with his EasyPost test key. This phase builds on the merged Phases 1–4.1 (`main` at `150ebd5`). Everything in the earlier specs holds unless this file changes it.
+**Status:** reviewed draft (2026-10-29): three independent reviews are triaged in §11; it awaits Tyler's written-spec review. Tyler approved the design in chat on 2026-10-29: "Approve: write the spec and plan as designed". He chose Loadsmart for truckload and allowed a live check with his EasyPost test key. This phase builds on the merged Phases 1–4.1 (`main` at `150ebd5`). Everything in the earlier specs holds unless this file changes it. **Shipped: merged to `main` on 2026-12-08 (Phase 6, released as `v0.6.0`). Estimates, the EasyPost, USPS and FedEx parcel adapters, lanes, history and CSV are built as specified. The live checks (G-LIVE, G-FP) were deferred, so no adapter has been run against a live carrier API yet. FedEx Freight LTL and Loadsmart FTL stay gated (§3.1a).**
 
 Research: `docs/research/shipping-quotes/` (0 decisions and controller verification, 1 parcel APIs, 2 freight APIs, 3 shipping rules, 4 codebase seams, 5 market, 6–7 wire contracts).
 

@@ -1,5 +1,7 @@
 # Pallet Optimizer — Slice 1 Implementation Plan
 
+> **Status: done.** Merged to `main` on 2026-10-22 (`043b56f`). The unchecked boxes below are the original task list, kept as a record.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build slice 1 of the pallet optimizer: a deterministic single-SKU case-to-pallet solver, a FastAPI service with projects and PDF reports, and a React/Three.js web app with ranked solutions, 3D view, compare, and share links.
