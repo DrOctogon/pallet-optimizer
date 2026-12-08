@@ -197,9 +197,11 @@ only, with a single user and no accounts.
 Shipping-quote provider gates still open (see the spec §3.1a): **FedEx Freight** needs the
 request schema from a logged-in FedEx developer account; **Loadsmart** needs quote-API access
 from its account manager. Live USPS/FedEx parcel rates need free developer registrations.
+The EasyPost, USPS and FedEx parcel adapters are tested against recorded and doc-derived
+responses and the fake carrier only; none has yet been checked against a live carrier API.
 
 Next is **Phase 5, the SaaS layer**: accounts and sign-in, organisations with shared case and
-pallet libraries, billing and plan limits, hosting with backups and monitoring, and a remote
-repo with CI. It's waiting on product decisions (sign-in provider, hosting, billing model,
+pallet libraries, billing and plan limits, hosting with backups and monitoring, and CI on the
+GitHub repo. It's waiting on product decisions (sign-in provider, hosting, billing model,
 product name and domain). Smaller candidates: mixed pallets on vehicles, manual editing of
 cases in the 3D view, and an axle-load check.
