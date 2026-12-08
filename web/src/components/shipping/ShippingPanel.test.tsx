@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ShippingPanel } from './ShippingPanel.tsx'
+import { shipDateWindow } from './LaneForm.tsx'
 import { useShippingStore } from '../../state/shippingStore.ts'
 import { makeCandidateV3 } from '../../test/caseFactories.ts'
 import { CARRIERS_LIST, E1_ESTIMATE, PARCEL_QUOTE_RESULT } from '../../test/shippingFixtures.ts'
@@ -75,7 +76,7 @@ describe('ShippingPanel — no automatic quoting', () => {
 
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     expect(mutateAsync).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Get parcel quotes' }))
@@ -107,7 +108,7 @@ describe('ShippingPanel — get parcel quotes', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
 
     await user.click(screen.getByRole('button', { name: 'Get parcel quotes' }))
 
@@ -126,7 +127,7 @@ describe('ShippingPanel — get parcel quotes', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     await user.click(screen.getByRole('button', { name: 'Get parcel quotes' }))
 
     await waitFor(() => expect(screen.getByTestId('shipping-result')).toBeInTheDocument())
@@ -145,7 +146,7 @@ describe('ShippingPanel — get parcel quotes', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     await user.click(screen.getByRole('button', { name: 'Get parcel quotes' }))
 
     await waitFor(() => expect(screen.getByTestId('shipping-error-0')).toHaveTextContent('usps — auth_failed: USPS credentials rejected'))
@@ -165,7 +166,7 @@ describe('ShippingPanel — get parcel quotes', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     await user.click(screen.getByLabelText('Hazmat contents'))
     await user.click(screen.getByRole('button', { name: 'Get parcel quotes' }))
 
@@ -182,7 +183,7 @@ describe('ShippingPanel — get parcel quotes', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     await user.click(screen.getByRole('button', { name: 'Get parcel quotes' }))
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Too many quote requests at once — try again in a moment.'))
@@ -197,7 +198,7 @@ describe('ShippingPanel — get parcel quotes', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     await user.click(screen.getByRole('button', { name: 'Get parcel quotes' }))
     await waitFor(() => expect(screen.getByTestId('shipping-result')).toBeInTheDocument())
 
@@ -252,7 +253,7 @@ describe('ShippingPanel — top 5', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
 
     await user.click(screen.getByRole('button', { name: 'Quote shipping for top 5' }))
 
@@ -274,7 +275,7 @@ describe('ShippingPanel — top 5', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     await user.click(screen.getByRole('button', { name: 'Quote shipping for top 5' }))
 
     await waitFor(() => expect(screen.getByTestId('shipping-top5-results')).toBeInTheDocument())
@@ -294,7 +295,7 @@ describe('ShippingPanel — top 5', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     await user.click(screen.getByRole('button', { name: 'Quote shipping for top 5' }))
 
     await waitFor(() => expect(screen.getByTestId('shipping-top5-results')).toBeInTheDocument())
@@ -313,7 +314,7 @@ describe('ShippingPanel — top 5', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     await user.click(screen.getByRole('button', { name: 'Quote shipping for top 5' }))
 
     await waitFor(() => expect(screen.getByTestId('shipping-top5-results')).toBeInTheDocument())
@@ -337,7 +338,7 @@ describe('ShippingPanel — top 5', () => {
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     await user.click(screen.getByRole('button', { name: 'Quote shipping for top 5' }))
     await waitFor(() => expect(screen.getByTestId('shipping-top5-results')).toBeInTheDocument())
     expect(screen.queryByText('Inputs changed — quote again')).not.toBeInTheDocument()
@@ -366,7 +367,7 @@ describe('ShippingPanel — accessible names and keyboard reach (self-check)', (
     await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
     await user.clear(screen.getByLabelText('Ship to ZIP'))
     await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: '2026-11-02' } })
+    fireEvent.change(screen.getByLabelText('Ship date'), { target: { value: shipDateWindow().min } })
     screen.getByLabelText('Ship from ZIP').focus()
     for (let i = 0; i < 25 && document.activeElement?.textContent !== 'Quote shipping for top 5'; i++) {
       await user.tab()

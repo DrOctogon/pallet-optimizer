@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { FreightPanel } from './FreightPanel.tsx'
+import { shipDateWindow } from './LaneForm.tsx'
 import { useShippingStore } from '../../state/shippingStore.ts'
 import { useAppStore } from '../../state/store.ts'
 import { CARRIERS_LIST, F1_HANDLING_UNIT, FREIGHT_QUOTE_RESULT } from '../../test/shippingFixtures.ts'
@@ -63,7 +64,7 @@ async function fillLane(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText('Ship from ZIP'), '93101')
   await user.clear(screen.getByLabelText('Ship to ZIP'))
   await user.type(screen.getByLabelText('Ship to ZIP'), '10001')
-  fireEvent.change(screen.getByLabelText('Pickup date'), { target: { value: '2026-11-02' } })
+  fireEvent.change(screen.getByLabelText('Pickup date'), { target: { value: shipDateWindow().min } })
 }
 
 beforeEach(() => {

@@ -21,7 +21,7 @@ function renderForm(overrides?: Partial<Parameters<typeof LaneForm>[0]>) {
   const onPickSavedLane = vi.fn()
   const onSaveLane = vi.fn()
   const props = {
-    lane: baseLane(),
+    lane: baseLane({ ship_date: shipDateWindow().min }),
     onChange,
     hazmat: false,
     onHazmatChange,
@@ -73,7 +73,7 @@ describe('LaneForm', () => {
   })
 
   it('does not shout errors at an untouched empty form (no alerts on first render)', () => {
-    renderForm({ lane: baseLane({ from_zip: '', to_zip: '' }) })
+    renderForm({ lane: baseLane({ from_zip: '', to_zip: '', ship_date: shipDateWindow().min }) })
     expect(screen.queryByText(/5-digit ZIP/)).not.toBeInTheDocument()
     expect(screen.queryAllByRole('alert')).toHaveLength(0)
     expect(screen.getByLabelText('Ship from ZIP')).not.toHaveAttribute('aria-invalid', 'true')
@@ -124,7 +124,7 @@ describe('LaneForm', () => {
 
 describe('LaneForm — freight variant (spec §1.3)', () => {
   function freightLane(overrides?: Partial<LaneDraft>): LaneDraft {
-    return { from_zip: '93101', to_zip: '10001', pickup_date: '2026-11-02', accessorials: [], ...overrides }
+    return { from_zip: '93101', to_zip: '10001', pickup_date: shipDateWindow().min, accessorials: [], ...overrides }
   }
 
   it('shows a Pickup date field (not Ship date) and no Residential checkbox', () => {
